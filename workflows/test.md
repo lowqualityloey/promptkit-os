@@ -29,7 +29,7 @@ Allocate test effort where it provides the highest confidence per execution mill
        /   \       Top 5-10 critical user flows; real browser.
       /─────\
      /       \     Integration Tests (Vitest / Jest + Real DB)
-    /         \    API routes, DB queries, RLS policies, external mocks.
+    /         \    API routes, DB queries, tenant-isolation checks, external mocks.
    /───────────\
   /             \  Unit Tests (Vitest / Jest / Pytest)
  /               \ Pure domain logic, state reducers, transforms (<1ms).
@@ -41,7 +41,7 @@ Allocate test effort where it provides the highest confidence per execution mill
    - Constraint: Zero network, filesystem, or database I/O. Must execute in sub-milliseconds.
 2. **Integration Tests (The Highest Leverage Seam)**:
    - Target: API route handlers, repository queries, service boundaries, and tenant-isolation checks (RLS on engines that support it).
-   - **Mandatory Production-Engine Database**: Run integration tests against a real instance of the project's actual production database engine (via Docker, Testcontainers, or Supabase Local CLI). A PostgreSQL project must test against real PostgreSQL and a MySQL project against real MySQL; never substitute in-memory SQLite, because it changes row-lock behavior, JSON handling, index behavior, and RLS availability. A SQLite project may test against real SQLite only when SQLite is genuinely its production engine.
+   - **Mandatory Production-Engine Database**: Run integration tests against a real instance of the project's actual production database engine (via Docker, Testcontainers, or Supabase Local CLI for a Supabase or PostgreSQL project). A PostgreSQL project must test against real PostgreSQL and a MySQL project against real MySQL; never substitute in-memory SQLite, because it changes row-lock behavior, JSON handling, index behavior, and RLS availability. A SQLite project may test against real SQLite only when SQLite is genuinely its production engine.
 3. **End-to-End Tests (Lean, High Value)**:
    - Target: The top 5 to 10 golden user journeys (for example: Registration $\rightarrow$ Team Invite $\rightarrow$ Checkout).
    - Constraint: Do not write E2E tests for minor edge cases or input validations; test those in unit or integration suites.
@@ -169,7 +169,7 @@ A disagreement between the test plan, Planning Record, and Task Record blocks re
 ### Step 2: Map Test Seams
 1. Allocate scenarios across the pyramid:
    - What belongs in Unit? (pure algorithms, validation schemas)
-   - What belongs in Integration? (database queries, RLS policies, multi-step services)
+   - What belongs in Integration? (database queries, tenant-isolation policies, multi-step services)
    - What belongs in E2E? (happy path browser flow)
 
 ### Step 3: Specify the RED Assertion (Planning Stops at RED)

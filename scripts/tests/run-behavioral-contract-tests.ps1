@@ -1040,6 +1040,10 @@ Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullse
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
 Check-BenchmarkFigure "Full workflow-set file count" $liveWorkflowCount (Get-BenchmarkMetric 'Inventory' 'Workflow Files' 'Full workflow set')
+$fullsetTotal = Get-FullsetTokens $fullsetOutput
+$fullsetTotalFormatted = $fullsetTotal.ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture)
+Assert-Contains "docs/BENCHMARKS.md" "→ $fullsetTotalFormatted tok" "Benchmarks banner restates the measured full-set total"
+Assert-Contains "docs/BENCHMARKS.md" "Inlined Workflows [(]$fullsetTotalFormatted tok[)]" "Benchmarks diagram restates the measured full-set total"
 $setupText = Get-Content -Path (Join-Path $RepoRoot "protocols/setup.md") -Raw
 $setupEntry = [regex]::Match($setupText, '[0-9][0-9,]*/2500')
 $setupPublished = $null
@@ -2446,7 +2450,7 @@ Assert-Contains "workflows/onboard.md" 'after explicit human confirmation of the
 Write-Host "`n📌 Scenario AZ: Stack-Aware Rules, Configurable Budgets & Lifecycle Ordering" -ForegroundColor Yellow
 # Data and test workflows follow the actual production database engine.
 Assert-Contains "workflows/data.md" 'actual production database engine is authoritative' "Data workflow makes the actual production engine authoritative"
-Assert-Contains "workflows/data.md" 'foreign key columns are.*indexed by default' "Data foreign-key indexing is scoped to PostgreSQL and Supabase"
+Assert-Contains "workflows/data.md" 'foreign key columns are [*][*]not[*][*] indexed by default' "Data foreign-key indexing is scoped to PostgreSQL and Supabase"
 Assert-Contains "workflows/data.md" 'MySQL/InnoDB and some other engines create supporting indexes automatically' "Data foreign-key guidance names MySQL automatic indexes"
 Assert-Contains "workflows/data.md" 'On MySQL, SQLite, or another engine without native RLS' "Data tenant isolation names RLS-free engines"
 Assert-Contains "workflows/data.md" 'do not describe those checks as Row-Level Security' "Data forbids calling non-RLS checks RLS"
@@ -2497,6 +2501,15 @@ Assert-Contains "workflows/api.md" 'non-idempotent or high-retry-risk mutations'
 Assert-Contains "workflows/api.md" 'naturally idempotent operations do not need one' "API exempts naturally idempotent operations"
 Assert-Contains "workflows/api.md" 'Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations' "API anti-pattern scopes the idempotency remedy"
 Assert-NotContains "workflows/api.md" 'Store incoming idempotency keys in Redis or PostgreSQL' "API no longer hardcodes only Redis or PostgreSQL for idempotency storage"
+# Residual universal-engine claims stay scoped and the remediation rules stay pinned.
+Assert-Contains "workflows/data.md" 'row-level locking semantics' "Data scoping names engine-specific locking instead of FOR UPDATE"
+Assert-Contains "workflows/data.md" 'on engines that support them' "Data anti-pattern scopes FOR UPDATE to supporting engines"
+Assert-Contains "workflows/test.md" 'tenant-isolation checks, external mocks' "Test pyramid names tenant-isolation checks instead of RLS policies"
+Assert-Contains "workflows/test.md" 'Supabase Local CLI for a Supabase or PostgreSQL project' "Test harness scopes the Supabase CLI to Supabase or PostgreSQL"
+Assert-Contains "workflows/fix.md" 'before staging and committing' "Fix reviews the working-tree change before staging"
+Assert-Contains "workflows/fix.md" 'Level-1-only exception' "Fix states the post-commit path is a Level-1 exception"
+Assert-NotContains "workflows/fix.md" '`pk:review`: Re-audit complex' "Fix keeps a single pk:review ordering bullet"
+Assert-Contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' "Auto requires recorded human authorization to raise execution caps"
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan

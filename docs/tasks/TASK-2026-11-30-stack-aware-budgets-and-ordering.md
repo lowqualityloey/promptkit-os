@@ -9,7 +9,7 @@
 - **Ceremony Level**: `Level 2 (Controlled)`
 - **PromptKit Adaptation Profile**: `none`
 - **Work Type**: `Code Work`
-- **Specification**: `N/A - Batch B session request (stack-aware rules, configurable budgets, and review/commit ordering)`
+- **Specification**: `N/A - no formal specification preceded implementation; the Batch B session request and the acceptance criteria below governed the work. This is a recorded deviation from the Level 2 ceremony for a docs-only batch, flagged during independent review.`
 - **Owner / Actor**: `DeepSeek Harness agent (lead)`
 - **Execution Scope**: `Worktree dsh-e968eac2-a147 (branch fix/stack-aware-budgets-and-ordering) for lowqualityloey/promptkit-os`
 - **Approval Boundary**: `Local implementation, verification, and commits only. Push, pull request, merge, tag, and release actions are not authorized without explicit human confirmation.`
@@ -107,13 +107,13 @@
 - **Scope Change Records**: `None`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
-- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 127,953 tok, core-six 36,026 tok, pk:fix 11,530 Balanced / 10,552 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1019 | Failed 0; PowerShell 7.7.0 (`pwsh`, WSL) Passed 1006 | Failed 0; Scenario AZ pins 52 assertions in each suite (48 positive, 4 negative). validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
+- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 128,038 tok, core-six 36,026 tok, pk:fix 11,563 Balanced / 10,585 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1029 | Failed 0; PowerShell 7.7.0 (`pwsh`, WSL) Passed 1016 | Failed 0; Scenario AZ pins 60 assertions in each suite, and both suites also gate the benchmark banner and diagram totals against the live measurement. validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
 - **Behavior IDs**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Intent Register**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Execution Evidence**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Exception Verification**: `N/A - Code Work`
 - **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
-- **Review Evidence**: `N/A - awaiting independent reviewer audit before push.`
+- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across two remediation passes (70803fc and the follow-up pass). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. No push, tag, or PR.`
 - **Commit Evidence**: `Implementation d4016f0; docs-only provenance restatement 58c4ab3; independent-review remediation committed on fix/stack-aware-budgets-and-ordering after this record. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`

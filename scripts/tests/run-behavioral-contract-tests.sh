@@ -1025,6 +1025,10 @@ check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_
 LIVE_WORKFLOW_COUNT="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')"
 check_benchmark_figure "Full workflow-set file count" "$LIVE_WORKFLOW_COUNT" \
     "$(benchmark_metric 'Inventory' 'Workflow Files' 'Full workflow set')"
+FULLSET_TOTAL="$(fullset_measured_tokens "$FULLSET_OUT")"
+FULLSET_TOTAL_FORMATTED="$(awk -v n="$FULLSET_TOTAL" 'BEGIN { s = sprintf("%d", n); out = ""; while (length(s) > 3) { out = "," substr(s, length(s) - 2) out; s = substr(s, 1, length(s) - 3) } print s out }')"
+assert_contains "docs/BENCHMARKS.md" "→ ${FULLSET_TOTAL_FORMATTED} tok" "Benchmarks banner restates the measured full-set total"
+assert_contains "docs/BENCHMARKS.md" "Inlined Workflows [(]${FULLSET_TOTAL_FORMATTED} tok[)]" "Benchmarks diagram restates the measured full-set total"
 SETUP_STATIC_ENTRY="$(grep -oE '[0-9,]+/2500' "$REPO_ROOT/protocols/setup.md" | head -n 1 || true)"
 SETUP_STATIC_DOC="${SETUP_STATIC_ENTRY%%/*}"
 SETUP_STATIC_DOC="${SETUP_STATIC_DOC//,/}"
@@ -2779,7 +2783,7 @@ echo ""
 echo "📌 Scenario AZ: Stack-Aware Rules, Configurable Budgets & Lifecycle Ordering"
 # Data and test workflows follow the actual production database engine.
 assert_contains "workflows/data.md" 'actual production database engine is authoritative' 'Data workflow makes the actual production engine authoritative'
-assert_contains "workflows/data.md" 'foreign key columns are.*indexed by default' 'Data foreign-key indexing is scoped to PostgreSQL and Supabase'
+assert_contains "workflows/data.md" 'foreign key columns are [*][*]not[*][*] indexed by default' 'Data foreign-key indexing is scoped to PostgreSQL and Supabase'
 assert_contains "workflows/data.md" 'MySQL/InnoDB and some other engines create supporting indexes automatically' 'Data foreign-key guidance names MySQL automatic indexes'
 assert_contains "workflows/data.md" 'On MySQL, SQLite, or another engine without native RLS' 'Data tenant isolation names RLS-free engines'
 assert_contains "workflows/data.md" 'do not describe those checks as Row-Level Security' 'Data forbids calling non-RLS checks RLS'
@@ -2830,6 +2834,15 @@ assert_contains "workflows/api.md" 'non-idempotent or high-retry-risk mutations'
 assert_contains "workflows/api.md" 'naturally idempotent operations do not need one' 'API exempts naturally idempotent operations'
 assert_contains "workflows/api.md" 'Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations' 'API anti-pattern scopes the idempotency remedy'
 assert_not_contains "workflows/api.md" 'Store incoming idempotency keys in Redis or PostgreSQL' 'API no longer hardcodes only Redis or PostgreSQL for idempotency storage'
+# Residual universal-engine claims stay scoped and the remediation rules stay pinned.
+assert_contains "workflows/data.md" 'row-level locking semantics' 'Data scoping names engine-specific locking instead of FOR UPDATE'
+assert_contains "workflows/data.md" 'on engines that support them' 'Data anti-pattern scopes FOR UPDATE to supporting engines'
+assert_contains "workflows/test.md" 'tenant-isolation checks, external mocks' 'Test pyramid names tenant-isolation checks instead of RLS policies'
+assert_contains "workflows/test.md" 'Supabase Local CLI for a Supabase or PostgreSQL project' 'Test harness scopes the Supabase CLI to Supabase or PostgreSQL'
+assert_contains "workflows/fix.md" 'before staging and committing' 'Fix reviews the working-tree change before staging'
+assert_contains "workflows/fix.md" 'Level-1-only exception' 'Fix states the post-commit path is a Level-1 exception'
+assert_not_contains "workflows/fix.md" '`pk:review`: Re-audit complex' 'Fix keeps a single pk:review ordering bullet'
+assert_contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' 'Auto requires recorded human authorization to raise execution caps'
 
 echo ""
 echo "📊 Behavioral Contract Verification Summary"

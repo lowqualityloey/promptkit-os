@@ -4,7 +4,7 @@
 Trigger anytime with: `pk:data` (or `/pk-data`)
 
 ## Mission
-Guide the developer through production-grade relational database design, schema modeling, indexing strategies, multi-tenant Row-Level Security (RLS), transaction boundaries, and audit logging.
+Guide the developer through production-grade relational database design, schema modeling, indexing strategies, multi-tenant isolation (Row-Level Security where the engine supports it), transaction boundaries, and audit logging.
 
 Prevent common data architecture failures: unindexed foreign keys, race conditions on concurrent writes, flawed soft-delete constraints, and multi-tenant security leaks.
 
@@ -20,7 +20,7 @@ Prevent common data architecture failures: unindexed foreign keys, race conditio
 
 ## Core Data Engineering Pillars
 
-The project's **actual production database engine is authoritative**. PostgreSQL / Supabase guidance below (foreign-key B-Tree defaults, Row-Level Security policies, `FOR UPDATE` lock behavior, and JSONB semantics) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
+The project's **actual production database engine is authoritative**. PostgreSQL / Supabase guidance below (foreign-key B-Tree indexes, Row-Level Security policies, row-level locking semantics, and JSONB behavior) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
 
 ### 1. Primary Keys and Relational Invariants
 - **Primary Key Selection**:
@@ -197,7 +197,7 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
 | **Naive Soft-Deletes** | Collisions with unique constraints on re-created records. | Use partial unique indexes with `WHERE deleted_at IS NULL`. |
 | **PostgreSQL JSONB Dumping** | Bypasses schema constraints, indexability, and relational integrity. | Normalize relational data; reserve JSONB for truly polymorphic attributes. |
 | **In-Memory SQLite Testing** | False confidence in CI; hides concurrency, JSON, index, and RLS behavior that the production engine would expose. | Test against a real instance of the project's actual production engine via Docker or Testcontainers; do not substitute SQLite for PostgreSQL or MySQL. |
-| **Implicit Read-Modify-Write** | Concurrency race conditions resulting in negative balances or double bookings. | Use atomic SQL updates or explicit `FOR UPDATE` row locks. |
+| **Implicit Read-Modify-Write** | Concurrency race conditions resulting in negative balances or double bookings. | Use atomic SQL updates, or explicit `FOR UPDATE` row locks on engines that support them. |
 | **Cross-Project DB Sharing** | Risk of destructive queries against foreign project databases. | Enforce project-scoped database containers (`project-db`). |
 
 ---
