@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">PromptKit OS — repository-native advisory instruction layer for AI coding agents</title>
+  <desc id="heroDesc">PromptKit OS wordmark with three control pills and a repository card whose highlighted route file loads just in time into one agent turn.</desc>
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5FD3B4" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#5FD3B4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11161D"/>
+      <stop offset="100%" stop-color="#0B0F14"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1198" height="298" rx="24" fill="url(#paper)" stroke="#29313B"/>
+  <ellipse cx="1030" cy="34" rx="380" ry="210" fill="url(#glow)"/>
+  <line x1="648" y1="48" x2="648" y2="252" stroke="#29313B" stroke-opacity="0.9"/>
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="64" y="61" font-size="12" font-weight="700" letter-spacing="2.8" fill="#5FD3B4">REPOSITORY-NATIVE ADVISORY LAYER</text>
+    <text x="62" y="127" font-size="52" font-weight="700" fill="#E8EEF5">PromptKit OS</text>
+    <text x="64" y="162" font-size="20" fill="#96A0AC">Engineering control for AI coding agents.</text>
+    <g font-size="13" font-weight="600">
+      <rect x="64" y="184" width="132" height="32" rx="16" fill="#161C24" fill-opacity="0.9" stroke="#303A46"/>
+      <text x="130" y="205" text-anchor="middle" fill="#C9D3DE">L0–L3 ceremony</text>
+      <rect x="206" y="184" width="112" height="32" rx="16" fill="#161C24" fill-opacity="0.9" stroke="#303A46"/>
+      <text x="262" y="205" text-anchor="middle" fill="#C9D3DE">JIT context</text>
+      <rect x="328" y="184" width="146" height="32" rx="16" fill="#161C24" fill-opacity="0.9" stroke="#303A46"/>
+      <text x="401" y="205" text-anchor="middle" fill="#C9D3DE">Executed evidence</text>
+    </g>
+    <text x="64" y="253" font-size="13" fill="#8A94A1">No runtime. No daemon. No model lock-in.</text>
+  </g>
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="720" y="62" font-size="10.5" font-weight="700" letter-spacing="2.4" fill="#8A94A1">JUST-IN-TIME KNOWLEDGE</text>
+    <rect x="720" y="78" width="278" height="186" rx="14" fill="#11161D" stroke="#2B333E"/>
+    <circle cx="741" cy="97" r="3.2" fill="#3A4450"/>
+    <circle cx="752" cy="97" r="3.2" fill="#3A4450"/>
+    <circle cx="763" cy="97" r="3.2" fill="#3A4450"/>
+    <text x="776" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="10.5" fill="#8A94A1">your-repo</text>
+    <line x1="720" y1="114" x2="998" y2="114" stroke="#232B35"/>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5">
+      <text x="738" y="136" fill="#8A94A1">.promptkit/</text>
+      <rect x="730" y="143" width="258" height="21" rx="5" fill="#102A25"/>
+      <rect x="730" y="143" width="3" height="21" rx="1.5" fill="#5FD3B4"/>
+      <text x="738" y="158" font-weight="600" fill="#5FD3B4">workflows/route.md</text>
+      <text x="738" y="180" fill="#8A94A1">stacks/nextjs.md</text>
+      <text x="738" y="202" fill="#8A94A1">recipes/auth-session.md</text>
+      <text x="738" y="224" fill="#8A94A1">protocols/context-economy.md</text>
+      <text x="738" y="246" fill="#8A94A1">PROMPTKIT.md</text>
+    </g>
+    <line x1="1002" y1="153" x2="1026" y2="153" stroke="#5FD3B4" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <path d="M1022 149 L1029 153 L1022 157" fill="none" stroke="#5FD3B4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="1032" y="118" width="136" height="80" rx="14" fill="#5FD3B4"/>
+    <text x="1100" y="151" text-anchor="middle" font-size="14.5" font-weight="700" fill="#06231D">AI agent</text>
+    <text x="1100" y="170" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0C3B31">one governed turn</text>
+    <text x="1100" y="214" text-anchor="middle" font-size="10.5" fill="#8A94A1">loads one file,</text>
+    <text x="1100" y="229" text-anchor="middle" font-size="10.5" fill="#8A94A1">not the framework</text>
+  </g>
+</svg>

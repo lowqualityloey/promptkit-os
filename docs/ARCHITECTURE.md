@@ -8,95 +8,77 @@ How the assistant operates, how enforcement works, the full command reference, a
 
 ### System Flow
 
-```text
-                        HUMAN
-                          │
-                          ▼
-                 ┌──────────────────┐
-                 │   PROMPTKIT OS   │
-                 │                  │
-                 │ Authority        │
-                 │ Risk L0–L3       │
-                 │ Routing          │
-                 │ State            │
-                 │ Autonomy bounds  │
-                 │ Scope governance │
-                 │ Verification     │
-                 └────────┬─────────┘
-                          │
-                     JIT knowledge
-                          │
-          ┌───────────────┼───────────────┐
-          ▼               ▼               ▼
-      Workflow       Stack Playbook     Recipe
-          │               │               │
-          └───────────────┼───────────────┘
-                          ▼
-                    AI CODING AGENT
-                          │
-                  actual execution
-                          │
-                          ▼
-                   evidence/results
-                          │
-                          ▼
-                 quality verification
-                          │
-                    ┌─────┴─────┐
-                    │           │
-                  pass        fail
-                    │           │
-                    ▼           ▼
-             HUMAN            bounded
-          acceptance           repair
-          (merge,              │
-          release)           limit
-                                │
-                                ▼
-                              HALT
+```mermaid
+flowchart TD
+    H["Human intent"] --> P["PromptKit OS — policy and control"]
+    P --> J{"JIT knowledge"}
+    J -->|"matched workflow"| W["Workflow"]
+    J -->|"matched stack"| S["Stack playbook"]
+    J -->|"matched boundary"| R["Recipe"]
+    W --> A["AI coding agent"]
+    S --> A
+    R --> A
+    A -->|"execute, edit, verify"| E["Executed evidence"]
+    E --> Q{"Quality gate: exit code 0?"}
+    Q -->|"pass"| HA["Human acceptance: merge, release"]
+    Q -->|"fail"| F["Bounded repair"]
+    F -->|"attempts remain"| A
+    F -->|"limit reached"| X["HALT"]
 ```
 
 PromptKit owns engineering policy and control; the host agent owns capability and execution. Verification gates require executed evidence (`exit code 0`), never claims — and the human remains the terminal authority for acceptance, merge, and release.
+
+### Ceremony Levels and Governance Gates (Level 0–3)
+
+Every task enters through `pk:route`, which classifies it into the lowest ceremony level that still covers its risk. The level is a floor, not a suggestion: raising it is always allowed, and lowering it requires a recorded downgrade decision.
+
+```mermaid
+flowchart TD
+    R["pk:route — task intake"] --> L0["Level 0 — Direct"]
+    L0 -->|"risk rises"| L1["Level 1 — Standard"]
+    L1 -->|"schema, auth, public contract"| L2["Level 2 — Controlled"]
+    L2 -->|"release, deployment, high-impact"| L3["Level 3 — Release-Critical"]
+    L0 -.->|"zero ceremony"| N0["No record"]
+    L1 -.->|"inline plan"| N1["No Task Record"]
+    L2 -.->|"state writes"| N2["pk:doctor, then pk:checkpoint"]
+    L3 -.->|"release evidence"| N3["pk:doctor · pk:checkpoint · pk:ship · human authorization"]
+```
+
+Before `pk:checkpoint` writes Level 2 state, `pk:doctor` checks that the branch base is current and that the STATE projection matches its Task Record. A stale base halts the checkpoint until the branch is merged or rebased, or until a human records an explicit stale-base acknowledgement. At Level 3, `pk:ship` adds release evidence and the four-column claim table; tag, publication, deployment, and rollback remain separate human decisions.
 
 ### The 3-Layer Model: Policy, Harness, and Execution
 
 To understand PromptKit OS's place in modern AI-assisted engineering, distinguish between three fundamentally different architectural layers:
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│                       1. POLICY LAYER                       │
-│                        PROMPTKIT OS                         │
-│  - Task Ceremony Levels (L0–L3) & Autonomy Envelopes        │
-│  - Minimum Sufficient Context & JIT Knowledge Loading       │
-│  - Senior Engineering Quality Gates & Definition-of-Done    │
-│  - Machine-Verifiable Evidence (evidence:verification)      │
-│  - Human Acceptance, Merge, and Release Boundaries         │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                 portable governance contract
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                      2. HARNESS LAYER                       │
-│             AGENT RUNTIME / IDE / ORCHESTRATOR              │
-│       (e.g., OmO, Cursor, Claude Code, Sureflow, Codex)     │
-│  - Model Routing & LLM Provider API Calls                   │
-│  - Agent Lifecycles & Multi-Agent DAG Graphs                │
-│  - Process Management, Tmux Runners, & Tool Execution       │
-│  - Persistent Memory, Cross-Session Cache, & Kibitzers      │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                 deterministic tool invocation
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                     3. EXECUTION LAYER                      │
-│                  REPOSITORY & ENVIRONMENT                   │
-│  - Compilers, Typecheckers (tsc, mypy, cargo)               │
-│  - Test Runners (pytest, vitest, go test)                   │
-│  - Git Repository, Branch Worktrees, & Working Tree         │
-│  - Linters, Formatters, & Secret Scanners                   │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph POLICY["1 · Policy layer — PromptKit OS"]
+        direction TB
+        P1["Authority and scope"]
+        P2["Risk L0–L3"]
+        P3["JIT context"]
+        P4["State and autonomy"]
+        P5["Verification gates"]
+        P1 ~~~ P2 ~~~ P3 ~~~ P4 ~~~ P5
+    end
+    subgraph HARNESS["2 · Harness layer — agent runtime, IDE, orchestrator"]
+        direction TB
+        H1["Model routing"]
+        H2["Agent lifecycle"]
+        H3["Tool execution"]
+        H4["Session memory"]
+        H1 ~~~ H2 ~~~ H3 ~~~ H4
+    end
+    subgraph EXECUTION["3 · Execution layer — repository and environment"]
+        direction TB
+        E1["Compilers and typecheckers"]
+        E2["Test runners"]
+        E3["Git worktrees"]
+        E4["Linters and scanners"]
+        E1 ~~~ E2 ~~~ E3 ~~~ E4
+    end
+    POLICY -->|"portable governance contract"| HARNESS
+    HARNESS -->|"deterministic tool calls"| EXECUTION
 ```
 
 #### Why PromptKit OS Deliberately Avoids Becoming an Agent Runtime
