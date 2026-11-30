@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/isolate-worktree.sh:
-# Verifies worktree creation, error handling on collisions, merge failure detection,
-# and safe removal.
+# Verifies worktree creation, seeding of gitignored PromptKit files, error handling
+# on collisions, merge failure detection, and safe removal.
 
 set -euo pipefail
 
@@ -25,6 +25,34 @@ git config user.email "test@promptkit.dev"
 echo "# Initial" > README.md
 git add README.md
 git commit -m "initial commit" >/dev/null
+
+# Fixtures: a gitignored PromptKit install + host directives, like a real install.
+mkdir -p .promptkit/scripts
+cat > .promptkit/scripts/check-doctor.sh <<'EOF'
+#!/usr/bin/env bash
+# Fixture stand-in for the real doctor: reports the installed engine stamp.
+set -euo pipefail
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+engine_root="$(cd "$script_dir/.." && pwd -P)"
+cat "$engine_root/VERSION"
+EOF
+chmod +x .promptkit/scripts/check-doctor.sh
+printf '1.2.3 (deadbee)\n' > .promptkit/VERSION
+printf '# PromptKit fixture\nprofile: balanced\n' > PROMPTKIT.md
+printf '# Agent directives fixture\n' > AGENTS.md
+printf '#!/usr/bin/env bash\nexit 0\n' > pk
+chmod +x pk
+printf 'SECRET=fixture\n' > .env
+cat > .gitignore <<'EOF'
+.worktrees/
+.promptkit/
+PROMPTKIT.md
+AGENTS.md
+pk
+.env
+EOF
+git add .gitignore
+git commit -m "ignore promptkit install fixtures" >/dev/null
 
 ISOLATE_SCRIPT="$REPO_ROOT/scripts/isolate-worktree.sh"
 
@@ -122,5 +150,113 @@ if [[ -d ".worktrees/task-conflict2" ]]; then
     exit 1
 fi
 echo "  ✅ Test 5 passed"
+
+
+# Test 6: Create seeds gitignored PromptKit install and host directives
+echo "  [Test 6] Create seeds gitignored PromptKit files"
+parent_stamp="$(bash .promptkit/scripts/check-doctor.sh)"
+seed_out=$(bash "$ISOLATE_SCRIPT" create task-seed)
+if [[ ! "$seed_out" =~ "Seeded" ]]; then
+    echo "❌ Test 6 failed: Expected a seeding summary, got: $seed_out" >&2
+    exit 1
+fi
+if [[ ! "$seed_out" =~ "PROMPTKIT.md" || ! "$seed_out" =~ ".promptkit/" ]]; then
+    echo "❌ Test 6 failed: Seeding summary does not name the seeded paths: $seed_out" >&2
+    exit 1
+fi
+if [[ ! "$seed_out" =~ "Verify inside the worktree" ]]; then
+    echo "❌ Test 6 failed: Seeding summary is missing the verify hint: $seed_out" >&2
+    exit 1
+fi
+for seeded_path in ".promptkit/scripts/check-doctor.sh" ".promptkit/VERSION" "PROMPTKIT.md" "AGENTS.md" "pk"; do
+    if [[ ! -e ".worktrees/task-seed/$seeded_path" ]]; then
+        echo "❌ Test 6 failed: $seeded_path was not seeded into the worktree" >&2
+        exit 1
+    fi
+done
+worktree_stamp="$(bash .worktrees/task-seed/.promptkit/scripts/check-doctor.sh)"
+if [[ "$worktree_stamp" != "$parent_stamp" ]]; then
+    echo "❌ Test 6 failed: doctor stamp mismatch (parent: $parent_stamp, worktree: $worktree_stamp)" >&2
+    exit 1
+fi
+if [[ -L ".worktrees/task-seed/.promptkit" ]]; then
+    echo "❌ Test 6 failed: .promptkit was symlinked instead of copied" >&2
+    exit 1
+fi
+if [[ -e ".worktrees/task-seed/.env" ]]; then
+    echo "❌ Test 6 failed: ignored .env was copied into the worktree" >&2
+    exit 1
+fi
+echo "  ✅ Test 6 passed"
+
+# Test 7: Seeded files are neither tracked nor staged
+echo "  [Test 7] Seeded files stay untracked and unstaged"
+status_out="$(git -C .worktrees/task-seed status --porcelain)"
+if [[ -n "$status_out" ]]; then
+    echo "❌ Test 7 failed: Expected a clean status in the worktree, got: $status_out" >&2
+    exit 1
+fi
+tracked_out="$(git -C .worktrees/task-seed ls-files -- .promptkit PROMPTKIT.md AGENTS.md pk)"
+if [[ -n "$tracked_out" ]]; then
+    echo "❌ Test 7 failed: Seeded files are tracked: $tracked_out" >&2
+    exit 1
+fi
+echo "  ✅ Test 7 passed"
+
+# Test 8: Remove keeps the parent install intact
+echo "  [Test 8] Remove preserves the parent PromptKit install"
+parent_before="$(cksum PROMPTKIT.md .promptkit/VERSION .promptkit/scripts/check-doctor.sh)"
+bash "$ISOLATE_SCRIPT" remove task-seed >/dev/null
+if [[ -d ".worktrees/task-seed" ]]; then
+    echo "❌ Test 8 failed: .worktrees/task-seed still exists" >&2
+    exit 1
+fi
+if [[ ! -f PROMPTKIT.md || ! -f .promptkit/VERSION || ! -f .promptkit/scripts/check-doctor.sh ]]; then
+    echo "❌ Test 8 failed: Remove deleted parent PromptKit files" >&2
+    exit 1
+fi
+parent_after="$(cksum PROMPTKIT.md .promptkit/VERSION .promptkit/scripts/check-doctor.sh)"
+if [[ "$parent_before" != "$parent_after" ]]; then
+    echo "❌ Test 8 failed: Parent PromptKit files changed during remove" >&2
+    exit 1
+fi
+echo "  ✅ Test 8 passed"
+
+# Test 9: Seed an existing worktree by task id and from inside it
+echo "  [Test 9] Seed an existing worktree"
+bash "$ISOLATE_SCRIPT" create task-seed2 >/dev/null
+rm .worktrees/task-seed2/PROMPTKIT.md
+rm -rf .worktrees/task-seed2/.promptkit
+bash "$ISOLATE_SCRIPT" seed task-seed2 >/dev/null
+if [[ ! -f ".worktrees/task-seed2/PROMPTKIT.md" || ! -f ".worktrees/task-seed2/.promptkit/VERSION" ]]; then
+    echo "❌ Test 9 failed: 'seed <task-id>' did not restore the PromptKit files" >&2
+    exit 1
+fi
+cd ".worktrees/task-seed2"
+rm PROMPTKIT.md
+bash "$ISOLATE_SCRIPT" seed >/dev/null
+if [[ ! -f "PROMPTKIT.md" ]]; then
+    echo "❌ Test 9 failed: 'seed' inside the worktree did not restore the PromptKit files" >&2
+    exit 1
+fi
+cd "$TEST_REPO"
+bash "$ISOLATE_SCRIPT" remove task-seed2 >/dev/null
+echo "  ✅ Test 9 passed"
+
+# Test 10: Seed refuses a missing target
+echo "  [Test 10] Seed refuses a missing worktree"
+set +e
+seed_missing_out=$(bash "$ISOLATE_SCRIPT" seed missing-task 2>&1)
+seed_missing_exit=$?
+set -e
+if [[ $seed_missing_exit -eq 0 ]]; then
+    echo "❌ Test 10 failed: Expected nonzero exit code for a missing seed target, got 0" >&2
+    exit 1
+fi
+if [[ ! "$seed_missing_out" =~ "does not exist" ]]; then
+    echo "❌ Test 10 failed: Expected a missing-target error, got: $seed_missing_out" >&2
+    exit 1
+fi
+echo "  ✅ Test 10 passed"
 
 echo "✅ All Worktree Isolation Bash tests passed!"

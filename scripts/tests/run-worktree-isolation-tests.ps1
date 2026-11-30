@@ -1,6 +1,6 @@
 # PromptKit OS Git Worktree Isolation Tests (PowerShell)
-# Verifies worktree creation, error handling on collisions, merge failure detection,
-# and safe removal.
+# Verifies worktree creation, seeding of gitignored PromptKit files, error handling
+# on collisions, merge failure detection, and safe removal.
 
 [CmdletBinding()]
 param()
@@ -24,6 +24,33 @@ try {
     Set-Content -Path "README.md" -Value "# Initial"
     git add README.md
     git commit -m "initial commit" | Out-Null
+
+    # Fixtures: a gitignored PromptKit install + host directives, like a real install.
+    New-Item -ItemType Directory -Path ".promptkit/scripts" -Force | Out-Null
+    Set-Content -Path ".promptkit/scripts/check-doctor.ps1" -Value @'
+param()
+$engineRoot = Split-Path -Parent $PSScriptRoot
+Get-Content (Join-Path $engineRoot "VERSION")
+'@
+    Set-Content -Path ".promptkit/scripts/check-doctor.sh" -Value @'
+#!/usr/bin/env bash
+cat "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/VERSION"
+'@
+    Set-Content -Path ".promptkit/VERSION" -Value "1.2.3 (deadbee)"
+    Set-Content -Path "PROMPTKIT.md" -Value "# PromptKit fixture`nprofile: balanced"
+    Set-Content -Path "AGENTS.md" -Value "# Agent directives fixture"
+    Set-Content -Path "pk" -Value "fixture"
+    Set-Content -Path ".env" -Value "SECRET=fixture"
+    Set-Content -Path ".gitignore" -Value @"
+.worktrees/
+.promptkit/
+PROMPTKIT.md
+AGENTS.md
+pk
+.env
+"@
+    git add .gitignore
+    git commit -m "ignore promptkit install fixtures" | Out-Null
 
     $isolateScript = Join-Path $repoRoot "scripts\isolate-worktree.ps1"
     $pwshCmd = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
@@ -98,6 +125,104 @@ try {
         throw "Test 5 failed: .worktrees\task-conflict2 still exists"
     }
     Write-Host "  ✅ Test 5 passed" -ForegroundColor Green
+
+    # Test 6: Create seeds gitignored PromptKit install and host directives
+    Write-Host "  [Test 6] Create seeds gitignored PromptKit files"
+    $seedTask = Join-Path ".worktrees" "task-seed"
+    $parentStamp = (& $pwshCmd -NoProfile -File (Join-Path ".promptkit" "scripts/check-doctor.ps1") | Out-String).Trim()
+    $seedOut = (& $isolateScript create task-seed *>&1 | Out-String)
+    if ($seedOut -notmatch "Seeded") {
+        throw "Test 6 failed: Expected a seeding summary, got: $seedOut"
+    }
+    if ($seedOut -notmatch "PROMPTKIT\.md" -or $seedOut -notmatch "\.promptkit/") {
+        throw "Test 6 failed: Seeding summary does not name the seeded paths: $seedOut"
+    }
+    if ($seedOut -notmatch "Verify inside the worktree") {
+        throw "Test 6 failed: Seeding summary is missing the verify hint: $seedOut"
+    }
+    foreach ($seededPath in @(".promptkit/scripts/check-doctor.ps1", ".promptkit/VERSION", "PROMPTKIT.md", "AGENTS.md", "pk")) {
+        if (-not (Test-Path (Join-Path $seedTask $seededPath))) {
+            throw "Test 6 failed: $seededPath was not seeded into the worktree"
+        }
+    }
+    $worktreeStamp = (& $pwshCmd -NoProfile -File (Join-Path $seedTask ".promptkit/scripts/check-doctor.ps1") | Out-String).Trim()
+    if ($worktreeStamp -ne $parentStamp) {
+        throw "Test 6 failed: doctor stamp mismatch (parent: $parentStamp, worktree: $worktreeStamp)"
+    }
+    $seedInstallItem = Get-Item (Join-Path $seedTask ".promptkit") -Force
+    if ($seedInstallItem.LinkType) {
+        throw "Test 6 failed: .promptkit was linked instead of copied"
+    }
+    if ($seedInstallItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Test 6 failed: .promptkit was a reparse point"
+    }
+    if (Test-Path (Join-Path $seedTask ".env")) {
+        throw "Test 6 failed: ignored .env was copied into the worktree"
+    }
+    Write-Host "  ✅ Test 6 passed" -ForegroundColor Green
+
+    # Test 7: Seeded files are neither tracked nor staged
+    Write-Host "  [Test 7] Seeded files stay untracked and unstaged"
+    $worktreeStatus = (git -C $seedTask status --porcelain | Out-String).Trim()
+    if ($worktreeStatus) {
+        throw "Test 7 failed: Expected a clean status in the worktree, got: $worktreeStatus"
+    }
+    $worktreeTracked = (git -C $seedTask ls-files -- .promptkit PROMPTKIT.md AGENTS.md pk | Out-String).Trim()
+    if ($worktreeTracked) {
+        throw "Test 7 failed: Seeded files are tracked: $worktreeTracked"
+    }
+    Write-Host "  ✅ Test 7 passed" -ForegroundColor Green
+
+    # Test 8: Remove keeps the parent install intact
+    Write-Host "  [Test 8] Remove preserves the parent PromptKit install"
+    $parentFiles = @("PROMPTKIT.md", ".promptkit/VERSION", ".promptkit/scripts/check-doctor.ps1")
+    $parentBefore = ($parentFiles | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash }) -join ","
+    & $isolateScript remove task-seed | Out-Null
+    if (Test-Path $seedTask) {
+        throw "Test 8 failed: $seedTask still exists"
+    }
+    foreach ($parentFile in $parentFiles) {
+        if (-not (Test-Path $parentFile)) {
+            throw "Test 8 failed: Remove deleted parent PromptKit file: $parentFile"
+        }
+    }
+    $parentAfter = ($parentFiles | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash }) -join ","
+    if ($parentBefore -ne $parentAfter) {
+        throw "Test 8 failed: Parent PromptKit files changed during remove"
+    }
+    Write-Host "  ✅ Test 8 passed" -ForegroundColor Green
+
+    # Test 9: Seed an existing worktree by task id and from inside it
+    Write-Host "  [Test 9] Seed an existing worktree"
+    & $isolateScript create task-seed2 | Out-Null
+    $seedTask2 = Join-Path ".worktrees" "task-seed2"
+    Remove-Item -LiteralPath (Join-Path $seedTask2 "PROMPTKIT.md") -Force
+    Remove-Item -LiteralPath (Join-Path $seedTask2 ".promptkit") -Recurse -Force
+    & $isolateScript seed task-seed2 *>&1 | Out-Null
+    if (-not (Test-Path (Join-Path $seedTask2 "PROMPTKIT.md")) -or -not (Test-Path (Join-Path $seedTask2 ".promptkit/VERSION"))) {
+        throw "Test 9 failed: 'seed <task-id>' did not restore the PromptKit files"
+    }
+    Push-Location $seedTask2
+    Remove-Item -LiteralPath "PROMPTKIT.md" -Force
+    & $isolateScript seed *>&1 | Out-Null
+    if (-not (Test-Path "PROMPTKIT.md")) {
+        throw "Test 9 failed: 'seed' inside the worktree did not restore the PromptKit files"
+    }
+    Pop-Location
+    & $isolateScript remove task-seed2 | Out-Null
+    Write-Host "  ✅ Test 9 passed" -ForegroundColor Green
+
+    # Test 10: Seed refuses a missing target
+    Write-Host "  [Test 10] Seed refuses a missing worktree"
+    $seedMissingOut = (& $pwshCmd -NoProfile -File $isolateScript seed missing-task *>&1 | Out-String)
+    $seedMissingExit = $LASTEXITCODE
+    if ($seedMissingExit -eq 0) {
+        throw "Test 10 failed: Expected failure on a missing seed target, but succeeded. Output: $seedMissingOut"
+    }
+    if ($seedMissingOut -notmatch "does not exist") {
+        throw "Test 10 failed: Expected a missing-target error, got: $seedMissingOut"
+    }
+    Write-Host "  ✅ Test 10 passed" -ForegroundColor Green
 
     Pop-Location
     Write-Host "✅ All Worktree Isolation PowerShell tests passed!" -ForegroundColor Green
