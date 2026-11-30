@@ -136,10 +136,10 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
 
 **Surface Mode gate (read before applying anything below)**: Resolve the surface mode from the project profile, the brief, or an active external design skill — `Operate` (dashboards, admin, dev tools), `Read` (docs, knowledge bases, editorial reference), `Persuade` (landing pages, marketing, pricing), `Experience` (consumer products, showcases, portfolios). Items 1, 2, 6, and 7 below are the **utility / operator defaults** for `Operate` and `Read` surfaces: matte paper grounds, `1px` hairlines, a sub-5% signal accent, `system-ui` stacks, and the Cobalt/Hum presets. On `Persuade` and `Experience` surfaces those aesthetic constants are **lifted** — an expressive brief, brand kit, or active external design skill may choose saturated color fields, display typefaces, larger accent areas, gradients, and motion. What never lifts on any surface: honest copy (zero invented metrics, logos, or testimonials), the anti-template rhythm rules in item 3, WCAG 2.2 AA contrast, responsive reflow, and rendered-UI verification.
 
-**DESIGN.md resolution gate (before any component CSS)**: When `pk:design` authors `DESIGN.md` and no active external design skill owns it, resolve Surface Mode, Brand Primary, the anchor hue, and Theme Default first. Never copy bracketed template examples verbatim, and never reuse semantic success green as `--primary` by default.
+**DESIGN.md resolution gate (before any component CSS)**: When `pk:design` authors `DESIGN.md` and no active external design skill owns it, resolve Surface Mode, Brand Primary, the anchor hue, and Theme Default first. Never copy bracketed template examples verbatim, and never reuse semantic success green as `--primary` by default. If the product's brand identity cannot be established from the repo, brief, or existing assets, propose 2–3 distinct visual directions and request a human decision rather than silently choosing a color.
 
 1. **Tactile Canvas & The "Paper" Rule (`antislop-ui`) — *utility / operator default***:
-   - **No Pure Extremes**: Never default to raw `#000000` pitch black or sterile `#ffffff` blinding white for canvas backgrounds and primary ink. Elevated card/popover surfaces and foreground-on-accent text may use `#ffffff` where contrast requires it.
+   - **No Pure Extremes**: Never default to raw `#000000` pitch black or sterile `#ffffff` blinding white for canvas backgrounds and primary ink. Elevated surfaces (`--surface-card`, `--surface-popover`) and foreground-on-accent roles (`--primary-foreground`, `--destructive-foreground`) may use `#ffffff` (or `oklch(100% 0 0)`) where contrast requires it.
    - **Engineered Paper Grounds**: Light mode sits on calm, tinted paper (`oklch(96–98.5% 0.005–0.015 <anchor hue>)`). Dark mode sits on deep tinted obsidian or graphite (`oklch(13–16% 0.008–0.015 <anchor hue>)`).
    - **Tint the Neutrals**: Neutrals must carry a subtle chroma trace of the anchor hue in both themes. If the anchor is warm terracotta, neutrals lean warm espresso; if cobalt, they lean cool graphite.
    - **Hairlines Over Blur**: Depth comes from 1px ruler-drawn borders (`--color-rule`), not heavy drop shadows (`shadow-2xl`) or washed-out glassmorphism blur (`backdrop-blur`). Everything sits matte.
@@ -152,7 +152,7 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
 
 3. **Macrostructure & Layout Rhythm Variety**:
    - **Break the Generic Rut**: Refuse the automatic AI template (`Hero + Badge ──> 3 Bento Cards ──> Fake Logos ──> Pill CTA ──> 4-col Footer`).
-   - **Preserve Existing Wiring on Redesign**: When restyling an existing surface, never silently drop or break existing links, form inputs, event handlers, or semantic headings. Change presentation without discarding behavior or structure.
+   - **Preserve Existing Wiring on Redesign**: When restyling an existing surface, never silently drop or break existing links, form inputs, event handlers, or semantic headings. Change presentation without discarding behavior or structure. Verify preservation structurally (inventory diff of links, form inputs, event/action hooks, and semantic headings before vs. after restyling), plus behavioral/E2E checks and rendered-UI evidence per `protocols/rendered-ui-evidence.md`.
    - **Refuse Uniform Bento Grids**: Do not generate pages with uniform repeating card grids (e.g. 6 identical floating boxes). Introduce layout rhythm: alternating full-bleed surface bands, asymmetric feature spotlights, and varied card column spans.
    - **Curated Non-Slop Iconify Families**: Recommend human-crafted sets via Iconify (`ph:*` Phosphor for modern fintech/SaaS, `radix-icons:*` for 15px micro-density, `tabler:*` for sharp enterprise). Never accept the framework's default icon set without a deliberate single-family choice — including Lucide, which is acceptable only as a curated project-wide pick, never as an unconsidered default that reproduces the recognizable AI template aesthetic.
    - Diversify section rhythms based on the product's genre:
@@ -322,8 +322,8 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
    - Maintain at least $8\text{px}$ spacing between adjacent touch targets so thumbs never mis-tap.
 
 3. **Prevent Horizontal Scroll Leaks**:
-   - Flex and Grid children must include `min-w-0` to allow text truncation (`truncate`, `line-clamp-*`) without forcing parent container blowout.
-   - Root scroll containers must declare `overflow-x: clip`, and image/media-bearing grid tracks must use `minmax(0, 1fr)` so one wide child cannot force horizontal scroll.
+   - Fix intrinsic overflow at its source first: Flex and Grid children must include `min-w-0` to allow text truncation (`truncate`, `line-clamp-*`) without forcing parent container blowout, and image/media-bearing grid tracks must use `minmax(0, 1fr)`.
+   - Apply `overflow-x: clip` only where safe on outer viewport containers without clipping intentional horizontal scroll regions, overlays, or `:focus-visible` indicators.
    - All images, canvas, and video elements must include `max-w-full h-auto`.
    - Tables on mobile must either scroll within an isolated container (`overflow-x-auto`) or reflow into card lists.
 

@@ -37,7 +37,7 @@
 >
 > 💡 **Figma / Design Tool Ingestion**: When extracting colors from Figma Variables, Tokens Studio, or Dev Mode, normalize them into the semantic tokens below. Never permit an AI assistant to paste raw arbitrary hex codes directly into JSX or CSS classes.
 >
-> 💡 **Token discipline**: No raw hex colors or `font-family` declarations outside the `:root` token block. Components consume semantic tokens only.
+> 💡 **Token discipline**: In application component and layout code, consume semantic tokens only — no raw hex colors or `font-family` declarations outside designated token-definition layers (`:root`, `.dark`, `[data-theme]`, `@theme`, or theme config) and labeled documentation examples.
 
 ### Core Dual-Mode Color Tokens (Chromatic Tinting)
 - **Paper & Ink (No Pure `#000` or `#fff`)**:
@@ -51,7 +51,7 @@
   - **Canvas vs. elevated surface**: The prohibition on raw `#000000` / `#ffffff` applies to canvas backgrounds and primary ink. Elevated card/popover surfaces (`--surface-card`, `--surface-popover`) and foreground-on-accent text (`--primary-foreground`, `--destructive-foreground`) may use `#ffffff` where contrast requires it; the canvas itself stays tinted paper.
 - **Brand Primary**: [e.g., Cobalt `#0055ff`, Indigo `#4f46e5`, Terracotta `#c25934`, or a product-derived hex/OKLCH anchor]
 - **Brand Secondary**: [e.g., Slate `#64748b`, Muted Graphite, or a lighter/darker tint of the resolved brand anchor]
-> These bracketed values are illustrations, never defaults. Resolve the product's own anchor hue before writing tokens.
+> These bracketed values are illustrations, never defaults. Resolve the product's own anchor hue before writing tokens. If the product's brand identity cannot be established from the repository or brief, propose 2–3 distinct visual directions (anchor hue + rationale) and request a human decision rather than silently picking a color.
 - **Deliberate Signal Accent**: [e.g., Electric Cobalt, Ochre Gold, or Terracotta]. **Used at key focal moments only (<5% of viewport).**
 - **Semantic Feedback**:
   - Success: `#10b981` (Emerald)
@@ -101,7 +101,7 @@ External font downloads are not required on utility surfaces. Modern system font
 ## 5. Mobile Ergonomics & Responsive Reflow
 - **Touch Target Guidance**: Primary controls (buttons, inputs, toggles) should target a hit area of ~**$44 \times 44\text{px}$** where practical, with $\ge 8\text{px}$ finger spacing. The WCAG 2.2 AA floor (SC 2.5.8) is $24 \times 24\text{px}$ with spacing/equivalent/inline exceptions — inline text links are exempt from the 44px target.
 - **Reflow over Shrinking**: Multi-column grids must collapse and stack into single-column flows on mobile viewports.
-- **Zero Horizontal Scroll**: All flex/grid children must declare `min-w-0` to allow clean text truncation (`truncate`, `line-clamp-*`). Root scroll containers must also declare `overflow-x: clip`, and image/media-bearing grid tracks must use `minmax(0, 1fr)`.
+- **Zero Horizontal Scroll**: Fix intrinsic overflow at its source first: all flex/grid children must declare `min-w-0` to allow clean text truncation (`truncate`, `line-clamp-*`), image/media-bearing grid tracks must use `minmax(0, 1fr)`, media must carry `max-w-full h-auto`, and wide tables/code must use isolated `overflow-x-auto` wrappers. Apply `overflow-x: clip` only where safe on outer viewport containers without clipping intentional scroll regions, overlays, or `:focus-visible` indicators.
 - **Viewport Units**: Use `dvh` (dynamic viewport height) for full-screen dialogs and drawers; never use `100vh`.
 - **Safe-Area Insets**: Fixed bottom bars and sticky navigation must include `env(safe-area-inset-bottom)`.
 

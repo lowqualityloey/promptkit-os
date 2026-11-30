@@ -1,4 +1,4 @@
-# Behavioral Prompt-Contract Verification Harness (PowerShell)
+﻿# Behavioral Prompt-Contract Verification Harness (PowerShell)
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-behavioral-contract-tests.ps1
 
 $ErrorActionPreference = "Continue"
@@ -2337,10 +2337,12 @@ Assert-NotContains "templates/design-profile-template.md" 'Sage .#74c69d.' "Desi
 Assert-Contains "templates/design-profile-template.md" 'Never promote .*--color-success-.* into .*--primary' "Design profile forbids promoting semantic success green into --primary"
 Assert-Contains "templates/design-profile-template.md" 'brand navigation' "Semantic success boundary covers brand navigation"
 Assert-Contains "templates/design-profile-template.md" 'Canvas vs. elevated surface' "Design profile separates canvas from elevated surfaces"
-Assert-Contains "templates/design-profile-template.md" 'surface-card.*surface-popover' "Design profile names elevated surface tokens"
+Assert-Contains "templates/design-profile-template.md" 'surface-card.*surface-popover.*primary-foreground.*destructive-foreground' "Design profile names all four #ffffff exception tokens"
 Assert-Contains "templates/design-profile-template.md" 'may use .#ffffff. where contrast requires it' "Design profile permits #ffffff on elevated and on-accent roles"
-Assert-Contains "templates/design-profile-template.md" 'No raw hex colors or .font-family. declarations outside the .:root. token block' "Design profile forbids raw hex and font-family outside :root"
-Assert-Contains "templates/design-profile-template.md" 'overflow-x: clip' "Design profile requires overflow-x: clip on root scroll containers"
+Assert-Contains "templates/design-profile-template.md" 'propose 2–3 distinct visual directions' "Design profile specifies human fallback when brand identity is absent"
+Assert-Contains "templates/design-profile-template.md" 'designated token-definition layers.*labeled documentation examples' "Design profile scopes token discipline to application code and permits token layers and docs examples"
+Assert-Contains "templates/design-profile-template.md" 'Fix intrinsic overflow at its source first' "Design profile prioritizes source-level overflow fixes before clipping"
+Assert-Contains "templates/design-profile-template.md" 'without clipping intentional scroll regions, overlays, or .:focus-visible. indicators' "Design profile protects scroll regions, overlays, and focus rings from overflow-x: clip"
 Assert-Contains "templates/design-profile-template.md" 'minmax\(0, 1fr\)' "Design profile requires minmax(0, 1fr) on media grid tracks"
 Assert-Contains "templates/design-profile-template.md" 'Built for the Job' "Design profile carries the Built for the Job rule"
 Assert-Contains "templates/design-profile-template.md" 'filler stat strips' "Built for the Job names filler patterns"
@@ -2349,19 +2351,70 @@ Assert-Contains "templates/design-tokens-spec.md" 'illustrative cool baseline' "
 Assert-Contains "templates/design-tokens-spec.md" 'Brand-Derived Palette Recipe' "Tokens spec carries the brand-derived palette recipe"
 Assert-Contains "templates/design-tokens-spec.md" 'product-native brand anchor hue' "Recipe anchors on one product-native hue"
 Assert-Contains "templates/design-tokens-spec.md" '0.005–0.015.*chroma' "Recipe keeps neutral tint chroma bounded"
-Assert-Contains "templates/design-tokens-spec.md" 'Elevated surface exception' "Tokens spec explains the #ffffff exception"
-Assert-Contains "templates/design-tokens-spec.md" 'surface-card: #ffffff' "Tokens spec keeps surface-card on #ffffff"
+Assert-Contains "templates/design-tokens-spec.md" 'zero-chroma white .*#ffffff.*oklch\(100% 0 0\).*Preset A Cobalt Light' "Recipe reconciles zero-chroma white elevated surfaces with Preset A Cobalt Light"
+Assert-Contains "templates/design-tokens-spec.md" 'Elevated surface exception.*--surface-card.*--surface-popover.*--primary-foreground.*--destructive-foreground' "Tokens spec synchronizes all four #ffffff exception roles"
 Assert-Contains "templates/design-tokens-spec.md" 'listed sample pairs below are verified' "Contrast comments scope their verification claim"
 Assert-Contains "workflows/design-system.md" 'DESIGN.md resolution gate' "Design workflow gates DESIGN.md resolution"
 Assert-Contains "workflows/design-system.md" 'Never copy bracketed template examples verbatim' "Design workflow forbids copying template examples"
 Assert-Contains "workflows/design-system.md" 'never reuse semantic success green as .--primary. by default' "Design workflow forbids green as default primary"
+Assert-Contains "workflows/design-system.md" 'propose 2–3 distinct visual directions and request a human decision' "Design workflow requires human decision fallback when brand identity is absent"
 Assert-Contains "workflows/design-system.md" 'never silently drop or break existing links, form inputs, event handlers, or semantic headings' "Design workflow preserves existing wiring on redesign"
+Assert-Contains "workflows/design-system.md" 'Verify preservation structurally' "Design workflow specifies structural preservation verification"
 Assert-Contains "workflows/design-system.md" 'No Pure Extremes.*canvas backgrounds and primary ink' "Design workflow scopes No Pure Extremes to canvas and ink"
-Assert-Contains "workflows/design-system.md" 'may use .#ffffff. where contrast requires it' "Design workflow permits #ffffff on elevated and on-accent roles"
-Assert-Contains "workflows/design-system.md" 'overflow-x: clip' "Design workflow requires overflow-x: clip"
+Assert-Contains "workflows/design-system.md" 'surface-card.*surface-popover.*primary-foreground.*destructive-foreground.*#ffffff' "Design workflow names all four #ffffff exception tokens"
+Assert-Contains "workflows/design-system.md" 'Fix intrinsic overflow at its source first' "Design workflow requires fixing intrinsic overflow at source first"
+Assert-Contains "workflows/design-system.md" 'without clipping intentional horizontal scroll regions, overlays, or .:focus-visible. indicators' "Design workflow limits overflow-x: clip to safe outer containers"
 Assert-Contains "workflows/design-system.md" 'minmax\(0, 1fr\)' "Design workflow requires minmax(0, 1fr)"
 Assert-Contains "workflows/design-system.md" 'Impeccable or Hallmark' "Design workflow names Hallmark alongside Impeccable"
 Assert-Contains "docs/ADOPTION-GUIDE.md" 'Design System Skills.*Impeccable, Hallmark' "Adoption matrix names both external design skills"
+
+# Offline structural fixture check for redesign wiring preservation (#841 follow-up).
+function Get-WiringPreservationVerdict {
+    param([string]$BeforePath, [string]$AfterPath)
+    $bText = Get-Content -LiteralPath $BeforePath -Raw
+    $aText = Get-Content -LiteralPath $AfterPath -Raw
+    $bLinks = @([regex]::Matches($bText, 'href="[^"]+"') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $aLinks = @([regex]::Matches($aText, 'href="[^"]+"') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $bInputs = @([regex]::Matches($bText, '<input[^>]*\b(name="[^"]+")') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $aInputs = @([regex]::Matches($aText, '<input[^>]*\b(name="[^"]+")') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $bHandlers = @([regex]::Matches($bText, '(?:data-action|onclick)="[^"]+"') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $aHandlers = @([regex]::Matches($aText, '(?:data-action|onclick)="[^"]+"') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $bHeadings = @([regex]::Matches($bText, '<(h[1-3])[^>]*>([^<]+)</h[1-3]>') | ForEach-Object { "$($_.Groups[1].Value):$($_.Groups[2].Value)" } | Sort-Object -Unique)
+    $aHeadings = @([regex]::Matches($aText, '<(h[1-3])[^>]*>([^<]+)</h[1-3]>') | ForEach-Object { "$($_.Groups[1].Value):$($_.Groups[2].Value)" } | Sort-Object -Unique)
+    $missing = @()
+    if ($bLinks | Where-Object { $_ -notin $aLinks }) { $missing += 'link' }
+    if ($bInputs | Where-Object { $_ -notin $aInputs }) { $missing += 'input' }
+    if ($bHandlers | Where-Object { $_ -notin $aHandlers }) { $missing += 'handler' }
+    if ($bHeadings | Where-Object { $_ -notin $aHeadings }) { $missing += 'heading' }
+    if ($missing.Count -gt 0) { return 'REJECT:wiring-dropped:' + ($missing -join ',') }
+    return 'PASS'
+}
+function Assert-WiringVerdict {
+    param([string]$BeforePath, [string]$AfterPath, [string]$Expected, [string]$Description)
+    $actual = Get-WiringPreservationVerdict $BeforePath $AfterPath
+    if ($actual -eq $Expected) {
+        Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: $Description (expected $Expected, got $actual)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+$wiringTmpBase = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+$wiringTmp = Join-Path $wiringTmpBase ("pk-wiring-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $wiringTmp -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $wiringTmp 'before.html') -Value "<main>`n  <h1>Account Settings</h1>`n  <nav><a href=`"/billing`">Billing</a></nav>`n  <form>`n    <h2>Profile</h2>`n    <input type=`"email`" name=`"email`" />`n    <button type=`"button`" data-action=`"save-profile`">Save</button>`n  </form>`n</main>"
+Set-Content -LiteralPath (Join-Path $wiringTmp 'after-pass.html') -Value "<main class=`"bg-[var(--background)] overflow-x-clip`">`n  <h1 class=`"text-[var(--foreground)]`">Account Settings</h1>`n  <nav class=`"flex min-w-0`"><a href=`"/billing`">Billing Plans</a></nav>`n  <form class=`"bg-[var(--surface-card)]`">`n    <h2 class=`"text-[var(--foreground)]`">Profile</h2>`n    <input type=`"email`" name=`"email`" class=`"border-[var(--border)]`" />`n    <button type=`"button`" data-action=`"save-profile`" class=`"bg-[var(--primary)]`">Save</button>`n  </form>`n</main>"
+Set-Content -LiteralPath (Join-Path $wiringTmp 'after-missing-link.html') -Value "<main>`n  <h1>Account Settings</h1>`n  <form><h2>Profile</h2><input type=`"email`" name=`"email`" /><button type=`"button`" data-action=`"save-profile`">Save</button></form>`n</main>"
+Set-Content -LiteralPath (Join-Path $wiringTmp 'after-missing-input.html') -Value "<main>`n  <h1>Account Settings</h1>`n  <nav><a href=`"/billing`">Billing</a></nav>`n  <form><h2>Profile</h2><button type=`"button`" data-action=`"save-profile`">Save</button></form>`n</main>"
+Set-Content -LiteralPath (Join-Path $wiringTmp 'after-missing-handler.html') -Value "<main>`n  <h1>Account Settings</h1>`n  <nav><a href=`"/billing`">Billing</a></nav>`n  <form><h2>Profile</h2><input type=`"email`" name=`"email`" /><button type=`"button`">Save</button></form>`n</main>"
+Set-Content -LiteralPath (Join-Path $wiringTmp 'after-missing-heading.html') -Value "<main>`n  <h1>Account Settings</h1>`n  <nav><a href=`"/billing`">Billing</a></nav>`n  <form><div>Profile</div><input type=`"email`" name=`"email`" /><button type=`"button`" data-action=`"save-profile`">Save</button></form>`n</main>"
+Assert-WiringVerdict (Join-Path $wiringTmp 'before.html') (Join-Path $wiringTmp 'after-pass.html') 'PASS' "Structural wiring fixture passes when restyled surface keeps links, inputs, handlers, and headings"
+Assert-WiringVerdict (Join-Path $wiringTmp 'before.html') (Join-Path $wiringTmp 'after-missing-link.html') 'REJECT:wiring-dropped:link' "Structural wiring fixture rejects dropped navigation link"
+Assert-WiringVerdict (Join-Path $wiringTmp 'before.html') (Join-Path $wiringTmp 'after-missing-input.html') 'REJECT:wiring-dropped:input' "Structural wiring fixture rejects dropped form input"
+Assert-WiringVerdict (Join-Path $wiringTmp 'before.html') (Join-Path $wiringTmp 'after-missing-handler.html') 'REJECT:wiring-dropped:handler' "Structural wiring fixture rejects dropped event/action handler"
+Assert-WiringVerdict (Join-Path $wiringTmp 'before.html') (Join-Path $wiringTmp 'after-missing-heading.html') 'REJECT:wiring-dropped:heading' "Structural wiring fixture rejects dropped semantic heading"
+Remove-Item -LiteralPath $wiringTmp -Recurse -Force
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

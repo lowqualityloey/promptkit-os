@@ -2624,10 +2624,12 @@ assert_not_contains "templates/design-profile-template.md" 'Sage .#74c69d.' "Des
 assert_contains "templates/design-profile-template.md" 'Never promote .*--color-success-.* into .*--primary' "Design profile forbids promoting semantic success green into --primary"
 assert_contains "templates/design-profile-template.md" 'brand navigation' "Semantic success boundary covers brand navigation"
 assert_contains "templates/design-profile-template.md" 'Canvas vs. elevated surface' "Design profile separates canvas from elevated surfaces"
-assert_contains "templates/design-profile-template.md" 'surface-card.*surface-popover' "Design profile names elevated surface tokens"
+assert_contains "templates/design-profile-template.md" 'surface-card.*surface-popover.*primary-foreground.*destructive-foreground' "Design profile names all four #ffffff exception tokens"
 assert_contains "templates/design-profile-template.md" 'may use .#ffffff. where contrast requires it' "Design profile permits #ffffff on elevated and on-accent roles"
-assert_contains "templates/design-profile-template.md" 'No raw hex colors or .font-family. declarations outside the .:root. token block' "Design profile forbids raw hex and font-family outside :root"
-assert_contains "templates/design-profile-template.md" 'overflow-x: clip' "Design profile requires overflow-x: clip on root scroll containers"
+assert_contains "templates/design-profile-template.md" 'propose 2–3 distinct visual directions' "Design profile specifies human fallback when brand identity is absent"
+assert_contains "templates/design-profile-template.md" 'designated token-definition layers.*labeled documentation examples' "Design profile scopes token discipline to application code and permits token layers and docs examples"
+assert_contains "templates/design-profile-template.md" 'Fix intrinsic overflow at its source first' "Design profile prioritizes source-level overflow fixes before clipping"
+assert_contains "templates/design-profile-template.md" 'without clipping intentional scroll regions, overlays, or .:focus-visible. indicators' "Design profile protects scroll regions, overlays, and focus rings from overflow-x: clip"
 assert_contains "templates/design-profile-template.md" 'minmax\(0, 1fr\)' "Design profile requires minmax(0, 1fr) on media grid tracks"
 assert_contains "templates/design-profile-template.md" 'Built for the Job' "Design profile carries the Built for the Job rule"
 assert_contains "templates/design-profile-template.md" 'filler stat strips' "Built for the Job names filler patterns"
@@ -2636,19 +2638,113 @@ assert_contains "templates/design-tokens-spec.md" 'illustrative cool baseline' "
 assert_contains "templates/design-tokens-spec.md" 'Brand-Derived Palette Recipe' "Tokens spec carries the brand-derived palette recipe"
 assert_contains "templates/design-tokens-spec.md" 'product-native brand anchor hue' "Recipe anchors on one product-native hue"
 assert_contains "templates/design-tokens-spec.md" '0.005–0.015.*chroma' "Recipe keeps neutral tint chroma bounded"
-assert_contains "templates/design-tokens-spec.md" 'Elevated surface exception' "Tokens spec explains the #ffffff exception"
-assert_contains "templates/design-tokens-spec.md" 'surface-card: #ffffff' "Tokens spec keeps surface-card on #ffffff"
+assert_contains "templates/design-tokens-spec.md" 'zero-chroma white .*#ffffff.*oklch\(100% 0 0\).*Preset A Cobalt Light' "Recipe reconciles zero-chroma white elevated surfaces with Preset A Cobalt Light"
+assert_contains "templates/design-tokens-spec.md" 'Elevated surface exception.*--surface-card.*--surface-popover.*--primary-foreground.*--destructive-foreground' "Tokens spec synchronizes all four #ffffff exception roles"
 assert_contains "templates/design-tokens-spec.md" 'listed sample pairs below are verified' "Contrast comments scope their verification claim"
 assert_contains "workflows/design-system.md" 'DESIGN.md resolution gate' "Design workflow gates DESIGN.md resolution"
 assert_contains "workflows/design-system.md" 'Never copy bracketed template examples verbatim' "Design workflow forbids copying template examples"
 assert_contains "workflows/design-system.md" 'never reuse semantic success green as .--primary. by default' "Design workflow forbids green as default primary"
+assert_contains "workflows/design-system.md" 'propose 2–3 distinct visual directions and request a human decision' "Design workflow requires human decision fallback when brand identity is absent"
 assert_contains "workflows/design-system.md" 'never silently drop or break existing links, form inputs, event handlers, or semantic headings' "Design workflow preserves existing wiring on redesign"
+assert_contains "workflows/design-system.md" 'Verify preservation structurally' "Design workflow specifies structural preservation verification"
 assert_contains "workflows/design-system.md" 'No Pure Extremes.*canvas backgrounds and primary ink' "Design workflow scopes No Pure Extremes to canvas and ink"
-assert_contains "workflows/design-system.md" 'may use .#ffffff. where contrast requires it' "Design workflow permits #ffffff on elevated and on-accent roles"
-assert_contains "workflows/design-system.md" 'overflow-x: clip' "Design workflow requires overflow-x: clip"
+assert_contains "workflows/design-system.md" 'surface-card.*surface-popover.*primary-foreground.*destructive-foreground.*#ffffff' "Design workflow names all four #ffffff exception tokens"
+assert_contains "workflows/design-system.md" 'Fix intrinsic overflow at its source first' "Design workflow requires fixing intrinsic overflow at source first"
+assert_contains "workflows/design-system.md" 'without clipping intentional horizontal scroll regions, overlays, or .:focus-visible. indicators' "Design workflow limits overflow-x: clip to safe outer containers"
 assert_contains "workflows/design-system.md" 'minmax\(0, 1fr\)' "Design workflow requires minmax(0, 1fr)"
 assert_contains "workflows/design-system.md" 'Impeccable or Hallmark' "Design workflow names Hallmark alongside Impeccable"
 assert_contains "docs/ADOPTION-GUIDE.md" 'Design System Skills.*Impeccable, Hallmark' "Adoption matrix names both external design skills"
+
+# Offline structural fixture check for redesign wiring preservation (#841 follow-up).
+# Distinct from the textual prompt-contract assertions above, and distinct from project
+# runtime behavioral/E2E or visual rendered-UI checks: this verifies structural DOM parity
+# across restyled HTML snapshots (links, form inputs, event/action hooks, headings).
+wiring_preserves_verdict() {
+    local before_file="$1" after_file="$2" missing=""
+    local b_links b_inputs b_handlers b_headings a_links a_inputs a_handlers a_headings
+    b_links="$(grep -oE 'href="[^"]+"' "$before_file" | sort -u)"
+    a_links="$(grep -oE 'href="[^"]+"' "$after_file" | sort -u)"
+    b_inputs="$(grep -oE '<input[^>]*name="[^"]+"' "$before_file" | grep -oE 'name="[^"]+"' | sort -u)"
+    a_inputs="$(grep -oE '<input[^>]*name="[^"]+"' "$after_file" | grep -oE 'name="[^"]+"' | sort -u)"
+    b_handlers="$(grep -oE '(data-action|onclick)="[^"]+"' "$before_file" | sort -u)"
+    a_handlers="$(grep -oE '(data-action|onclick)="[^"]+"' "$after_file" | sort -u)"
+    b_headings="$(grep -oE '<h[1-3][^>]*>[^<]+</h[1-3]>' "$before_file" | sed -E 's/<(h[1-3])[^>]*>([^<]+)<\/h[1-3]>/\1:\2/' | sort -u)"
+    a_headings="$(grep -oE '<h[1-3][^>]*>[^<]+</h[1-3]>' "$after_file" | sed -E 's/<(h[1-3])[^>]*>([^<]+)<\/h[1-3]>/\1:\2/' | sort -u)"
+    if [[ -n "$b_links" ]] && ! comm -23 <(printf '%s\n' "$b_links") <(printf '%s\n' "$a_links") | grep -q .; then :; elif [[ -n "$b_links" ]]; then missing="${missing:+${missing},}link"; fi
+    if [[ -n "$b_inputs" ]] && ! comm -23 <(printf '%s\n' "$b_inputs") <(printf '%s\n' "$a_inputs") | grep -q .; then :; elif [[ -n "$b_inputs" ]]; then missing="${missing:+${missing},}input"; fi
+    if [[ -n "$b_handlers" ]] && ! comm -23 <(printf '%s\n' "$b_handlers") <(printf '%s\n' "$a_handlers") | grep -q .; then :; elif [[ -n "$b_handlers" ]]; then missing="${missing:+${missing},}handler"; fi
+    if [[ -n "$b_headings" ]] && ! comm -23 <(printf '%s\n' "$b_headings") <(printf '%s\n' "$a_headings") | grep -q .; then :; elif [[ -n "$b_headings" ]]; then missing="${missing:+${missing},}heading"; fi
+    if [[ -n "$missing" ]]; then
+        printf 'REJECT:wiring-dropped:%s' "$missing"
+    else
+        printf 'PASS'
+    fi
+}
+wiring_fixture() {
+    local actual expected desc
+    actual="$(wiring_preserves_verdict "$1" "$2")"; expected="$3"; desc="$4"
+    if [[ "$actual" == "$expected" ]]; then
+        echo "  ✅ PASS: $desc"; PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (expected $expected, got $actual)"; FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+WIRING_TMP="$(mktemp -d)"
+cat > "$WIRING_TMP/before.html" <<'PKWIRE'
+<main>
+  <h1>Account Settings</h1>
+  <nav><a href="/billing">Billing</a></nav>
+  <form>
+    <h2>Profile</h2>
+    <input type="email" name="email" />
+    <button type="button" data-action="save-profile">Save</button>
+  </form>
+</main>
+PKWIRE
+cat > "$WIRING_TMP/after-pass.html" <<'PKWIRE'
+<main class="bg-[var(--background)] overflow-x-clip">
+  <h1 class="text-[var(--foreground)]">Account Settings</h1>
+  <nav class="flex min-w-0"><a href="/billing">Billing Plans</a></nav>
+  <form class="bg-[var(--surface-card)]">
+    <h2 class="text-[var(--foreground)]">Profile</h2>
+    <input type="email" name="email" class="border-[var(--border)]" />
+    <button type="button" data-action="save-profile" class="bg-[var(--primary)]">Save</button>
+  </form>
+</main>
+PKWIRE
+cat > "$WIRING_TMP/after-missing-link.html" <<'PKWIRE'
+<main>
+  <h1>Account Settings</h1>
+  <form><h2>Profile</h2><input type="email" name="email" /><button type="button" data-action="save-profile">Save</button></form>
+</main>
+PKWIRE
+cat > "$WIRING_TMP/after-missing-input.html" <<'PKWIRE'
+<main>
+  <h1>Account Settings</h1>
+  <nav><a href="/billing">Billing</a></nav>
+  <form><h2>Profile</h2><button type="button" data-action="save-profile">Save</button></form>
+</main>
+PKWIRE
+cat > "$WIRING_TMP/after-missing-handler.html" <<'PKWIRE'
+<main>
+  <h1>Account Settings</h1>
+  <nav><a href="/billing">Billing</a></nav>
+  <form><h2>Profile</h2><input type="email" name="email" /><button type="button">Save</button></form>
+</main>
+PKWIRE
+cat > "$WIRING_TMP/after-missing-heading.html" <<'PKWIRE'
+<main>
+  <h1>Account Settings</h1>
+  <nav><a href="/billing">Billing</a></nav>
+  <form><div>Profile</div><input type="email" name="email" /><button type="button" data-action="save-profile">Save</button></form>
+</main>
+PKWIRE
+wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-pass.html" "PASS" "Structural wiring fixture passes when restyled surface keeps links, inputs, handlers, and headings"
+wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-link.html" "REJECT:wiring-dropped:link" "Structural wiring fixture rejects dropped navigation link"
+wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-input.html" "REJECT:wiring-dropped:input" "Structural wiring fixture rejects dropped form input"
+wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-handler.html" "REJECT:wiring-dropped:handler" "Structural wiring fixture rejects dropped event/action handler"
+wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-heading.html" "REJECT:wiring-dropped:heading" "Structural wiring fixture rejects dropped semantic heading"
+rm -rf "$WIRING_TMP"
 echo ""
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

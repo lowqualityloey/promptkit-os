@@ -98,7 +98,7 @@
 }
 ```
 
-> **Elevated surface exception**: `--surface-card: #ffffff` and `--primary-foreground: #ffffff` are intentional elevated-surface / on-accent roles while `--background` stays tinted paper.
+> **Elevated surface exception**: `--surface-card`, `--surface-popover`, `--primary-foreground`, and `--destructive-foreground` may use `#ffffff` (or zero-chroma `oklch(100% 0 0)`) as intentional elevated-surface / on-accent roles while `--background` stays tinted paper.
 
 ### WCAG 2.2 AA Contrast Verification (Normal Text ≥ 4.5:1, UI Indicators ≥ 3.0:1)
 | Context | Foreground / Element | Background | Computed Ratio | AA Result |
@@ -121,7 +121,7 @@
 
 ### Brand-Derived Palette Recipe
 1. Pick one product-native brand anchor hue.
-2. Tint canvas, surface, and border neutrals at `0.005–0.015` chroma around that anchor.
+2. Tint canvas (`--background`), subtle surfaces, ink, and border neutrals at `0.005–0.015` chroma around that anchor; elevated light surfaces (`--surface-card`, `--surface-popover`) and on-accent foregrounds (`--primary-foreground`, `--destructive-foreground`) may use zero-chroma white (`#ffffff` / `oklch(100% 0 0)`) where contrast or crisp technical elevation requires it (as in Preset A Cobalt Light below).
 3. Keep semantic feedback tokens (`--color-success-*`, `--color-danger-*`, `--color-warning-*`) strictly separate from `--primary`.
 
 ### Tactile Dual-Mode Presets (Chromatically Tinted Neutrals)
