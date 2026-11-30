@@ -17,7 +17,7 @@
 ### Primitive Color Scale
 ```css
 :root {
-  /* Slate Neutral */
+  /* Slate Neutral — illustrative cool baseline, not a mandatory universal palette */
   --color-slate-50:  #f8fafc;
   --color-slate-100: #f1f5f9;
   --color-slate-200: #e2e8f0;
@@ -45,7 +45,7 @@
 
 ### Semantic Token Aliases (Light & Dark Theme)
 ```css
-/* Light Theme (Default) - Contrast Verified ≥ 4.5:1 */
+/* Light Theme (Default) — the listed sample pairs below are verified ≥ 4.5:1; any resolved/custom project palette must still be contrast-verified across all interactive states */
 :root {
   --background: var(--color-slate-50);
   --foreground: var(--color-slate-900);
@@ -71,7 +71,7 @@
   --destructive-foreground: #ffffff;
 }
 
-/* Dark Theme - Contrast Verified ≥ 4.5:1 */
+/* Dark Theme — the listed sample pairs below are verified ≥ 4.5:1; any resolved/custom project palette must still be contrast-verified across all interactive states */
 .dark {
   --background: var(--color-slate-950);
   --foreground: var(--color-slate-100);
@@ -98,6 +98,8 @@
 }
 ```
 
+> **Elevated surface exception**: `--surface-card: #ffffff` and `--primary-foreground: #ffffff` are intentional elevated-surface / on-accent roles while `--background` stays tinted paper.
+
 ### WCAG 2.2 AA Contrast Verification (Normal Text ≥ 4.5:1, UI Indicators ≥ 3.0:1)
 | Context | Foreground / Element | Background | Computed Ratio | AA Result |
 | :--- | :--- | :--- | :---: | :---: |
@@ -116,6 +118,11 @@
 | Dark Focus Ring (Hum Preset) | `--ring` (`oklch(68% 0.15 45)`) | `--surface-card` (`oklch(19% 0.02 60)`) | 6.07:1 | Pass (≥ 3:1) |
 
 > Preset focus rings are authored **opaque**. A semi-transparent ring composites well below 3:1 on these surfaces — the former 35 %-opaque Cobalt ring measured ≈ 1.71:1 on white — so de-alpha the token rather than adding a translucent overlay.
+
+### Brand-Derived Palette Recipe
+1. Pick one product-native brand anchor hue.
+2. Tint canvas, surface, and border neutrals at `0.005–0.015` chroma around that anchor.
+3. Keep semantic feedback tokens (`--color-success-*`, `--color-danger-*`, `--color-warning-*`) strictly separate from `--primary`.
 
 ### Tactile Dual-Mode Presets (Chromatically Tinted Neutrals)
 
