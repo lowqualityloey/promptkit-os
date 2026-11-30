@@ -20,7 +20,7 @@ Prevent common data architecture failures: unindexed foreign keys, race conditio
 
 ## Core Data Engineering Pillars
 
-The project's **actual production database engine is authoritative**. PostgreSQL / Supabase guidance below (foreign-key B-Tree indexes, Row-Level Security policies, row-level locking semantics, and JSONB behavior) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
+The project's **actual production database engine is authoritative**. Guidance below that follows PostgreSQL / Supabase conventions (foreign-key B-Tree indexes, Row-Level Security policies, and JSONB semantics) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
 
 ### 1. Primary Keys and Relational Invariants
 - **Primary Key Selection**:

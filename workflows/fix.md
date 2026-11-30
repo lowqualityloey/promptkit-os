@@ -146,9 +146,9 @@ Before writing or editing code:
 
 Once verified, hand off to downstream workflows. `pk:route` owns the canonical sequence; this workflow follows it rather than replacing it:
 
-- **Pre-commit review (`pk:review` → `pk:commit`)**: the canonical sequence for Level 2 and Level 3 controlled changes. Complete the review audit across Spec Fidelity and Technical Standards on the working-tree change before staging and committing.
+- **Pre-commit review (`pk:review` → `pk:commit`)**: the canonical sequence for Level 2 and Level 3 controlled changes. Complete the review audit across Spec Fidelity and Technical Standards on the resolved working-tree or staged diff — select the mode per `pk:review` — before creating the commit.
 - **`pk:commit`**: Stage single-concern files and format atomic Conventional Commit (`fix(scope): concise summary`). Include root cause context in commit body.
-- **Post-commit branch/PR review**: reviewing an already-committed local or PR branch, including complex multi-file fixes across Spec Fidelity and Technical Standards. On Level 1 fixes where `pk:fix` committed earlier, an optional post-commit `pk:review` re-audit applies instead of rewriting history; this is a Level-1-only exception to the router's `pk:review` → `pk:commit` order, recorded in the commit or PR evidence.
+- **Post-commit branch/PR review**: reviewing an already-committed local or PR branch. On Level 1 fixes where `pk:fix` committed earlier, an optional post-commit `pk:review` re-audit applies instead of rewriting history; this is a Level-1-only exception to the router's `pk:review` → `pk:commit` order, recorded in the commit or PR evidence.
 - **`pk:pr`**: Compile test evidence and update PR description.
 - **`pk:ship`**: Evaluate candidate for production release if Level 3 Release-Critical.
 - **`pk:debug`**: Hand off immediately if the fix fails or reveals an unknown deeper defect.

@@ -2502,11 +2502,11 @@ Assert-Contains "workflows/api.md" 'naturally idempotent operations do not need 
 Assert-Contains "workflows/api.md" 'Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations' "API anti-pattern scopes the idempotency remedy"
 Assert-NotContains "workflows/api.md" 'Store incoming idempotency keys in Redis or PostgreSQL' "API no longer hardcodes only Redis or PostgreSQL for idempotency storage"
 # Residual universal-engine claims stay scoped and the remediation rules stay pinned.
-Assert-Contains "workflows/data.md" 'row-level locking semantics' "Data scoping names engine-specific locking instead of FOR UPDATE"
+Assert-Contains "workflows/data.md" 'Pessimistic Locking [(]PostgreSQL / MySQL[)]' "Data scopes pessimistic locking to PostgreSQL and MySQL"
 Assert-Contains "workflows/data.md" 'on engines that support them' "Data anti-pattern scopes FOR UPDATE to supporting engines"
 Assert-Contains "workflows/test.md" 'tenant-isolation checks, external mocks' "Test pyramid names tenant-isolation checks instead of RLS policies"
 Assert-Contains "workflows/test.md" 'Supabase Local CLI for a Supabase or PostgreSQL project' "Test harness scopes the Supabase CLI to Supabase or PostgreSQL"
-Assert-Contains "workflows/fix.md" 'before staging and committing' "Fix reviews the working-tree change before staging"
+Assert-Contains "workflows/fix.md" 'resolved working-tree or staged diff' "Fix reviews the resolved working-tree or staged diff"
 Assert-Contains "workflows/fix.md" 'Level-1-only exception' "Fix states the post-commit path is a Level-1 exception"
 Assert-NotContains "workflows/fix.md" '`pk:review`: Re-audit complex' "Fix keeps a single pk:review ordering bullet"
 Assert-Contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' "Auto requires recorded human authorization to raise execution caps"
