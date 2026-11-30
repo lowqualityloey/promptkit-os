@@ -127,13 +127,13 @@ declare -A BASELINE=(
     [L0]=0
     [L1]=0
     [L2]=998
-    [L3]=13561
+    [L3]=13847
     [SETUP]=1000
     [REQ:templates/execution-task-record-lite-template.md]=790
     [REQ:templates/execution-checkpoint-lite-template.md]=208
     [REQ:templates/execution-task-record-template.md]=4812
     [REQ:templates/execution-checkpoint-template.md#full]=560
-    [REQ:templates/release-checklist.md]=3409
+    [REQ:templates/release-checklist.md]=3695
     [REQ:templates/release-evaluation-template.md]=3533
     [REQ:templates/contract-impact-evidence-template.md]=1247
     [SPEC:templates/tech-spec-template.md]=5480
@@ -147,8 +147,8 @@ declare -A BASELINE=(
     [OPT:templates/code-review-checklist.md]=1534
     [BAND:L2:min]=1977
     [BAND:L2:max]=6478
-    [BAND:L3:min]=14540
-    [BAND:L3:max]=19041
+    [BAND:L3:min]=14826
+    [BAND:L3:max]=19327
 )
 
 # Policy the artifact model rests on. Each entry is

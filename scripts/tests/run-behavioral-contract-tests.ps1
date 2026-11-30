@@ -2231,6 +2231,106 @@ Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" "╔═ 🚫
 Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" "- not-contains: ╗" "Framed scenario rejects the closed right corner"
 Assert-Contains "scripts/tests/eval-scenarios/halt-gfm-style.md" "\[!WARNING\]" "GFM scenario exercises the opt-in alert style"
 
+# Issue #829/#830/#831: Level 3 release evidence gates. Static contract checks
+# guard the wording that carries each gate; the inline claim-scope fixtures are
+# offline examples of the Pattern C scope audit and say nothing about any live
+# model's compliance.
+Write-Host ""
+Write-Host "📌 Scenario AW: L3 Release Evidence Gates (#829, #830, #831)" -ForegroundColor Yellow
+Assert-Contains "workflows/ship.md" 'canonical Level 2 Task Record' "Ship requires the canonical Level 2 Task Record for L3"
+Assert-Contains "workflows/ship.md" 'missing record or section blocks release completion' "Ship blocks L3 completion on a missing record or section"
+Assert-Contains "workflows/ship.md" 'consumer repository status is not an exemption' "Ship refuses the consumer-repository N/A exemption"
+Assert-Contains "workflows/ship.md" 'applies only to Level 0 or Level 1 work' "Ship scopes N/A to L0 and L1 only"
+Assert-Contains "templates/release-checklist.md" 'Execution-Control Evidence \(Required for L2/L3 Controlled Work\)' "Checklist heading marks execution-control evidence required for L2/L3"
+Assert-Contains "templates/release-checklist.md" 'N/A. only for Level 0 or Level 1 work' "Checklist permits N/A only for L0/L1"
+Assert-Contains "templates/release-checklist.md" 'consumer repository status is not an exemption' "Checklist refuses the consumer-repository N/A exemption"
+Assert-Contains "templates/release-checklist.md" 'Level 3 record is incomplete without the canonical Level 2 Task Record' "Checklist states the L3 record is incomplete without the Level 2 record"
+Assert-NotContains "workflows/ship.md" 'N/A. is valid for Level 0 Work or consumers' "Ship drops the old consumer N/A exemption"
+Assert-NotContains "templates/release-checklist.md" 'consumer repository that does not adopt the optional protocol' "Checklist drops the old consumer adoption exemption"
+Assert-NotContains "templates/release-checklist.md" 'Execution-Control Evidence \(Optional\)' "Checklist no longer labels execution-control evidence optional"
+Assert-NotContains "templates/release-checklist.md" 'Required when Controlled Work applies and Not applicable otherwise' "Checklist drops the old conditional execution-control status"
+Assert-Contains "templates/release-checklist.md" '\| Claim \| Evidence \| Scope \| Status \|' "Checklist carries the four-column claim table"
+Assert-Contains "templates/release-checklist.md" 'verified this run' "Claim table names the verified-this-run status"
+Assert-Contains "templates/release-checklist.md" 'earlier evidence — not re-run' "Claim table preserves earlier-evidence status verbatim"
+Assert-Contains "templates/release-checklist.md" 'not verified' "Claim table keeps not-verified explicit"
+Assert-Contains "templates/release-checklist.md" 'not measured' "Claim table keeps not-measured explicit"
+Assert-Contains "templates/release-checklist.md" 'never rewrite them as .passed.' "Checklist forbids rewriting status as passed"
+Assert-Contains "templates/release-checklist.md" 'mount or sign-in evidence cannot support a deeper runtime claim' "Checklist scopes mount/sign-in evidence to its surface"
+Assert-Contains "workflows/ship.md" 'mount or sign-in surface cannot support a deeper runtime-behavior claim' "Ship refuses broader claims from mount or sign-in evidence"
+Assert-Contains "workflows/ship.md" 'seated or interactive session behavior' "Ship names the deeper seated/interactive claim"
+Assert-Contains "workflows/ship.md" 'missing rows, missing scope, and contradictory scope block completion' "Ship blocks completion on missing or contradictory scope"
+Assert-Contains "workflows/ship.md" 'Code-level claims may cite tests or builds directly' "Ship exempts code-level claims from a runtime row"
+Assert-Contains "workflows/ship.md" 'Static checks validate claim-table presence and status vocabulary' "Ship states the static-check enforcement boundary"
+Assert-Contains "workflows/ship.md" 'Pattern C evidence audit below, not by a second validator' "Ship routes scope alignment to the Pattern C audit"
+Assert-Contains "workflows/ship.md" 'Confirm each claim row.s scope supports its claim' "Pattern C audit checks scope against claim"
+Assert-Contains "workflows/ship.md" 'read-only .bash .promptkit/scripts/check-doctor.sh' "Ship runs the read-only pk:doctor before release"
+Assert-Contains "workflows/ship.md" 'state-freshness' "Ship records the state-freshness row"
+Assert-Contains "workflows/ship.md" 'SKIP\(no STATE.md\)' "Ship passes SKIP(no STATE.md)"
+Assert-Contains "workflows/ship.md" 'SKIP\(guard off\)' "Ship passes SKIP(guard off)"
+Assert-Contains "workflows/ship.md" 'STALE\(bloat: eligible' "Ship blocks closeout on eligible bloat"
+Assert-Contains "workflows/ship.md" 'STALE\(bloat: irreducible' "Ship treats irreducible bloat as a closeout blocker"
+Assert-Contains "workflows/ship.md" 'Phase 4 Step 0' "Ship routes irreducible bloat to the bounded compaction path"
+Assert-Contains "workflows/ship.md" 'Never weaken the .6,000.-token guard' "Ship forbids weakening the state guard"
+Assert-Contains "workflows/ship.md" 'never auto-archives or writes' "Ship keeps pk:doctor strictly read-only"
+Assert-Contains "workflows/ship.md" 'Before declaring the release complete, re-run the read-only' "Ship re-runs state freshness before closeout"
+Assert-Contains "templates/release-checklist.md" 'State Freshness \(pk:doctor\)' "Checklist records a state-freshness evidence field"
+Assert-Contains "templates/release-checklist.md" 'STALE\(bloat: ...\). verdict blocks closeout' "Checklist treats STALE as a closeout blocker"
+Assert-Contains "templates/release-checklist.md" 'pk:checkpoint. archival flush or bounded Section 1 compaction' "Checklist names both recorded remediation paths"
+Assert-Contains "workflows/ship.md" 'non-stale .pk:doctor. state-freshness verdict' "Completion criteria require a non-stale verdict"
+# Offline claim-scope fixtures for the Pattern C audit rule above.
+function Get-ClaimScopeVerdict {
+    param([string]$Path)
+    $rows = 0
+    $bad = ''
+    foreach ($line in (Get-Content -LiteralPath $Path)) {
+        if ($line -notmatch '^\s*\|') { continue }
+        $cells = $line -split '\|'
+        if ($cells.Count -lt 6) { continue }
+        $claim = $cells[1].Trim()
+        $scope = $cells[3].Trim()
+        $status = $cells[4].Trim()
+        if ($claim -eq 'Claim' -or $claim -match '^:?-+$') { continue }
+        $rows++
+        if ($bad -eq '') {
+            if ($status -notin @('verified this run', 'earlier evidence — not re-run', 'not verified', 'not measured')) {
+                $bad = 'status-vocabulary'
+            } elseif ($scope -eq '' -or ($claim -match '(?i)(seated|interactive)' -and $scope -notmatch '(?i)(seated|interactive)')) {
+                $bad = 'scope-insufficient'
+            }
+        }
+    }
+    if ($bad -ne '') { return "REJECT:$bad" }
+    if ($rows -eq 0) { return 'REJECT:missing-claim-rows' }
+    return 'PASS'
+}
+function Assert-ClaimVerdict {
+    param([string]$Path, [string]$Expected, [string]$Description)
+    $actual = Get-ClaimScopeVerdict $Path
+    if ($actual -eq $Expected) {
+        Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: $Description (expected $Expected, got $actual)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+$claimTmpBase = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+$claimTmp = Join-Path $claimTmpBase ("pk-claim-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $claimTmp -Force | Out-Null
+$claimHeader = @('| Claim | Evidence | Scope | Status |', '| :--- | :--- | :--- | :--- |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'sign-in-only.md') -Value ($claimHeader + '| Seated interactive session works end to end | smoke test after sign-in | mount and sign-in surface only | verified this run |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'missing-scope.md') -Value ($claimHeader + '| Seated session works | session probe |  | verified this run |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'earlier-evidence.md') -Value ($claimHeader + '| Installer mounts the workspace | earlier run #1234 | mount surface | earlier evidence — not re-run |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'seated-verified.md') -Value ($claimHeader + '| Seated interactive session works | seated probe log | seated runtime session | verified this run |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'rewritten-passed.md') -Value ($claimHeader + '| Installer mounts the workspace | mount probe | mount surface | passed |')
+Set-Content -LiteralPath (Join-Path $claimTmp 'empty-table.md') -Value $claimHeader
+Assert-ClaimVerdict (Join-Path $claimTmp 'sign-in-only.md') 'REJECT:scope-insufficient' "Sign-in-only evidence cannot claim seated behavior"
+Assert-ClaimVerdict (Join-Path $claimTmp 'missing-scope.md') 'REJECT:scope-insufficient' "A missing scope rejects the claim row"
+Assert-ClaimVerdict (Join-Path $claimTmp 'earlier-evidence.md') 'PASS' "Earlier evidence stays valid when recorded explicitly"
+Assert-ClaimVerdict (Join-Path $claimTmp 'seated-verified.md') 'PASS' "Seated evidence supports the seated claim"
+Assert-ClaimVerdict (Join-Path $claimTmp 'rewritten-passed.md') 'REJECT:status-vocabulary' "A rewritten passed status is not release vocabulary"
+Assert-ClaimVerdict (Join-Path $claimTmp 'empty-table.md') 'REJECT:missing-claim-rows' "A table with no claim rows is rejected"
+Remove-Item -LiteralPath $claimTmp -Recurse -Force
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

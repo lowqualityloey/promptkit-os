@@ -2501,6 +2501,123 @@ assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" "not-contain
 assert_contains "scripts/tests/eval-scenarios/halt-gfm-style.md" "\[!WARNING\]" "GFM scenario exercises the opt-in alert style"
 assert_contains "scripts/validate-references.ps1" "WorkflowInventory" "PowerShell validator derives workflows from the filesystem"
 
+# Issue #829/#830/#831: Level 3 release evidence gates. Static contract checks
+# guard the wording that carries each gate; the inline claim-scope fixtures are
+# offline examples of the Pattern C scope audit and say nothing about any live
+# model's compliance.
+echo ""
+echo "📌 Scenario AW: L3 Release Evidence Gates (#829, #830, #831)"
+# #829 -- L3 always requires the canonical Level 2 Task Record and section.
+assert_contains "workflows/ship.md" 'canonical Level 2 Task Record' "Ship requires the canonical Level 2 Task Record for L3"
+assert_contains "workflows/ship.md" 'missing record or section blocks release completion' "Ship blocks L3 completion on a missing record or section"
+assert_contains "workflows/ship.md" 'consumer repository status is not an exemption' "Ship refuses the consumer-repository N/A exemption"
+assert_contains "workflows/ship.md" 'applies only to Level 0 or Level 1 work' "Ship scopes N/A to L0 and L1 only"
+assert_contains "templates/release-checklist.md" 'Execution-Control Evidence \(Required for L2/L3 Controlled Work\)' "Checklist heading marks execution-control evidence required for L2/L3"
+assert_contains "templates/release-checklist.md" 'N/A. only for Level 0 or Level 1 work' "Checklist permits N/A only for L0/L1"
+assert_contains "templates/release-checklist.md" 'consumer repository status is not an exemption' "Checklist refuses the consumer-repository N/A exemption"
+assert_contains "templates/release-checklist.md" 'Level 3 record is incomplete without the canonical Level 2 Task Record' "Checklist states the L3 record is incomplete without the Level 2 record"
+assert_not_contains "workflows/ship.md" 'N/A. is valid for Level 0 Work or consumers' "Ship drops the old consumer N/A exemption"
+assert_not_contains "templates/release-checklist.md" 'consumer repository that does not adopt the optional protocol' "Checklist drops the old consumer adoption exemption"
+assert_not_contains "templates/release-checklist.md" 'Execution-Control Evidence \(Optional\)' "Checklist no longer labels execution-control evidence optional"
+assert_not_contains "templates/release-checklist.md" 'Required when Controlled Work applies and Not applicable otherwise' "Checklist drops the old conditional execution-control status"
+# #830 -- claim-scoped evidence table and Pattern C scope audit.
+assert_contains "templates/release-checklist.md" '\| Claim \| Evidence \| Scope \| Status \|' "Checklist carries the four-column claim table"
+assert_contains "templates/release-checklist.md" 'verified this run' "Claim table names the verified-this-run status"
+assert_contains "templates/release-checklist.md" 'earlier evidence — not re-run' "Claim table preserves earlier-evidence status verbatim"
+assert_contains "templates/release-checklist.md" 'not verified' "Claim table keeps not-verified explicit"
+assert_contains "templates/release-checklist.md" 'not measured' "Claim table keeps not-measured explicit"
+assert_contains "templates/release-checklist.md" 'never rewrite them as .passed.' "Checklist forbids rewriting status as passed"
+assert_contains "templates/release-checklist.md" 'mount or sign-in evidence cannot support a deeper runtime claim' "Checklist scopes mount/sign-in evidence to its surface"
+assert_contains "workflows/ship.md" 'mount or sign-in surface cannot support a deeper runtime-behavior claim' "Ship refuses broader claims from mount or sign-in evidence"
+assert_contains "workflows/ship.md" 'seated or interactive session behavior' "Ship names the deeper seated/interactive claim"
+assert_contains "workflows/ship.md" 'missing rows, missing scope, and contradictory scope block completion' "Ship blocks completion on missing or contradictory scope"
+assert_contains "workflows/ship.md" 'Code-level claims may cite tests or builds directly' "Ship exempts code-level claims from a runtime row"
+assert_contains "workflows/ship.md" 'Static checks validate claim-table presence and status vocabulary' "Ship states the static-check enforcement boundary"
+assert_contains "workflows/ship.md" 'Pattern C evidence audit below, not by a second validator' "Ship routes scope alignment to the Pattern C audit"
+assert_contains "workflows/ship.md" 'Confirm each claim row.s scope supports its claim' "Pattern C audit checks scope against claim"
+# #831 -- pk:doctor state freshness gates release closeout.
+assert_contains "workflows/ship.md" 'read-only .bash .promptkit/scripts/check-doctor.sh' "Ship runs the read-only pk:doctor before release"
+assert_contains "workflows/ship.md" 'state-freshness' "Ship records the state-freshness row"
+assert_contains "workflows/ship.md" 'SKIP\(no STATE.md\)' "Ship passes SKIP(no STATE.md)"
+assert_contains "workflows/ship.md" 'SKIP\(guard off\)' "Ship passes SKIP(guard off)"
+assert_contains "workflows/ship.md" 'STALE\(bloat: eligible' "Ship blocks closeout on eligible bloat"
+assert_contains "workflows/ship.md" 'STALE\(bloat: irreducible' "Ship treats irreducible bloat as a closeout blocker"
+assert_contains "workflows/ship.md" 'Phase 4 Step 0' "Ship routes irreducible bloat to the bounded compaction path"
+assert_contains "workflows/ship.md" 'Never weaken the .6,000.-token guard' "Ship forbids weakening the state guard"
+assert_contains "workflows/ship.md" 'never auto-archives or writes' "Ship keeps pk:doctor strictly read-only"
+assert_contains "workflows/ship.md" 'Before declaring the release complete, re-run the read-only' "Ship re-runs state freshness before closeout"
+assert_contains "templates/release-checklist.md" 'State Freshness \(pk:doctor\)' "Checklist records a state-freshness evidence field"
+assert_contains "templates/release-checklist.md" 'STALE\(bloat: ...\). verdict blocks closeout' "Checklist treats STALE as a closeout blocker"
+assert_contains "templates/release-checklist.md" 'pk:checkpoint. archival flush or bounded Section 1 compaction' "Checklist names both recorded remediation paths"
+assert_contains "workflows/ship.md" 'non-stale .pk:doctor. state-freshness verdict' "Completion criteria require a non-stale verdict"
+# Offline claim-scope fixtures for the Pattern C audit rule above.
+claim_scope_verdict() {
+    awk -F'|' '
+        /^[[:space:]]*\|/ {
+            claim = $2; scope = $4; status = $5
+            gsub(/^[[:space:]]+/, "", claim); gsub(/[[:space:]]+$/, "", claim)
+            gsub(/^[[:space:]]+/, "", scope); gsub(/[[:space:]]+$/, "", scope)
+            gsub(/^[[:space:]]+/, "", status); gsub(/[[:space:]]+$/, "", status)
+            if (claim == "Claim" || claim ~ /^:?-+$/) next
+            rows++
+            if (bad == "") {
+                if (status != "verified this run" && status != "earlier evidence — not re-run" && status != "not verified" && status != "not measured") bad = "status-vocabulary"
+                else if (scope == "" || (claim ~ /(seated|interactive)/ && scope !~ /(seated|interactive)/)) bad = "scope-insufficient"
+            }
+        }
+        END {
+            if (bad != "") print "REJECT:" bad
+            else if (rows == 0) print "REJECT:missing-claim-rows"
+            else print "PASS"
+        }
+    ' "$1"
+}
+claim_fixture() {
+    local actual expected desc
+    actual="$(claim_scope_verdict "$1")"; expected="$2"; desc="$3"
+    if [[ "$actual" == "$expected" ]]; then
+        echo "  ✅ PASS: $desc"; PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (expected $expected, got $actual)"; FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+CLAIM_TMP="$(mktemp -d)"
+cat > "$CLAIM_TMP/sign-in-only.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| Seated interactive session works end to end | smoke test after sign-in | mount and sign-in surface only | verified this run |
+PKCLAIM
+cat > "$CLAIM_TMP/missing-scope.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| Seated session works | session probe |  | verified this run |
+PKCLAIM
+cat > "$CLAIM_TMP/earlier-evidence.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| Installer mounts the workspace | earlier run #1234 | mount surface | earlier evidence — not re-run |
+PKCLAIM
+cat > "$CLAIM_TMP/seated-verified.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| Seated interactive session works | seated probe log | seated runtime session | verified this run |
+PKCLAIM
+cat > "$CLAIM_TMP/rewritten-passed.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| Installer mounts the workspace | mount probe | mount surface | passed |
+PKCLAIM
+cat > "$CLAIM_TMP/empty-table.md" <<'PKCLAIM'
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+PKCLAIM
+claim_fixture "$CLAIM_TMP/sign-in-only.md" "REJECT:scope-insufficient" "Sign-in-only evidence cannot claim seated behavior"
+claim_fixture "$CLAIM_TMP/missing-scope.md" "REJECT:scope-insufficient" "A missing scope rejects the claim row"
+claim_fixture "$CLAIM_TMP/earlier-evidence.md" "PASS" "Earlier evidence stays valid when recorded explicitly"
+claim_fixture "$CLAIM_TMP/seated-verified.md" "PASS" "Seated evidence supports the seated claim"
+claim_fixture "$CLAIM_TMP/rewritten-passed.md" "REJECT:status-vocabulary" "A rewritten passed status is not release vocabulary"
+claim_fixture "$CLAIM_TMP/empty-table.md" "REJECT:missing-claim-rows" "A table with no claim rows is rejected"
+rm -rf "$CLAIM_TMP"
 echo ""
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

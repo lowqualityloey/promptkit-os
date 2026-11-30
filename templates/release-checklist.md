@@ -3,9 +3,9 @@
 <!-- Replace the example anchor with the immutable Release ID, for example: <a id="RELEASE-2026-09-release"></a> -->
 <a id="RELEASE-release-slug"></a>
 
-> **Developer-friendly fill-in guide:** **Required** means the release record cannot be complete without a concrete value. **Optional** means record it when the condition applies and use the stated `N/A` value otherwise. **Not applicable** means the release or appendix does not use that concern, such as `N/A` for L0 Work or a consumer repository. Prefer short evidence with a stable link, exact revision, command, result, and owner. For example, `Verification Link: [CHECK-123](../tests/checks.md#CHECK-123)` and `Verified Result: Pass` are stronger than `verified` alone.
+> **Developer-friendly fill-in guide:** **Required** means the release record cannot be complete without a concrete value. **Optional** means record it when the condition applies and use the stated `N/A` value otherwise. **Not applicable** means the release or appendix does not use that concern, such as `N/A` for L0 Work. Prefer short evidence with a stable link, exact revision, command, result, and owner. For example, `Verification Link: [CHECK-123](../tests/checks.md#CHECK-123)` and `Verified Result: Pass` are stronger than `verified` alone.
 >
-> **Field status summary:** Release identity, version/tag, deploy lead, target environment, date, commit, linkage state, verification result, and resume condition are **Required**. Execution-control evidence is **Required when Controlled Work applies** and **Not applicable** otherwise. Internal release-evaluation fields are **Required when the PromptKit OS appendix applies**, **Optional** when conditional, and **Not applicable** for consumers. Environment, migration, smoke-test, observation, and rollback entries are **Required when that release concern exists**; record `None` or `N/A` only where the surrounding prompt permits it.
+> **Field status summary:** Release identity, version/tag, deploy lead, target environment, date, commit, linkage state, verification result, and resume condition are **Required**. Execution-control evidence is **Required for Level 2 and Level 3 Controlled Work**; a Level 3 record is incomplete without the canonical Level 2 Task Record and this section, and consumer repository status is not an exemption. Internal release-evaluation fields are **Required when the PromptKit OS appendix applies**, **Optional** when conditional, and **Not applicable** for consumers. Environment, migration, smoke-test, observation, and rollback entries are **Required when that release concern exists**; record `None` or `N/A` only where the surrounding prompt permits it.
 >
 > **Acronym guide:** `CI` means Continuous Integration; `TDD` means Test-Driven Development; `QA` means Quality Assurance; `SemVer` means Semantic Versioning; `RPO/RTO` mean Recovery Point Objective/Recovery Time Objective; and `PII` means Personally Identifiable Information. The explanations are guidance only and do not change release, deployment, rollback, or approval ownership.
 
@@ -34,9 +34,9 @@
 - [ ] Published benchmark figures re-validated where payloads moved: `bash scripts/measure-tokenizer-delta.sh` re-run and `docs/BENCHMARKS.md` §9 provenance current when directive/workflow content drifted since the last measurement (`bytes/4` stays the gated convention; §9 is validation only).
 - [ ] Courier integrity pin verified: the publish workflow resolves the tag commit, downloads that immutable commit archive twice, checks `gzip -t` and matching SHA-256 digests, then injects the pin before smoke testing the tag archive. Confirm the tag still targets the resolved commit immediately before publish and release evidence records the commit, digest, and intentional one-entry source/package difference. A pre-existing pin must match CI's digest. Use `workflow_dispatch` with `dry_run: true` for a non-publishing verification run; missing, matching, mismatched, and markerless-pin cases are covered by the offline fixture harness.
 
-## Execution-Control Evidence (Optional)
+## Execution-Control Evidence (Required for L2/L3 Controlled Work)
 
-Use this section for Controlled Work. Enter `N/A` for L0 Work or for a consumer repository that does not adopt the optional protocol.
+Use this section for Controlled Work. Enter `N/A` only for Level 0 or Level 1 work: consumer repository status is not an exemption, and a Level 3 release record is incomplete without the canonical Level 2 Task Record at `docs/tasks/<task-id>.md` and this section.
 
 - **Local Task Record**: `docs/tasks/<task-id>.md`
 - **Task ID / Specification**: `[TASK-YYYY-MM-DD-slug]` / `[specification path]`
@@ -47,12 +47,21 @@ Use this section for Controlled Work. Enter `N/A` for L0 Work or for a consumer 
 - **Changed-File Summary**: `[files and concise summaries]`
 - **Candidate Branch / Revision**: `[branch] @ [exact revision]`
 - **Verification and CI Evidence**: `[commands, results, workflow/run links]`
+- **State Freshness (pk:doctor)**: `OK | SKIP(no STATE.md) | SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until the recorded `pk:checkpoint` archival flush or bounded Section 1 compaction is complete.
 - **Review / Commit / Pull Request Evidence**: `[links or evidence]`
 - **Latest Checkpoint / Handoff**: `[record links or N/A]`
 - **Scope Change / Exception Records**: `[record links or N/A]`
 - **Blockers and Resume Condition**: `[blocker, owner, evidence, and condition or None]`
 - **Host / Timer Limitation**: `[record the limitation; do not claim live enforcement]`
 - **Release-Impact Evaluation**: `[candidate assessment against the approved baseline]`
+
+**Claim-scoped evidence.** Map every user-observable behavior claim in this record or the published release notes to one row; code-level claims may cite tests or builds directly.
+
+| Claim | Evidence | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| `[behavior claim]` | `[test, build, probe, or record link]` | `[surface the evidence covers]` | `verified this run` |
+
+Status is one of `verified this run`, `earlier evidence — not re-run`, `not verified`, or `not measured`. Scope must support the claim: mount or sign-in evidence cannot support a deeper runtime claim. Keep `earlier evidence — not re-run` and `not verified` explicit; never rewrite them as `passed`.
 
 > Execution-control evidence supports durable traceability only. It does not authorize a tag, push, hosted release, publication, deployment, rollback, or any other external action. Release Coordinator approval remains separate and human-only.
 
