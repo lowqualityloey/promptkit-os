@@ -148,7 +148,7 @@ The band **1,977–6,478 tok** is the size of the Level 2 template set *when Ful
 
 PromptKit OS benchmarks both the **static footprint** (1,431 tok Lite, 2,409 tok Balanced) and the **dynamic per-task runtime context**.
 
-By embedding decision-grade Level 0–3 classification directly into the static directive and adopting lazy convention loading (`$KIT_DIR_REL/workflows/<trigger>.md`), agents classify tasks without a mandatory preload of `workflows/route.md` (6,962 tokens at the archived review's source revision `258cf8c`; 9,816 tokens at the current banner anchor). Change A's modeled saving was 6,915 tokens – the 6,962-token route figure less the 47-token modeled directive growth recorded by the landed Change A record (1,882 → 1,929). That saving belongs to the historical baseline; the current end-to-end payloads are measured below and do not reuse it.
+By embedding decision-grade Level 0–3 classification directly into the static directive and adopting lazy convention loading (`$KIT_DIR_REL/workflows/<trigger>.md`), agents classify tasks without a mandatory preload of `workflows/route.md` (6,962 tokens at the archived review's source revision `258cf8c`; 9,822 tokens at the current banner anchor). Change A's modeled saving was 6,915 tokens – the 6,962-token route figure less the 47-token modeled directive growth recorded by the landed Change A record (1,882 → 1,929). That saving belongs to the historical baseline; the current end-to-end payloads are measured below and do not reuse it.
 
 **Methodology for per-task table:**
 - Historical comparison anchors: `fc98f2f` (after 2+1 profiles) and `c34be80` (before profiles, Balanced only). These SHAs identify historical inputs; they are not the source of the refreshed current values, and neither is the source of the per-task baseline constants below – those trace to the archived 2026-09-12 review at `258cf8c`, which predates both (see **Historical baseline provenance** below).
@@ -169,7 +169,7 @@ pk:ship  = directive 1,882 + route 6,962 + ship 8,292 + gate 1,928 + context-syn
 
 The **2,882-token contribution is [`protocols/context-sync.md`](../protocols/context-sync.md)** (11,531 B), which the old progressive-loading policy pulled into both `pk:plan` and `pk:ship`; it is not part of `pk:fix`. `gate` is `protocols/code-quality-gate.md` (1,928 tok), and the two template terms are `templates/tech-spec-template.md` (5,240 tok) and `templates/release-checklist.md` (2,815 tok).
 
-**Two conventions, and they are not the same.** These historical figures are **per-file `floor(bytes / 4)`** over the raw byte count, with no CR stripping: the directive 7,530 B → 1,882, `route.md` 27,850 B → 6,962, `ship.md` 33,168 B → 8,292. The current tooling is **per-file `floor((bytes + 2) / 4)` after stripping CR bytes** (`scripts/measure-tokens.{sh,ps1}`, `scripts/measure-per-task-tokens.{sh,ps1}`). The `+2` rounding term is not cosmetic, so the two are not interchangeable: the same `258cf8c` directive reads 1,882 historically and 1,883 currently, and `route.md` read 9,473 raw against a 9,474 tool report at the 2026-10-02 comparison revision (the current figure is 9,816 tok at the banner anchor). Baseline constants are therefore stated under the historical convention while current payloads are summed under the current one.
+**Two conventions, and they are not the same.** These historical figures are **per-file `floor(bytes / 4)`** over the raw byte count, with no CR stripping: the directive 7,530 B → 1,882, `route.md` 27,850 B → 6,962, `ship.md` 33,168 B → 8,292. The current tooling is **per-file `floor((bytes + 2) / 4)` after stripping CR bytes** (`scripts/measure-tokens.{sh,ps1}`, `scripts/measure-per-task-tokens.{sh,ps1}`). The `+2` rounding term is not cosmetic, so the two are not interchangeable: the same `258cf8c` directive reads 1,882 historically and 1,883 currently, and `route.md` read 9,473 raw against a 9,474 tool report at the 2026-10-02 comparison revision (the current figure is 9,822 tok at the banner anchor). Baseline constants are therefore stated under the historical convention while current payloads are summed under the current one.
 
 **Three different things, kept distinct:**
 
@@ -342,7 +342,7 @@ The figures in this section use the `bytes/4` proxy. Issue #194 validated that c
 | `templates/agent-directive-template.md` | 2,409 | 2,429 | 2,419 | 1.008 |
 | `templates/agent-directive-lite-template.md` | 1,431 | 1,475 | 1,474 | 1.031 |
 | `workflows/plan.md` | 8,146 | 6,686 | 6,670 | 0.821 |
-| `workflows/route.md` | 9,816 | 8,555 | 8,523 | 0.872 |
+| `workflows/route.md` | 9,822 | 8,555 | 8,523 | 0.871 |
 | `workflows/fix.md` | 3,590 | 3,058 | 3,043 | 0.852 |
 | `workflows/ship.md` | 6,014 | 4,721 | 4,724 | 0.785 |
 | `protocols/discovery-intake.md` | 6,180 | 5,458 | 5,415 | 0.883 |

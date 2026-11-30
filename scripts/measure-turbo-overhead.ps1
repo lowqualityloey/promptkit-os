@@ -43,7 +43,7 @@ function TokOf {
     param([string]$File)
     $bytes = [System.IO.File]::ReadAllBytes($File)
     $cleanBytes = $bytes | Where-Object { $_ -ne 13 }
-    return [int](($cleanBytes.Count + 2) / 4)
+    return [int][math]::Floor(($cleanBytes.Count + 2) / 4)
 }
 
 $DIR_TOK = TokOf (Join-Path $KitDir "templates/agent-directive-template.md")
