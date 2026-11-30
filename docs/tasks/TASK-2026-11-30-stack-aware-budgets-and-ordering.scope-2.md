@@ -39,8 +39,8 @@
 - **Approval Evidence**: `Human owner approved the push/PR plan that lists scripts/measure-turbo-overhead.ps1 under Reviewer Focus and requires both shells to print identical section 7 values.`
 - **Related Checkpoint**: `N/A`
 - **Related Handoff**: `N/A`
-- **Branch / Revision**: `fix/stack-aware-budgets-and-ordering at a4e4304`
-- **Verification Plan or Result**: `Result: both generators print 11,557 / 21,432 / 18,231 and the ranges 24,091-43,114 and 20,890-36,712; strict PASS 2.01 in both shells; Bash 1034/0 and PowerShell 1021/0 behavioral tests pass.`
+- **Branch / Revision**: `fix/stack-aware-budgets-and-ordering at f646b5d`
+- **Verification Plan or Result**: `Result: both generators print 11,557 / 21,432 / 18,231 and the ranges 24,091-43,114 and 20,890-36,712; Bash strict PASS 2.01, PowerShell strict PASS 2.01166480029862 and 2.01371290658768; Bash 1034/0 and PowerShell 1021/0 behavioral tests pass.`
 - **Blocker and Resume Condition**: `None`
 
 ## 5. Resolution
@@ -50,5 +50,5 @@
 - **Task Record Updated**: `docs/tasks/TASK-2026-11-30-stack-aware-budgets-and-ordering.md (updated in this change)`
 - **New Task / Exception Links**: `None`
 - **Changed Scope Summary**: `Accepted: floor the PowerShell turbo token calculation to match Bash. Rejected: any change to the strict window, per-task payloads, ceremony baselines, or other script behavior.`
-- **Next Action**: `Push the completion record and merge with a merge commit after CI is green.`
+- **Next Action**: `Merge with a merge commit after CI is green; do not squash or rebase.`
 - **Recorded By and Timestamp**: `DeepSeek Harness agent (lead), 2026-11-30 16:25 UTC`
