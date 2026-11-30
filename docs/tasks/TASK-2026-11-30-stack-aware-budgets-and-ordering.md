@@ -17,7 +17,7 @@
 
 ## 2. Objective and Boundaries
 
-- **Objective**: `Make workflow guidance engine-authoritative and flow-specific instead of accidentally universal: scope PostgreSQL/Supabase database rules to projects that run PostgreSQL, make real-engine integration testing follow the production database, mark execution timeouts and tool-call caps as project-overridable defaults, describe tiered verification and review/commit ordering without changing the router, allow flow-specific SameSite cookies and scoped idempotency storage, and narrow the API error envelope to applicable 4xx/5xx responses.`
+- **Objective**: `Make workflow guidance engine-authoritative and flow-specific instead of accidentally universal: scope PostgreSQL/Supabase database rules to projects that run PostgreSQL, make real-engine integration testing follow the production database, mark execution timeouts and tool-call caps as defaults that only recorded human authorization can raise, describe tiered verification and review/commit ordering without changing the router, allow flow-specific SameSite cookies and scoped idempotency storage, and narrow the API error envelope to applicable 4xx/5xx responses.`
 - **In Scope**:
   - `workflows/data.md`
   - `workflows/test.md`
@@ -39,7 +39,7 @@
   - `Do not claim SameSite alone is complete CSRF defense, and do not require idempotency keys for safe or naturally idempotent mutations.`
   - `Do not push, tag, open a pull request, merge, or add AI attribution trailers.`
 - **Dependencies**: `origin/main 149e41a contains the Batch A workflow lifecycle safety gates and the existing benchmark anchors that these edits re-measure; no other dependency.`
-- **Risk**: `Medium — workflows/data.md is in the core-six Lite subset and workflows/fix.md affects the pk:fix per-task payload, so the full-set, core-six, pk:fix, and turbo figures must be restated in docs/BENCHMARKS.md while directives and ceremony baselines remain unchanged.`
+- **Risk**: `Medium — workflows/debug.md is the only edited file in the core-six Lite subset and workflows/fix.md affects the pk:fix per-task payload, so the full-set, core-six, pk:fix, and turbo figures must be restated in docs/BENCHMARKS.md while directives and ceremony baselines remain unchanged.`
 - **Verification Condition**: `All gates green at HEAD: measure-tokens, measure-tokenizer-delta, measure-per-task-tokens, measure-turbo-overhead, measure-ceremony-overhead (Bash and PowerShell), Bash and PowerShell behavioral contract tests, validate-references, validate-execution-control, scan-staged-secrets, check-changelog-entry, and git diff --check.`
 
 ## 3. Acceptance Criteria
@@ -78,7 +78,7 @@
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-11-30 06:50 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Independent review of the two local commits and the recorded gate output; no push, tag, merge, or release action until the reviewer approves.`
+- **Next Action**: `Human sign-off on the reviewed commits and the recorded gate output; no push, tag, merge, or release action until the human approves.`
 
 ### Transition History
 
@@ -113,14 +113,14 @@
 - **TDD Execution Evidence**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Exception Verification**: `N/A - Code Work`
 - **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
-- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across two remediation passes (70803fc and the follow-up pass). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up: `protocols/context-sync.md` still describes `pk:data` as adapting RLS policies on any detected engine, outside this batch's frozen `protocols/` boundary. No push, tag, or PR.`
-- **Commit Evidence**: `Implementation d4016f0; first review remediation 70803fc; second review remediation 9c02117; docs-only provenance commits 58c4ab3, ed24115, and 01b48ff record their anchors. No push, tag, or PR.`
+- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across three remediation passes (70803fc, 9c02117, a455e46). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up: `protocols/context-sync.md` still describes `pk:data` as adapting RLS policies on any detected engine, outside this batch's frozen `protocols/` boundary. No push, tag, or PR.`
+- **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`
 - **Blocker and Resume Condition**: `None`
 
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 pass; AC-2 pass; AC-3 pass; AC-4 pass; AC-5 pass.`
-- **Changed-File Summary**: `Scopes database guidance and integration testing to the project's actual production engine, turns execution caps into recorded overridable defaults with tiered verification, distinguishes pre-commit from post-commit and Mikado review boundaries without changing the router, makes cookie SameSite flow-specific, and narrows the API error envelope and idempotency storage scope.`
+- **Changed-File Summary**: `Scopes database guidance and integration testing to the project's actual production engine, turns execution caps into recorded human-authorized overrides with tiered verification, distinguishes pre-commit from post-commit and Mikado review boundaries without changing the router, makes cookie SameSite flow-specific, and narrows the API error envelope and idempotency storage scope.`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `Awaiting independent review, DeepSeek Harness agent (lead), 2026-11-30 06:55 UTC`
+- **Completion Decision and Timestamp**: `Independent review complete; awaiting human sign-off on the reviewed commits, DeepSeek Harness agent (lead), 2026-11-30 08:05 UTC`
