@@ -126,6 +126,8 @@ Use release-specific rollback thresholds defined before deployment and recorded 
 ### Step 1: Pre-Release Verification
 1. Confirm all code passed review (`pk:review`) and quality gates (`pk:test`).
 2. Verify that all required environment variables are provisioned in the production dashboard.
+3. For Level 3 releases, confirm the canonical Level 2 Task Record at `docs/tasks/<task-id>.md` and its completed Execution-Control Evidence section exist; a missing record or section blocks release completion, and consumer repository status is not an exemption (`N/A` applies only to Level 0 or Level 1 work).
+4. Run the read-only `bash .promptkit/scripts/check-doctor.sh` (or the PowerShell twin) and record the `state-freshness` row: `OK`, `SKIP(no STATE.md)`, and `SKIP(guard off)` pass; `STALE(bloat: eligible[+n])` blocks closeout until the existing `pk:checkpoint` archival flush is recorded and the row re-run; `STALE(bloat: irreducible[+n])` blocks silent closeout until the bounded human-approved Section 1 compaction path in `workflows/checkpoint.md` Phase 4 Step 0 is recorded and the row re-run. Never weaken the `6,000`-token guard; `pk:doctor` never auto-archives or writes `docs/STATE.md`.
 
 ### Step 2: Determine Migration Sequencing (plan only — human executes)
 1. Check if the release contains database migrations and record the sequence as a proposal (Planner: agent | Authorizer: Release Coordinator | Executor: human only — never execute here):
@@ -177,6 +179,9 @@ Deferred mechanics (state-transition implementation, declined-action lifecycle, 
 Before Step 3, record the execution evidence needed by the release evaluation:
 
 - Link the canonical Task Record(s), accepted completion evidence, changed-file summary, exact candidate revision, review result, CI evidence, migration sequencing, rollback plan, and any Scope Change or Exception Records.
+- A Level 3 release always requires the canonical Level 2 Task Record and its Execution-Control Evidence section; a missing record or section blocks release completion, and consumer repository status is not an exemption.
+- Map every user-observable behavior claim in the release record or published release notes to one claim-scoped row (claim, evidence, scope, status). Evidence from a mount or sign-in surface cannot support a deeper runtime-behavior claim such as seated or interactive session behavior; missing rows, missing scope, and contradictory scope block completion. Keep `earlier evidence — not re-run` and `not verified` explicit — never rewrite them as `passed`. Code-level claims may cite tests or builds directly.
+- Static checks validate claim-table presence and status vocabulary; scope-versus-claim alignment is enforced by the Pattern C evidence audit below, not by a second validator or release authority.
 - Confirm the task and milestone are in a releasable state and that no unresolved blocker, hard checkpoint, stale handoff, scope mismatch, or revision mismatch remains.
 - Link the applicable release-impact evaluation and preserve the distinction between a preliminary candidate and an Approved Release Version.
 - Record host/timer limitations and any execution-control validator result as evidence only. A passing validator or CI job cannot approve a version or authorize a tag, hosted release, publication, deployment, or rollback.
@@ -188,11 +193,12 @@ Before Release Coordinator review, a Pattern C **evidence audit** verifies check
 - Confirm tag proposals are unexecuted proposals for the Release Coordinator (no git tags created or pushed).
 - Confirm verification links resolve to valid artifacts, test logs, and CI triage records.
 - Confirm rollback records exist with concrete rollback triggers, commands, and reversal procedures.
+- Confirm each claim row's scope supports its claim: mount or sign-in evidence cannot support seated or interactive runtime behavior, and a missing row, missing scope, or contradictory scope blocks release-record completion.
 - The verifier operates under the single-pass Pattern C contract (recommendation-only report capped at $\le 15$ lines; creates no release or deployment authority).
 
 ### Release Evidence Template Cross-Reference
 
-Use the optional **Execution-Control Evidence** section in `templates/release-checklist.md` for the Task Record path and ID, specification, state, owner/approval boundary, acceptance and changed-file evidence, candidate revision, verification/CI/review/commit/PR links, checkpoint/handoff, scope or exception records, blockers, host/timer limitation, and release-impact evaluation. `N/A` is valid for Level 0 Work or consumers that do not adopt the optional protocol. This evidence evaluates a candidate against the latest approved predecessor release baseline (or the recorded all-history starting point for a First Release); it does not rewrite historical approved baselines or authorize tag, push, publication, deployment, or rollback.
+Use the **Execution-Control Evidence** section in `templates/release-checklist.md` for the Task Record path and ID, specification, state, owner/approval boundary, acceptance and changed-file evidence, candidate revision, verification/CI/review/commit/PR links, checkpoint/handoff, scope or exception records, blockers, host/timer limitation, state freshness, claim-scoped evidence, and release-impact evaluation. Level 2 and Level 3 Controlled Work require it; a Level 3 release is incomplete without the canonical Level 2 Task Record and this section, and consumer repository status is not an exemption (`N/A` is valid only for Level 0 or Level 1 work). This evidence evaluates a candidate against the latest approved predecessor release baseline (or the recorded all-history starting point for a First Release); it does not rewrite historical approved baselines or authorize tag, push, publication, deployment, or rollback.
 
 ### Canonical Artifact Linkage
 
@@ -224,6 +230,7 @@ Record expected results and pass thresholds now; the human-authorized deploy and
 ### Step 5: Monitor Criteria and Release Record
 1. Record the monitoring criteria for the 15-minute post-deploy window (error tracking in Sentry / Datadog / CloudWatch; rollback decision criteria above).
 2. Draft the release record in `./docs/releases/` with revision, verification evidence, and sign-off status. Committing follows `pk:commit` with human confirmation — drafting the record does not approve the release.
+3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green.
 
 ---
 
@@ -246,4 +253,5 @@ Record expected results and pass thresholds now; the human-authorized deploy and
 - Release document drafted in `./docs/releases/`.
 - CI-triage linkage recorded (`linked_to_pk_ship` only after verified result, where a CI failure exists).
 - Release-impact evaluation linked; preliminary candidate distinguished from Approved Release Version.
+- Level 3 release record carries the canonical Level 2 Task Record and completed Execution-Control Evidence, including the claim-scoped evidence table and a non-stale `pk:doctor` state-freshness verdict (consumer repositories are not exempt).
 - Release Coordinator authorization recorded for every remote action; no tag, push, deploy, rollback, production migration, remote issue creation, or side-effecting production probe is executed by the agent.
