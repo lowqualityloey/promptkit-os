@@ -371,6 +371,52 @@ check_version() {
 
 check_version
 
+# --- Check 2b: branch freshness (Issue #834) ------------------------------
+# Read-only staleness of the project checkout's current branch against its
+# configured upstream, using only `rev-parse` and `rev-list` (the doctor
+# allowlist). This reads the local tracking ref and never fetches: a stale
+# tracking ref can under-report behindness, never invent it. The row exists so
+# pk:checkpoint can refuse to write docs/STATE.md from a stale base.
+check_branch_freshness() {
+    local branch upstream counts ahead behind detail
+    if ! git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --git-dir >/dev/null 2>&1; then
+        emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        return 0
+    fi
+    if ! git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+        emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        return 0
+    fi
+    branch="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    if [[ -z "$branch" || "$branch" == 'HEAD' ]]; then
+        emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        return 0
+    fi
+    upstream="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
+    if [[ -z "$upstream" ]]; then
+        emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
+        return 0
+    fi
+    counts="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null || true)"
+    ahead="${counts%%[[:space:]]*}"
+    behind="${counts##*[[:space:]]}"
+    if [[ ! "$ahead" =~ ^[0-9]+$ || ! "$behind" =~ ^[0-9]+$ ]]; then
+        emit 'branch-freshness' 'INCOMPLETE' "could not compare $branch with $upstream" 'Re-run pk:doctor and verify the upstream ref exists'
+        return 0
+    fi
+    if (( behind > 0 )); then
+        detail="branch $branch is $behind commit(s) behind $upstream (local tracking ref; no fetch was performed)"
+        if (( ahead > 0 )); then detail="$detail and $ahead commit(s) ahead (diverged)"; fi
+        emit 'branch-freshness' "STALE(+$behind)" "$detail" 'Merge or rebase onto the upstream before writing or archiving docs/STATE.md'
+        return 0
+    fi
+    detail="branch $branch is level with $upstream (local tracking ref; no fetch was performed)"
+    if (( ahead > 0 )); then detail="branch $branch is $ahead commit(s) ahead of $upstream (local tracking ref; no fetch was performed)"; fi
+    emit 'branch-freshness' 'OK' "$detail" '-'
+}
+
+check_branch_freshness
+
 # --- Check 3: ignore-state ------------------------------------------------
 # Three-way status branch from check-harness-security.sh:58-72. `--no-index`
 # matches that precedent: it classifies managed paths by the ignore rules that
@@ -635,6 +681,7 @@ check_docs_drift() {
         return 0
     fi
     local task_id task_record rec_rel rec_path rec_text pair p_label r_label p_val r_val compared
+    local concrete_3a=0 missing_detail=""
     task_id="$(proj_field "$section" 'Task ID')"
     task_record="$(proj_field "$section" 'Task Record')"
     if is_placeholder "$task_record" && is_placeholder "$task_id"; then
@@ -680,7 +727,16 @@ check_docs_drift() {
                 r_val="$r_parse"
             fi
         fi
+        if ! is_placeholder "$p_val"; then concrete_3a=1; fi
         if is_placeholder "$r_val"; then
+            # Name every canonical record label the record does not expose, not
+            # only those with a 3A counterpart: the operator needs the full set
+            # of headers to align.
+            if [[ -z "$missing_detail" ]]; then
+                missing_detail="\`$r_label\`"
+            else
+                missing_detail="$missing_detail, \`$r_label\`"
+            fi
             continue
         fi
         if is_placeholder "$p_val" || [[ "$p_val" != "$r_val" ]]; then
@@ -707,6 +763,12 @@ check_docs_drift() {
         emit 'docs-drift' "DIVERGED(STATE 3A vs Task Record: $joined)" "projection disagrees with the canonical Task Record on $joined${hints:+ — $hints}" "Reconcile 3A to the Task Record (the Task Record is authoritative).${remedies:+ $remedies}"
     elif [[ "$compared" -gt 0 ]]; then
         emit 'docs-drift' 'OK' 'projection agrees with the canonical Task Record' '-'
+    elif [[ "$concrete_3a" -eq 1 && -n "$missing_detail" ]]; then
+        # #832: a populated 3A projection with a real Task Record and zero
+        # comparable labels means the record headers are missing, not that the
+        # comparison is legitimately vacuous. Fail closed and name the canonical
+        # labels instead of emitting SKIP. No label aliases are introduced.
+        emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missing_detail" "Align the Task Record headers to the canonical labels ($missing_detail); label aliases are not supported."
     else
         emit 'docs-drift' 'SKIP(no comparable field)' 'no shared field has concrete values in both stores' 'Populate the 3A projection and the Task Record with concrete, aligned values'
     fi
@@ -729,6 +791,92 @@ state_guard_num() {
         printf '%s' "${BASH_REMATCH[2]}"
     else
         printf '%s' "$fallback"
+    fi
+}
+
+
+# Deterministic eligibility for the checkpoint rollover contract (#835): can an
+# overage be reduced by archiving blocks workflows/checkpoint.md already owns?
+#   Section 2 checked tasks, Section 5 resolved blockers, Section 8 rows beyond
+#   the retention window (the ten most recent dated rows), and Section 9 ledger
+#   rows older than ~30 days relative to the newest dated row in that section.
+# The newest recorded row anchors the window instead of the wall clock, so the
+# same file always produces the same verdict.
+state_section() {
+    local file="$1" heading="$2"
+    awk -v h="$heading" '
+        $0 ~ "^##[[:space:]]+" h { f=1; next }
+        f && /^##[[:space:]]/ { exit }
+        f { print }
+    ' "$file" 2>/dev/null || true
+}
+
+state_archivable_count() {
+    local file="$1" s2 s5 s8 s9 total=0 rows counted dates
+    s2="$(state_section "$file" '2\.')"
+    if [[ -n "$s2" ]]; then
+        counted="$(printf '%s\n' "$s2" | grep -Ec '^[[:space:]]*-[[:space:]]*\[[xX]\]' || true)"
+        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
+        total=$((total + counted))
+    fi
+    s5="$(state_section "$file" '5\.')"
+    if [[ -n "$s5" ]]; then
+        counted="$(printf '%s\n' "$s5" | awk '
+            /^[[:space:]]*-[[:space:]]*\[[xX]\]/ { n++; next }
+            { l=tolower($0); if (l ~ /resolved/ && l !~ /unresolved/) n++ }
+            END { print n+0 }
+        ')"
+        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
+        total=$((total + counted))
+    fi
+    s8="$(state_section "$file" '8\.')"
+    if [[ -n "$s8" ]]; then
+        rows="$(printf '%s\n' "$s8" | awk -F'|' '
+            /^[[:space:]]*\|/ {
+                d=$2; gsub(/[[:space:]]/, "", d)
+                if (d ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) c++
+            }
+            END { print c+0 }
+        ')"
+        [[ "$rows" =~ ^[0-9]+$ ]] || rows=0
+        if (( rows > 10 )); then total=$((total + rows - 10)); fi
+    fi
+    s9="$(state_section "$file" '9\.')"
+    if [[ -n "$s9" ]]; then
+        counted="$(printf '%s\n' "$s9" | awk -F'|' '
+            /^[[:space:]]*\|/ {
+                d=$2; sub(/^[[:space:]]*/, "", d)
+                if (d ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
+                    split(substr(d,1,10), p, "-")
+                    y=p[1]+0; m=p[2]+0; day=p[3]+0
+                    if (m<=2) { y--; m+=12 }
+                    era=int((y>=0?y:y-399)/400); yoe=y-era*400
+                    doy=int((153*(m-3)+2)/5)+day-1
+                    doe=yoe*365+int(yoe/4)-int(yoe/100)+doy
+                    ord[c++]=era*146097+doe-719468
+                }
+            }
+            END {
+                if (c==0) { print 0; exit }
+                newest=ord[0]
+                for (i=1;i<c;i++) if (ord[i]>newest) newest=ord[i]
+                n=0
+                for (i=0;i<c;i++) if (ord[i] < newest-30) n++
+                print n
+            }
+        ')"
+        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
+        total=$((total + counted))
+    fi
+    printf '%s' "$total"
+}
+
+state_bloat_remediation() {
+    local eligible="$1"
+    if (( eligible > 0 )); then
+        printf '%s' 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+    else
+        printf '%s' 'No archivable blocks remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
     fi
 }
 
@@ -767,23 +915,33 @@ check_state_freshness() {
         if [[ -n "$over" ]]; then over="$over; "; fi
         over="${over}tokens $tokens > $max_tokens"
     fi
+    local eligible=0 bloat_kind="irreducible"
+    if [[ -n "$over" ]]; then
+        eligible="$(state_archivable_count "$state_file")"
+        [[ "$eligible" =~ ^[0-9]+$ ]] || eligible=0
+        if (( eligible > 0 )); then bloat_kind="eligible"; fi
+    fi
     if [[ "$history" == "unverified" ]]; then
         if [[ -z "$over" ]]; then
             emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lines lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             return 0
         fi
-        emit 'state-freshness' 'STALE(bloat)' "docs/STATE.md is over the guard: $over; commit history was unavailable for the staleness half" 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over; $eligible archivable block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     if (( commits_since >= max_commits )); then
-        if [[ -n "$over" ]]; then status="STALE(bloat+$commits_since)"; else status="STALE(+$commits_since)"; fi
+        if [[ -n "$over" ]]; then status="STALE(bloat: $bloat_kind+$commits_since)"; else status="STALE(+$commits_since)"; fi
         detail="docs/STATE.md: $lines lines (guard $max_lines), $tokens tok (guard $max_tokens), $commits_since commits since its last update (guard $max_commits)"
-        if [[ -n "$over" ]]; then detail="$detail — over: $over"; fi
-        emit 'state-freshness' "$status" "$detail" 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
+        if [[ -n "$over" ]]; then
+            detail="$detail — over: $over; $eligible archivable block(s) under the checkpoint rollover contract"
+            emit 'state-freshness' "$status" "$detail" "Refresh docs/STATE.md with pk:checkpoint. $(state_bloat_remediation "$eligible")"
+        else
+            emit 'state-freshness' "$status" "$detail" 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
+        fi
         return 0
     fi
     if [[ -n "$over" ]]; then
-        emit 'state-freshness' 'STALE(bloat)' "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update)" 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     emit 'state-freshness' 'OK' "within guard: $lines lines / $tokens tok; $commits_since commits since docs/STATE.md last changed" '-'

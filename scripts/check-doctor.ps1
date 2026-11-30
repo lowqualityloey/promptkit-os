@@ -416,7 +416,55 @@ function Check-Version {
     }
 }
 
+# --- Check 2b: branch freshness (Issue #834) ------------------------------
+# Read-only staleness of the project checkout's current branch against its
+# configured upstream, using only `rev-parse` and `rev-list` (the doctor
+# allowlist). This reads the local tracking ref and never fetches: a stale
+# tracking ref can under-report behindness, never invent it. The row exists so
+# pk:checkpoint can refuse to write docs/STATE.md from a stale base.
+function Check-BranchFreshness {
+    $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--git-dir')
+    if ($script:gitStatus -ne 0) {
+        Emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        return
+    }
+    $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--verify', '--quiet', 'HEAD')
+    if ($script:gitStatus -ne 0) {
+        Emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        return
+    }
+    $branch = ((Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--abbrev-ref', 'HEAD')) | Out-String).Trim()
+    if ($script:gitStatus -ne 0 -or [string]::IsNullOrEmpty($branch) -or $branch -eq 'HEAD') {
+        Emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        return
+    }
+    $upstream = ((Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}')) | Out-String).Trim()
+    if ($script:gitStatus -ne 0 -or [string]::IsNullOrEmpty($upstream)) {
+        Emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
+        return
+    }
+    $counts = ((Invoke-LocalGit -Dir $KitRoot @('rev-list', '--left-right', '--count', 'HEAD...@{upstream}')) | Out-String).Trim()
+    $parts = $counts -split '\s+'
+    if ($script:gitStatus -ne 0 -or $parts.Count -lt 2 -or $parts[0] -notmatch '^[0-9]+$' -or $parts[1] -notmatch '^[0-9]+$') {
+        Emit 'branch-freshness' 'INCOMPLETE' "could not compare $branch with $upstream" 'Re-run pk:doctor and verify the upstream ref exists'
+        return
+    }
+    $ahead = [int]$parts[0]
+    $behind = [int]$parts[1]
+    if ($behind -gt 0) {
+        $detail = "branch $branch is $behind commit(s) behind $upstream (local tracking ref; no fetch was performed)"
+        if ($ahead -gt 0) { $detail = "$detail and $ahead commit(s) ahead (diverged)" }
+        Emit 'branch-freshness' "STALE(+$behind)" $detail 'Merge or rebase onto the upstream before writing or archiving docs/STATE.md'
+        return
+    }
+    $detail = "branch $branch is level with $upstream (local tracking ref; no fetch was performed)"
+    if ($ahead -gt 0) { $detail = "branch $branch is $ahead commit(s) ahead of $upstream (local tracking ref; no fetch was performed)" }
+    Emit 'branch-freshness' 'OK' $detail '-'
+}
+
 Check-Version
+
+Check-BranchFreshness
 
 # --- Check 3: ignore-state ------------------------------------------------
 # Three-way status branch from check-harness-security.sh:58-72. `--no-index`
@@ -686,6 +734,8 @@ function Check-DocsDrift {
     $recText = Get-Content -LiteralPath $recPath -Raw
     $diffFields = @()
     $compared = 0
+    $concrete3a = $false
+    $missingLabels = @()
     foreach ($pair in $sharedProjectionFields) {
         $parts = $pair.Split('|')
         $pLabel = $parts[0]
@@ -704,7 +754,14 @@ function Check-DocsDrift {
                 $rVal = $rParse
             }
         }
-        if (Test-Placeholder $rVal) { continue }
+        if (-not (Test-Placeholder $pVal)) { $concrete3a = $true }
+        if (Test-Placeholder $rVal) {
+            # Name every canonical record label the record does not expose, not
+            # only those with a 3A counterpart: the operator needs the full set
+            # of headers to align.
+            $missingLabels += $rLabel
+            continue
+        }
         if ((Test-Placeholder $pVal) -or ($pVal -ne $rVal)) { $diffFields += $pLabel }
         else { $compared++ }
     }
@@ -733,6 +790,13 @@ function Check-DocsDrift {
         Emit 'docs-drift' "DIVERGED(STATE 3A vs Task Record: $joined)" $detail $remediation
     } elseif ($compared -gt 0) {
         Emit 'docs-drift' 'OK' 'projection agrees with the canonical Task Record' '-'
+    } elseif ($concrete3a -and $missingLabels.Count -gt 0) {
+        # #832: a populated 3A projection with a real Task Record and zero
+        # comparable labels means the record headers are missing, not that the
+        # comparison is legitimately vacuous. Fail closed and name the canonical
+        # labels instead of emitting SKIP. No label aliases are introduced.
+        $missing = @($missingLabels | ForEach-Object { '`' + $_ + '`' }) -join ', '
+        Emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missing" "Align the Task Record headers to the canonical labels ($missing); label aliases are not supported."
     } else {
         Emit 'docs-drift' 'SKIP(no comparable field)' 'no shared field has concrete values in both stores' 'Populate the 3A projection and the Task Record with concrete, aligned values'
     }
@@ -754,6 +818,75 @@ function Get-StateGuardNumber {
     $m = [regex]::Match($script:stateGuardLine, $pattern)
     if ($m.Success) { return [int]$m.Groups[2].Value }
     return $Fallback
+}
+
+# Deterministic eligibility for the checkpoint rollover contract (#835): can an
+# overage be reduced by archiving blocks workflows/checkpoint.md already owns?
+#   Section 2 checked tasks, Section 5 resolved blockers, Section 8 rows beyond
+#   the retention window (the ten most recent dated rows), and Section 9 ledger
+#   rows older than ~30 days relative to the newest dated row in that section.
+# The newest recorded row anchors the window instead of the wall clock, so the
+# same file always produces the same verdict.
+function Get-StateSection {
+    param([string]$Text, [string]$HeadingPattern)
+    $m = [regex]::Match($Text, "(?ms)^##\s+$HeadingPattern(.*?)(?=^##\s|\z)")
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ''
+}
+
+function Get-StateArchivableCount {
+    param([string]$Text)
+    $total = 0
+    $s2 = Get-StateSection $Text '2\.'
+    if ($s2) { $total += ([regex]::Matches($s2, '(?m)^[ \t]*-[ \t]*\[[xX]\]')).Count }
+    $s5 = Get-StateSection $Text '5\.'
+    if ($s5) {
+        $n = 0
+        foreach ($line in ($s5 -split "\r?\n")) {
+            if ($line -match '^[ \t]*-[ \t]*\[[xX]\]') { $n++; continue }
+            if ($line -match '(?i)resolved' -and $line -notmatch '(?i)unresolved') { $n++ }
+        }
+        $total += $n
+    }
+    $s8 = Get-StateSection $Text '8\.'
+    if ($s8) {
+        $rows = 0
+        foreach ($line in ($s8 -split "\r?\n")) {
+            if ($line -match '^\s*\|') {
+                $cells = $line.Split('|')
+                if ($cells.Count -gt 1 -and $cells[1].Trim() -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') { $rows++ }
+            }
+        }
+        if ($rows -gt 10) { $total += ($rows - 10) }
+    }
+    $s9 = Get-StateSection $Text '9\.'
+    if ($s9) {
+        $dates = @()
+        foreach ($line in ($s9 -split "\r?\n")) {
+            if ($line -match '^\s*\|') {
+                $cells = $line.Split('|')
+                if ($cells.Count -gt 1) {
+                    $cell = $cells[1].Trim()
+                    if ($cell -match '^([0-9]{4}-[0-9]{2}-[0-9]{2})') {
+                        try { $dates += [datetime]::ParseExact($matches[1], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } catch { }
+                    }
+                }
+            }
+        }
+        if ($dates.Count -gt 0) {
+            $newest = ($dates | Measure-Object -Maximum).Maximum
+            foreach ($d in $dates) { if ($d -lt $newest.AddDays(-30)) { $total++ } }
+        }
+    }
+    return $total
+}
+
+function Get-StateBloatRemediation {
+    param([int]$Eligible)
+    if ($Eligible -gt 0) {
+        return 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+    }
+    return 'No archivable blocks remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
 }
 
 function Check-StateFreshness {
@@ -796,23 +929,33 @@ function Check-StateFreshness {
     if ($lineCount -gt $maxLines) { $over += "lines $lineCount > $maxLines" }
     if ($tokens -gt $maxTokens) { $over += "tokens $tokens > $maxTokens" }
     $overText = $over -join '; '
+    $eligible = 0
+    $bloatKind = 'irreducible'
+    if ($overText -ne '') {
+        $eligible = Get-StateArchivableCount $stateText
+        if ($eligible -gt 0) { $bloatKind = 'eligible' }
+    }
     if ($null -eq $commitsSince) {
         if ($overText -eq '') {
             Emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lineCount lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
         } else {
-            Emit 'state-freshness' 'STALE(bloat)' "docs/STATE.md is over the guard: $overText; commit history was unavailable for the staleness half" 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+            Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
         }
         return
     }
     if ($commitsSince -ge $maxCommits) {
-        $status = if ($overText -ne '') { "STALE(bloat+$commitsSince)" } else { "STALE(+$commitsSince)" }
+        $status = if ($overText -ne '') { "STALE(bloat: $bloatKind+$commitsSince)" } else { "STALE(+$commitsSince)" }
         $detail = "docs/STATE.md: $lineCount lines (guard $maxLines), $tokens tok (guard $maxTokens), $commitsSince commits since its last update (guard $maxCommits)"
-        if ($overText -ne '') { $detail = $detail + " - over: $overText" }
-        Emit 'state-freshness' $status $detail 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
+        if ($overText -ne '') {
+            $detail = $detail + " - over: $overText; $eligible archivable block(s) under the checkpoint rollover contract"
+            Emit 'state-freshness' $status $detail ("Refresh docs/STATE.md with pk:checkpoint. " + (Get-StateBloatRemediation $eligible))
+        } else {
+            Emit 'state-freshness' $status $detail 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
+        }
         return
     }
     if ($overText -ne '') {
-        Emit 'state-freshness' 'STALE(bloat)' "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update)" 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+        Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" (Get-StateBloatRemediation $eligible)
         return
     }
     Emit 'state-freshness' 'OK' "within guard: $lineCount lines / $tokens tok; $commitsSince commits since docs/STATE.md last changed" '-'

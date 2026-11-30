@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-28 at `2c30de6`, the v2.7.0 DX/UX batch (#823 surface-aware `pk:design`, #824 consumer workflow friction cleanup, #825 CommonMark callouts); this documentation-only follow-up commit restates the anchor to that batch's implementation commit because a commit cannot contain its own SHA. Directives 2,404 Balanced / 1,415 Lite → 2,409 / 1,431; full workflow set 122,741 → 124,007 tok and core-six 34,646 → 35,096 as the route precedence, checkpoint rollover, and commit-scope prose grow; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, and the ceremony baselines are unchanged. Prior anchor `3b24d16` (#808 STATE slimming); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-28 at `2c30de6`, the v2.7.0 DX/UX batch (#823 surface-aware `pk:design`, #824 consumer workflow friction cleanup, #825 CommonMark callouts); the figures below were re-measured 2026-11-30 for the doctor/worktree batch (#832 docs-drift completeness, #833 worktree install seeding, #834 branch freshness, #835 STATE bloat classification), and the follow-up documentation commit restates the anchor to that batch's implementation commit because a commit cannot contain its own SHA. Directives are unchanged at 2,409 Balanced / 1,431 Lite; full workflow set 124,007 → 125,039 tok and core-six 35,096 → 35,666 as the doctor freshness/bloat vocabulary and checkpoint preflight/compaction prose grow; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, per-task payloads, and the ceremony baselines are unchanged. Prior anchor `3b24d16` (#808 STATE slimming); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (124,007 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (125,039 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -30,7 +30,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 ## 2. Static Injection Footprint (Measured Tokens)
 
-| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~35.1k current core-subset baseline¹ | Use |
+| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~35.7k current core-subset baseline¹ | Use |
 | :--- | :--- | ---: | ---: | :--- | :--- |
 | **Lite** | `agent-directive-lite-template.md` (6 utility workflows: route, debug, commit, checkpoint, sync, profile) | 5,725 | **1,431 tok** | **96% static** | Onboarding, new users, tiny fixes |
 | **Balanced** | `agent-directive-template.md` (26 workflows) | 9,634 | **2,409 tok** | **93% static** | Teams, production, default |
@@ -40,8 +40,8 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
-| Core-six Lite subset | 6 | **35,096 tok** |
-| Full workflow set | 26 | **124,007 tok** |
+| Core-six Lite subset | 6 | **35,666 tok** |
+| Full workflow set | 26 | **125,039 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 
@@ -59,7 +59,7 @@ Component rows were re-derived at the current banner anchor. Each row is a conti
 | **Workflows & Protocols Reference** | 7 | ~216 tokens | Lazy-load convention plus trigger-to-file exceptions |
 | **Task Ceremony Levels** | 7 | ~296 tokens | Composable 4-level task ceremony engine |
 | **Project Artifact Output Paths** | 3 | ~96 tokens | Canonical locations for generated specs, ADRs, and plans |
-| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,409 tokens** | **Permanent footprint in system prompt (~93% static saving vs. current ~35.1k core-subset (~98% vs. current full 26-file set))** |
+| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,409 tokens** | **Permanent footprint in system prompt (~93% static saving vs. current ~35.7k core-subset (~98% vs. current full 26-file set))** |
 | **Total Baseline Static Overhead (Lite)** | **53 lines** | **~1,431 tokens** | **96% static saving, ~59% of Balanced** |
 > **Opt-in add-on — §5a LSP diagnostics (net **~447 tok**):** `workflows/review.md` step 2a (~313 tok) + Diagnostics Evidence table (~134 tok), with the carried comparison figure 3,228 tok from the original row. Additive only when `LSP Enabled: true`; runtime evidence capped at 150 lines. Applies to **Balanced + `pk:review`** on TS repos (Lite stays at 1,431 tok — skipped silently).
 

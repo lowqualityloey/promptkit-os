@@ -198,7 +198,7 @@ For authoritative Level 0–3 classification, escalation, downgrade, and Task Re
 
 The core instruction layer stays small; workflows, stack playbooks, and boundary recipes load only when triggered:
 
-- **Balanced** profile: ~2,409 tok static footprint (~93% static saving vs. ~35.1k current core-subset baseline; 2,500 tok budget cap)
+- **Balanced** profile: ~2,409 tok static footprint (~93% static saving vs. ~35.7k current core-subset baseline; 2,500 tok budget cap)
 - **Lite** profile: ~1,431 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
 
 These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,409 proxy vs 2,429 `cl100k_base`; Lite 1,431 vs 1,475, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).

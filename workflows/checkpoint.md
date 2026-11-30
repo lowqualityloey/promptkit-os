@@ -33,17 +33,24 @@ Eliminate AI context window degradation, token lag, and instruction drift during
 
 Before summarizing, inspect the physical state of the repository:
 
-1. **Branch & Recent Commit**:
+1. **Branch Freshness Preflight**:
+   ```bash
+   git rev-parse --abbrev-ref HEAD
+   git rev-parse HEAD
+   git rev-list --left-right --count HEAD...@{upstream}
+   ```
+   `pk:doctor`'s `branch-freshness` row computes the same comparison read-only (no fetch). When the second count is greater than `0`, the checkout is behind its upstream: halt the checkpoint as `checkpoint_due` / `BLOCKED` until the branch is merged or rebased (a diverged branch reports both counts). A stale-base checkpoint is permitted only with an explicit human acknowledgement recorded in the checkpoint's Verification Evidence. A detached HEAD or missing upstream degrades the preflight to a recorded `SKIP` note rather than a silent pass. Record the actual branch name and `HEAD` revision read here in the checkpoint record.
+2. **Branch & Recent Commit**:
    ```bash
    git branch --show-current
    git log -n 1 --oneline
    ```
-2. **Uncommitted Modifications**:
+3. **Uncommitted Modifications**:
    ```bash
    git status -s
    git diff --stat
    ```
-3. **Active Test Suite Status**:
+4. **Active Test Suite Status**:
    Verify whether tests are currently passing, failing (expected red loop in `pk:debug`), or unverified.
 
 ---
@@ -157,10 +164,10 @@ Record the complete workspace state before switching sessions, including intenti
 ### Phase 4: docs/STATE.md Sync & Handover Prompt Generation
 
 0. **State Health Preflight (guard before writing)**:
-   Read the `state-guard:` line from `PROMPTKIT.md` (`lines=`, `tokens=`, `commits=`; missing values fall back to 500 / 6,000 / 25, and `off` disables the guard). Measure `docs/STATE.md`: line count, tokens as `(bytes + 2) / 4`, and commits since the file last changed (`git rev-list -1 HEAD -- docs/STATE.md`, then `git rev-list --count <sha>..HEAD`). `pk:doctor` reports the same computation as its `state-freshness` row; either source is authoritative.
+   Read the `state-guard:` line from `PROMPTKIT.md` (`lines=`, `tokens=`, `commits=`; missing values fall back to 500 / 6,000 / 25, and `off` disables the guard). Measure `docs/STATE.md`: line count, tokens as `(bytes + 2) / 4`, and commits since the file last changed (`git rev-list -1 HEAD -- docs/STATE.md`, then `git rev-list --count <sha>..HEAD`). `pk:doctor` reports the same computation as its `state-freshness` row; either source is authoritative. The row distinguishes `STALE(bloat: eligible)` (at least one archivable block exists) from `STALE(bloat: irreducible)` (none does).
    - Within the guard → continue with step 1 and record the three numbers in the linked Task Record's Verification Evidence (the checkpoint's own Verification Evidence exists only on the opt-in Full form and at Level 3).
    - Over a threshold or trailing HEAD by at least `commits=` → run the **one-step archival flush** below before updating the file. Archive only what this workflow already owns at this boundary: checked Section 2 tasks, resolved Section 5 blockers, Section 8 rows older than the retention window, and Section 9 ledger rows older than ~30 days. Never archive open tasks, blockers, or candidate learnings, and never touch Sections 3, 4, 4A, or 7. Archival is an append-only flush under the State Mutation Contract below, not a rewrite of another writer's sections.
-   - Record the pre- and post-archival measurements plus the archived line count in the linked Task Record's Verification Evidence (or in the Full checkpoint's when that form applies). When nothing is eligible for archival, record the overage with its measured numbers instead of silently writing past the guard.
+   - Record the pre- and post-archival measurements plus the archived line count and whether eligible blocks were exhausted (or that zero were eligible) in the linked Task Record's Verification Evidence (or in the Full checkpoint's when that form applies). Never claim the guard was restored unless the post-flush line and token counts are at or below the threshold. When nothing is eligible for archival, record the overage with its measured numbers and follow the bounded Section 1 compaction path rather than silently writing past the guard.
 
    **Deterministic rollover recipe (append-only, no row-by-row counting)**:
 
@@ -169,7 +176,16 @@ Record the complete workspace state before switching sessions, including intenti
    3. Append those blocks to `docs/STATE-ARCHIVE.md` under `## Archived YYYY-MM-DD`, in the order they appear in the live file, copied byte-for-byte. Do not renumber, re-sort, re-word, or re-wrap archived lines.
    4. Delete exactly those blocks from `docs/STATE.md` in one edit. Leave every remaining row and heading untouched, and keep table rows contiguous.
    5. Verify: recompute the step 1 formula as `POST_LINES POST_TOKENS`; the archived line count must equal the appended line count; `git diff --stat` must touch only `docs/STATE.md` and `docs/STATE-ARCHIVE.md`; re-read the `state-freshness` row in `pk:doctor`.
-   6. Still over the guard after one flush → repeat once for the next whole block. Nothing eligible → record the measured overage instead of writing past the guard.
+   6. Still over the guard after one flush → repeat once for the next whole block. Nothing eligible → record the measured overage instead of writing past the guard and use the compaction path below.
+
+   **Bounded Section 1 compaction path (`STALE(bloat: irreducible)`, human-approved only)**:
+
+   When the `state-freshness` row reports `STALE(bloat: irreducible)` — no checked Section 2 task, resolved Section 5 blocker, Section 8 row, or Section 9 ledger row is archivable — do not waive the guard, do not raise the `tokens=` default, and do not report the guard as restored without measuring it again.
+
+   1. Condense narrative prose in Section 1 (`Executive Summary & Current Position`) to the current position, open decisions, and authoritative links; drop superseded narrative history.
+   2. Move the superseded narrative blocks to `docs/STATE-ARCHIVE.md` under `## Archived YYYY-MM-DD`, append-only, preserving every authoritative link and the live pointer.
+   3. Never touch Sections 3, 4, 4A, or 7 during compaction, and never rewrite another writer's section.
+   4. Record the human approval, the pre- and post-compaction line/token counts, and the moved line count in the checkpoint's Verification Evidence, then re-run `pk:doctor` to confirm the `state-freshness` row.
 
 1. **Synchronize docs/STATE.md on Disk**:
    If `./docs/STATE.md` exists in the host repository, update it to preserve session progress in git:

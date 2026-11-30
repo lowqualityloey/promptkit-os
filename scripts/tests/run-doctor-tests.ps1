@@ -1130,7 +1130,185 @@ try {
     Want-NotContains "submodule`tMISSING"
     Report-Scenario 'N8 gitlink registration -> MISSING(.gitmodules) without mapping, OK with'
 
-    # S16: docs/STATE.md over the size guard -> STALE(bloat), exit 1 (#791).
+    # N9 (#832): a populated 3A projection, a real Task Record, and zero
+    # comparable labels must fail closed with INCOMPLETE instead of SKIP.
+    Begin-Scenario
+    $rootN9 = New-HealthyKit 'n9' 'balanced'
+    [IO.File]::WriteAllText((Join-Path $rootN9 'docs/tasks/TASK-2026-01-01-fixture.md'), "# Task Record: header-mismatch fixture`n`n- **Status**: ``in_progress```n- **Owner / Approver**: ``Implementor```n- **Level**: ``2```n", $utf8)
+    Invoke-Doctor -Root $rootN9
+    Want-Status 1
+    Want-Contains "docs-drift`tINCOMPLETE(no comparable labels)"
+    Want-Contains 'Mapped `pk:tasks` Status'
+    Want-Contains 'Ceremony Level'
+    Want-Contains 'Current Actor'
+    Want-NotContains "docs-drift`tSKIP(no comparable field)"
+    Report-Scenario 'N9 populated 3A + unlabeled Task Record -> INCOMPLETE(no comparable labels)'
+
+    # N10 (#832): a genuinely absent 3A section still degrades to SKIP.
+    Begin-Scenario
+    $rootN10 = New-HealthyKit 'n10' 'balanced'
+    $stateN10 = ([IO.File]::ReadAllText((Join-Path $rootN10 'docs/STATE.md')))
+    $cutN10 = $stateN10.IndexOf("## 3A.")
+    if ($cutN10 -ge 0) { $stateN10 = $stateN10.Substring(0, $cutN10) }
+    [IO.File]::WriteAllText((Join-Path $rootN10 'docs/STATE.md'), $stateN10, $utf8)
+    Invoke-Doctor -Root $rootN10
+    Want-Status 0
+    Want-Contains "docs-drift`tSKIP(no execution-control projection)"
+    Want-NotContains 'INCOMPLETE(no comparable labels)'
+    Report-Scenario 'N10 absent 3A section -> docs-drift SKIP'
+
+    # Tracked-project fixture for branch-freshness (#834): one commit, a
+    # local origin/main ref, and an upstream configured by ref only.
+    function New-TrackedKit {
+        param([string]$Name)
+        $root = New-HealthyKit $Name 'balanced'
+        Invoke-SetupGit $root @('config', 'user.name', 'Fixture')
+        Invoke-SetupGit $root @('config', 'user.email', 'fixture@example.invalid')
+        [IO.File]::WriteAllText((Join-Path $root '.gitignore'), ".promptkit/`n", $utf8)
+        Invoke-SetupGit $root @('add', '-A')
+        Invoke-SetupGit $root @('commit', '-qm', 'tracked baseline')
+        $branchName = ((& git -C $root symbolic-ref --short HEAD | Out-String)).Trim()
+        Invoke-SetupGit $root @('remote', 'add', 'origin', 'https://example.invalid/promptkit.git')
+        Invoke-SetupGit $root @('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        Invoke-SetupGit $root @('config', "branch.$branchName.remote", 'origin')
+        Invoke-SetupGit $root @('config', "branch.$branchName.merge", 'refs/heads/main')
+        return $root
+    }
+
+    function New-UpstreamCommit {
+        param([string]$Root, [string]$Base)
+        $tree = ((& git -C $Root rev-parse ($Base + '^{tree}') | Out-String)).Trim()
+        return ((& git -C $Root commit-tree $tree -p $Base -m 'upstream' | Out-String)).Trim()
+    }
+
+    # N11 (#834): branch level with its upstream -> OK.
+    Begin-Scenario
+    $rootN11 = New-TrackedKit 'n11'
+    Invoke-Doctor -Root $rootN11
+    Want-Status 0
+    Want-Contains "branch-freshness`tOK"
+    Want-Contains 'level with origin/main'
+    Report-Scenario 'N11 branch level with upstream -> branch-freshness OK'
+
+    # N12 (#834): strictly ahead -> OK.
+    Begin-Scenario
+    $rootN12 = New-TrackedKit 'n12'
+    [IO.File]::WriteAllText((Join-Path $rootN12 'local.txt'), "local`n", $utf8)
+    Invoke-SetupGit $rootN12 @('add', 'local.txt')
+    Invoke-SetupGit $rootN12 @('commit', '-qm', 'local only')
+    Invoke-Doctor -Root $rootN12
+    Want-Status 0
+    Want-Contains "branch-freshness`tOK"
+    Want-Contains 'ahead of origin/main'
+    Report-Scenario 'N12 branch strictly ahead -> branch-freshness OK'
+
+    # N13 (#834): strictly behind -> STALE(+1), exit 1.
+    Begin-Scenario
+    $rootN13 = New-TrackedKit 'n13'
+    $baseN13 = ((& git -C $rootN13 rev-parse HEAD | Out-String)).Trim()
+    $extraN13 = New-UpstreamCommit $rootN13 $baseN13
+    Invoke-SetupGit $rootN13 @('update-ref', 'refs/remotes/origin/main', $extraN13)
+    Invoke-Doctor -Root $rootN13
+    Want-Status 1
+    Want-Contains "branch-freshness`tSTALE(+1)"
+    Want-Contains 'behind origin/main'
+    Report-Scenario 'N13 branch strictly behind -> STALE(+1), exit 1'
+
+    # N14 (#834): diverged -> STALE(+1) naming the divergence.
+    Begin-Scenario
+    $rootN14 = New-TrackedKit 'n14'
+    $baseN14 = ((& git -C $rootN14 rev-parse HEAD | Out-String)).Trim()
+    [IO.File]::WriteAllText((Join-Path $rootN14 'local.txt'), "local`n", $utf8)
+    Invoke-SetupGit $rootN14 @('add', 'local.txt')
+    Invoke-SetupGit $rootN14 @('commit', '-qm', 'local only')
+    $extraN14 = New-UpstreamCommit $rootN14 $baseN14
+    Invoke-SetupGit $rootN14 @('update-ref', 'refs/remotes/origin/main', $extraN14)
+    Invoke-Doctor -Root $rootN14
+    Want-Status 1
+    Want-Contains "branch-freshness`tSTALE(+1)"
+    Want-Contains 'diverged'
+    Report-Scenario 'N14 branch diverged -> STALE(+1) naming divergence, exit 1'
+
+    # N15 (#834): detached HEAD -> SKIP(detached).
+    Begin-Scenario
+    $rootN15 = New-TrackedKit 'n15'
+    Invoke-SetupGit $rootN15 @('checkout', '-q', '--detach', 'HEAD')
+    Invoke-Doctor -Root $rootN15
+    Want-Status 0
+    Want-Contains "branch-freshness`tSKIP(detached)"
+    Report-Scenario 'N15 detached HEAD -> SKIP(detached), exit 0'
+
+    # N16 (#834): no configured upstream -> SKIP(no-upstream).
+    Begin-Scenario
+    $rootN16 = New-HealthyKit 'n16' 'balanced'
+    Invoke-SetupGit $rootN16 @('config', 'user.name', 'Fixture')
+    Invoke-SetupGit $rootN16 @('config', 'user.email', 'fixture@example.invalid')
+    [IO.File]::WriteAllText((Join-Path $rootN16 '.gitignore'), ".promptkit/`n", $utf8)
+    Invoke-SetupGit $rootN16 @('add', '-A')
+    Invoke-SetupGit $rootN16 @('commit', '-qm', 'no upstream')
+    Invoke-Doctor -Root $rootN16
+    Want-Status 0
+    Want-Contains "branch-freshness`tSKIP(no-upstream)"
+    Report-Scenario 'N16 no configured upstream -> SKIP(no-upstream), exit 0'
+
+    # N17 (#835): Section 8 rows beyond the retention window -> eligible.
+    Begin-Scenario
+    $rootN17 = New-HealthyKit 'n17' 'balanced'
+    [IO.File]::AppendAllText((Join-Path $rootN17 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+    $s8 = [System.Text.StringBuilder]::new()
+    [void]$s8.Append("`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n")
+    for ($i = 1; $i -le 12; $i++) { [void]$s8.Append("| 2026-01-{0:D2} | Fixture | filler | filler |`n" -f $i) }
+    [IO.File]::AppendAllText((Join-Path $rootN17 'docs/STATE.md'), $s8.ToString(), $utf8)
+    Invoke-Doctor -Root $rootN17
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+    Want-Contains '2 archivable block(s)'
+    Want-Contains 'docs/STATE-ARCHIVE.md'
+    Report-Scenario 'N17 oversized Section 8 -> STALE(bloat: eligible)'
+
+    # N18 (#835): overage confined to Section 1 -> irreducible.
+    Begin-Scenario
+    $rootN18 = New-HealthyKit 'n18' 'balanced'
+    [IO.File]::AppendAllText((Join-Path $rootN18 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+    $stateN18 = [System.Text.StringBuilder]::new()
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $rootN18 'docs/STATE.md'))) {
+        [void]$stateN18.Append($line).Append("`n")
+        if ($line -like '- **Engine Version**') { for ($i = 1; $i -le 15; $i++) { [void]$stateN18.Append("- narrative filler line $i`n") } }
+    }
+    [IO.File]::WriteAllText((Join-Path $rootN18 'docs/STATE.md'), $stateN18.ToString(), $utf8)
+    Invoke-Doctor -Root $rootN18
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    Want-Contains 'Section 1 compaction'
+    Want-NotContains 'STALE(bloat: eligible)'
+    Report-Scenario 'N18 oversized Section 1 only -> STALE(bloat: irreducible)'
+
+    # N19 (#835): after bounded Section 1 compaction -> OK.
+    Begin-Scenario
+    $rootN19 = New-HealthyKit 'n19' 'balanced'
+    [IO.File]::AppendAllText((Join-Path $rootN19 'PROMPTKIT.md'), "state-guard: lines=40 tokens=5000 commits=25`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $rootN19 '.gitignore'), ".promptkit/`n", $utf8)
+    Invoke-SetupGit $rootN19 @('config', 'user.name', 'Fixture')
+    Invoke-SetupGit $rootN19 @('config', 'user.email', 'fixture@example.invalid')
+    Invoke-SetupGit $rootN19 @('add', '-A')
+    Invoke-SetupGit $rootN19 @('commit', '-qm', 'state baseline')
+    $savedN19 = [IO.File]::ReadAllText((Join-Path $rootN19 'docs/STATE.md'))
+    $stateN19 = [System.Text.StringBuilder]::new()
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $rootN19 'docs/STATE.md'))) {
+        [void]$stateN19.Append($line).Append("`n")
+        if ($line -like '- **Engine Version**') { for ($i = 1; $i -le 40; $i++) { [void]$stateN19.Append("- narrative filler line $i`n") } }
+    }
+    [IO.File]::WriteAllText((Join-Path $rootN19 'docs/STATE.md'), $stateN19.ToString(), $utf8)
+    Invoke-Doctor -Root $rootN19
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    [IO.File]::WriteAllText((Join-Path $rootN19 'docs/STATE.md'), $savedN19, $utf8)
+    Invoke-Doctor -Root $rootN19
+    Want-Status 0
+    Want-Contains "state-freshness`tOK"
+    Report-Scenario 'N19 post-compaction STATE.md -> state-freshness OK'
+
+    # S16: docs/STATE.md over the size guard -> STALE(bloat: irreducible), exit 1 (#791).
     Begin-Scenario
     $rootS16 = New-HealthyKit 's16' 'balanced'
     [IO.File]::AppendAllText((Join-Path $rootS16 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
@@ -1139,9 +1317,9 @@ try {
     [IO.File]::AppendAllText((Join-Path $rootS16 'docs/STATE.md'), $filler.ToString(), $utf8)
     Invoke-Doctor -Root $rootS16
     Want-Status 1
-    Want-Contains "state-freshness`tSTALE(bloat)"
-    Want-Contains 'docs/STATE-ARCHIVE.md'
-    Report-Scenario 'S16 STATE.md over the size guard -> STALE(bloat), exit 1'
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    Want-Contains 'Section 1 compaction'
+    Report-Scenario 'S16 STATE.md over the size guard -> STALE(bloat: irreducible), exit 1'
 
     # S17: docs/STATE.md trailing HEAD past the commits guard -> STALE(+n), exit 1.
     Begin-Scenario

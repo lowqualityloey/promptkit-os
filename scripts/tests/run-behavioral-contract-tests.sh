@@ -423,6 +423,8 @@ assert_contains "workflows/checkpoint.md" "State Health Preflight" "Checkpoint w
 assert_contains "workflows/checkpoint.md" "STATE-ARCHIVE.md" "Checkpoint workflow names the archival target"
 assert_not_contains "workflows/checkpoint.md" "Fallback Estimation Heuristic" "Checkpoint workflow no longer ships the heuristic spend range"
 assert_contains "workflows/doctor.md" "state-freshness" "Doctor workflow documents the state-freshness row"
+assert_contains "workflows/doctor.md" "branch-freshness" "Doctor workflow documents the branch-freshness row"
+assert_contains "workflows/doctor.md" "bloat: irreducible" "Doctor workflow distinguishes irreducible state overage"
 assert_contains "protocols/telemetry-cards.md" "Quiet Completion" "Telemetry-cards protocol defines quiet completion when nothing is pending"
 assert_contains "protocols/telemetry-cards.md" "Spend:" "Telemetry-cards protocol specifies the per-turn spend field"
 assert_contains "templates/state-tracker-template.md" "COMPLETED" "State template offers the terminal COMPLETED status"
@@ -1013,9 +1015,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~35.1k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~35.1k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -2256,7 +2258,8 @@ else
 fi
 
 # AR-2b: the workflow documents the seven-check contract the engine actually runs (#646, #667, #791).
-assert_contains "workflows/doctor.md" "### Phase 2: The Seven Checks" "doctor Phase 2 heading declares seven checks"
+assert_contains "workflows/doctor.md" "### Phase 2: The Eight Checks" "doctor Phase 2 heading declares eight checks"
+assert_not_contains "workflows/doctor.md" "Seven Checks" "doctor carries no stale seven-check heading"
 assert_not_contains "workflows/doctor.md" "Four Checks" "doctor carries no stale four-check claim"
 assert_not_contains "workflows/doctor.md" "The Six Checks" "doctor carries no stale six-check heading"
 
@@ -2479,6 +2482,8 @@ assert_contains "templates/design-tokens-spec.md" "utility default" "Token spec 
 assert_contains "docs/ADOPTION-GUIDE.md" "single owner" "Adoption matrix records single-owner DESIGN.md delegation"
 assert_contains "workflows/commit.md" "PromptKit OS repository commits only" "Commit rubric is scoped to PromptKit OS repository commits"
 assert_contains "workflows/checkpoint.md" "Deterministic rollover recipe" "Checkpoint ships an append-only STATE rollover recipe"
+assert_contains "workflows/checkpoint.md" "Branch Freshness Preflight" "Checkpoint preflights branch freshness before state writes"
+assert_contains "workflows/checkpoint.md" "Bounded Section 1 compaction path" "Checkpoint bounds Section 1 compaction for irreducible overage"
 assert_contains "workflows/route.md" "Explicitly User-Invoked External Craft Skills" "Router precedence ranks explicit craft skills above stack playbooks"
 assert_contains "workflows/route.md" "Never emit a second .*Auto-routed" "Router consolidates the Turn-1 banner into one line"
 assert_contains "scripts/check-doctor.sh" "maps to Task Record" "Doctor names both asymmetric projection labels in Bash"

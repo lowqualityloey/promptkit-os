@@ -460,6 +460,8 @@ Assert-Contains "workflows/checkpoint.md" "State Health Preflight" "Checkpoint w
 Assert-Contains "workflows/checkpoint.md" "STATE-ARCHIVE.md" "Checkpoint workflow names the archival target"
 Assert-NotContains "workflows/checkpoint.md" "Fallback Estimation Heuristic" "Checkpoint workflow no longer ships the heuristic spend range"
 Assert-Contains "workflows/doctor.md" "state-freshness" "Doctor workflow documents the state-freshness row"
+Assert-Contains "workflows/doctor.md" "branch-freshness" "Doctor workflow documents the branch-freshness row"
+Assert-Contains "workflows/doctor.md" "bloat: irreducible" "Doctor workflow distinguishes irreducible state overage"
 Assert-Contains "protocols/telemetry-cards.md" "Quiet Completion" "Telemetry-cards protocol defines quiet completion when nothing is pending"
 Assert-Contains "protocols/telemetry-cards.md" "Spend:" "Telemetry-cards protocol specifies the per-turn spend field"
 Assert-Contains "templates/state-tracker-template.md" "COMPLETED" "State template offers the terminal COMPLETED status"
@@ -1032,8 +1034,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~35.1k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~35.1k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -1992,7 +1994,8 @@ if ($WfCount -eq 26) {
 }
 
 # AR-2b: the workflow documents the seven-check contract the engine actually runs (#646, #667, #791).
-Assert-Contains "workflows/doctor.md" "### Phase 2: The Seven Checks" "doctor Phase 2 heading declares seven checks"
+Assert-Contains "workflows/doctor.md" "### Phase 2: The Eight Checks" "doctor Phase 2 heading declares eight checks"
+Assert-NotContains "workflows/doctor.md" "Seven Checks" "doctor carries no stale seven-check heading"
 Assert-NotContains "workflows/doctor.md" "Four Checks" "doctor carries no stale four-check claim"
 Assert-NotContains "workflows/doctor.md" "The Six Checks" "doctor carries no stale six-check heading"
 
@@ -2210,6 +2213,8 @@ Assert-Contains "templates/design-tokens-spec.md" "utility default" "Token spec 
 Assert-Contains "docs/ADOPTION-GUIDE.md" "single owner" "Adoption matrix records single-owner DESIGN.md delegation"
 Assert-Contains "workflows/commit.md" "PromptKit OS repository commits only" "Commit rubric is scoped to PromptKit OS repository commits"
 Assert-Contains "workflows/checkpoint.md" "Deterministic rollover recipe" "Checkpoint ships an append-only STATE rollover recipe"
+Assert-Contains "workflows/checkpoint.md" "Branch Freshness Preflight" "Checkpoint preflights branch freshness before state writes"
+Assert-Contains "workflows/checkpoint.md" "Bounded Section 1 compaction path" "Checkpoint bounds Section 1 compaction for irreducible overage"
 Assert-Contains "workflows/route.md" "Explicitly User-Invoked External Craft Skills" "Router precedence ranks explicit craft skills above stack playbooks"
 Assert-Contains "workflows/route.md" "Never emit a second .*Auto-routed" "Router consolidates the Turn-1 banner into one line"
 Assert-Contains "scripts/check-doctor.sh" "maps to Task Record" "Doctor names both asymmetric projection labels in Bash"

@@ -1076,8 +1076,8 @@ s16() {
     done
     run_doctor "$root"
     want_status 1
-    want_contains $'state-freshness\tSTALE(bloat)'
-    want_contains 'docs/STATE-ARCHIVE.md'
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains 'Section 1 compaction'
 }
 
 # S17: docs/STATE.md trailing HEAD past the commits guard -> STALE(+n), exit 1.
@@ -1123,6 +1123,211 @@ s19() {
     run_doctor "$root"
     want_status 0
     want_contains $'state-freshness\tSKIP(guard off)'
+}
+
+
+# N9 (#832): a populated 3A projection, a real Task Record, and zero comparable
+# labels must fail closed with INCOMPLETE instead of SKIP(no comparable field).
+n9() {
+    local root
+    root="$(make_healthy n9 balanced)"
+    cat > "$root/docs/tasks/TASK-2026-01-01-fixture.md" <<'EOF'
+# Task Record: header-mismatch fixture
+
+- **Status**: `in_progress`
+- **Owner / Approver**: `Implementor`
+- **Level**: `2`
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'docs-drift\tINCOMPLETE(no comparable labels)'
+    want_contains 'Mapped `pk:tasks` Status'
+    want_contains 'Ceremony Level'
+    want_contains 'Current Actor'
+    want_not_contains $'docs-drift\tSKIP(no comparable field)'
+}
+
+# N10 (#832): a genuinely absent 3A section still degrades to SKIP.
+n10() {
+    local root
+    root="$(make_healthy n10 balanced)"
+    sed -i '/^## 3A\./,$d' "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tSKIP(no execution-control projection)'
+    want_not_contains 'INCOMPLETE(no comparable labels)'
+}
+
+# Tracked-project fixture for the branch-freshness rows (#834): one commit on
+# the current branch, a local origin/main ref, and the upstream configured by
+# ref only. No remote is contacted and no fetch happens.
+make_tracked() {
+    local name="$1" root br
+    root="$(make_healthy "$name" balanced)"
+    git -C "$root" config user.name Fixture
+    git -C "$root" config user.email fixture@example.invalid
+    printf '.promptkit/\n' > "$root/.gitignore"
+    git -C "$root" add -A >/dev/null 2>&1
+    git -C "$root" commit -qm 'tracked baseline'
+    br="$(git -C "$root" symbolic-ref --short HEAD)"
+    git -C "$root" remote add origin https://example.invalid/promptkit.git
+    git -C "$root" update-ref refs/remotes/origin/main HEAD
+    git -C "$root" config "branch.$br.remote" origin
+    git -C "$root" config "branch.$br.merge" refs/heads/main
+    printf '%s' "$root"
+}
+
+# Build a commit that exists only on the upstream side: same tree, parent is the
+# current HEAD, written straight into refs/remotes/origin/main.
+upstream_ahead_commit() {
+    local root="$1" base tree
+    base="$(git -C "$root" rev-parse HEAD)"
+    tree="$(git -C "$root" rev-parse "$base^{tree}")"
+    printf 'upstream\n' | git -C "$root" commit-tree "$tree" -p "$base"
+}
+
+# N11 (#834): branch level with its upstream -> OK.
+n11() {
+    local root
+    root="$(make_tracked n11)"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'branch-freshness\tOK'
+    want_contains 'level with origin/main'
+}
+
+# N12 (#834): strictly ahead -> OK (nothing to reconcile).
+n12() {
+    local root
+    root="$(make_tracked n12)"
+    printf 'local\n' > "$root/local.txt"
+    git -C "$root" add local.txt
+    git -C "$root" commit -qm 'local only'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'branch-freshness\tOK'
+    want_contains 'ahead of origin/main'
+}
+
+# N13 (#834): strictly behind -> STALE(+1), exit 1.
+n13() {
+    local root extra
+    root="$(make_tracked n13)"
+    extra="$(upstream_ahead_commit "$root")"
+    git -C "$root" update-ref refs/remotes/origin/main "$extra"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'branch-freshness\tSTALE(+1)'
+    want_contains 'behind origin/main'
+}
+
+# N14 (#834): diverged (ahead and behind) -> STALE(+n) naming the divergence.
+n14() {
+    local root extra
+    root="$(make_tracked n14)"
+    printf 'local\n' > "$root/local.txt"
+    git -C "$root" add local.txt
+    git -C "$root" commit -qm 'local only'
+    extra="$(git -C "$root" rev-parse HEAD~1 | while read -r base; do tree="$(git -C "$root" rev-parse "$base^{tree}")"; printf 'upstream\n' | git -C "$root" commit-tree "$tree" -p "$base"; done)"
+    git -C "$root" update-ref refs/remotes/origin/main "$extra"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'branch-freshness\tSTALE(+1)'
+    want_contains 'diverged'
+}
+
+# N15 (#834): detached HEAD -> SKIP(detached).
+n15() {
+    local root
+    root="$(make_tracked n15)"
+    git -C "$root" checkout -q --detach HEAD
+    run_doctor "$root"
+    want_status 0
+    want_contains $'branch-freshness\tSKIP(detached)'
+}
+
+# N16 (#834): a branch with no configured upstream -> SKIP(no-upstream).
+n16() {
+    local root
+    root="$(make_healthy n16 balanced)"
+    git -C "$root" config user.name Fixture
+    git -C "$root" config user.email fixture@example.invalid
+    printf '.promptkit/\n' > "$root/.gitignore"
+    git -C "$root" add -A >/dev/null 2>&1
+    git -C "$root" commit -qm 'no upstream'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'branch-freshness\tSKIP(no-upstream)'
+}
+
+# N17 (#835): an oversized Section 8 with rows beyond the retention window is
+# archivable bloat -> STALE(bloat: eligible).
+n17() {
+    local root i
+    root="$(make_healthy n17 balanced)"
+    printf 'state-guard: lines=10 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    {
+        printf '\n## 8. Session Continuity Log\n'
+        printf '| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n'
+        printf '| --- | --- | --- | --- |\n'
+        i=1
+        while [[ "$i" -le 12 ]]; do
+            printf '| 2026-01-%02d | Fixture | filler | filler |\n' "$i"
+            i=$((i + 1))
+        done
+    } >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable block(s)'
+    want_contains 'docs/STATE-ARCHIVE.md'
+}
+
+# N18 (#835): overage confined to Section 1 with no eligible Section 2/5/8/9
+# blocks is irreducible -> STALE(bloat: irreducible) and the compaction path.
+n18() {
+    local root
+    root="$(make_healthy n18 balanced)"
+    printf 'state-guard: lines=10 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    awk '
+        { print }
+        /^- \*\*Engine Version\*\*/ {
+            for (i = 1; i <= 15; i++) print "- narrative filler line " i
+        }
+    ' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains 'Section 1 compaction'
+    want_not_contains 'STALE(bloat: eligible)'
+}
+
+# N19 (#835): after the bounded Section 1 compaction the row returns to OK.
+n19() {
+    local root
+    root="$(make_healthy n19 balanced)"
+    printf 'state-guard: lines=40 tokens=5000 commits=25\n' >> "$root/PROMPTKIT.md"
+    printf '.promptkit/\n' > "$root/.gitignore"
+    git -C "$root" config user.name Fixture
+    git -C "$root" config user.email fixture@example.invalid
+    git -C "$root" add -A >/dev/null 2>&1
+    git -C "$root" commit -qm 'state baseline'
+    cp "$root/docs/STATE.md" "$TMP/n19-state.md"
+    awk '
+        { print }
+        /^- \*\*Engine Version\*\*/ {
+            for (i = 1; i <= 40; i++) print "- narrative filler line " i
+        }
+    ' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    cp "$TMP/n19-state.md" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tOK'
 }
 
 begin; s1; report 'S1 healthy Balanced install -> all OK, exit 0'
@@ -1173,7 +1378,18 @@ begin; p23; report 'P23 double-backtick wrapping -> MISSING, exit 1'
 begin; p24; report 'P24 trailing-separator record -> OK'
 begin; p25; report 'P25 unreadable record file -> MISSING, exit 1'
 begin; n8; report 'N8 gitlink registration -> MISSING(.gitmodules) without mapping, OK with'
-begin; s16; report 'S16 STATE.md over the size guard -> STALE(bloat), exit 1'
+begin; n9; report 'N9 populated 3A + unlabeled Task Record -> INCOMPLETE(no comparable labels)'
+begin; n10; report 'N10 absent 3A section -> docs-drift SKIP'
+begin; n11; report 'N11 branch level with upstream -> branch-freshness OK'
+begin; n12; report 'N12 branch strictly ahead -> branch-freshness OK'
+begin; n13; report 'N13 branch strictly behind -> STALE(+1), exit 1'
+begin; n14; report 'N14 branch diverged -> STALE(+1) naming divergence, exit 1'
+begin; n15; report 'N15 detached HEAD -> SKIP(detached), exit 0'
+begin; n16; report 'N16 no configured upstream -> SKIP(no-upstream), exit 0'
+begin; n17; report 'N17 oversized Section 8 -> STALE(bloat: eligible)'
+begin; n18; report 'N18 oversized Section 1 only -> STALE(bloat: irreducible)'
+begin; n19; report 'N19 post-compaction STATE.md -> state-freshness OK'
+begin; s16; report 'S16 STATE.md over the size guard -> STALE(bloat: irreducible), exit 1'
 begin; s17; report 'S17 STATE.md stale against HEAD -> STALE(+3), exit 1'
 begin; s18; report 'S18 fresh committed STATE.md -> state-freshness OK, exit 0'
 begin; s19; report 'S19 state-guard: off -> SKIP(guard off), exit 0'
