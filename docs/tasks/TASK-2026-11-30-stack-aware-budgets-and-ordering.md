@@ -107,14 +107,14 @@
 - **Scope Change Records**: `None`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
-- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 127,923 tok, core-six 36,026 tok, pk:fix 11,530 Balanced / 10,552 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1019 | Failed 0; PowerShell Passed 1006 | Failed 0. validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
+- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 127,953 tok, core-six 36,026 tok, pk:fix 11,530 Balanced / 10,552 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1019 | Failed 0; PowerShell 7.7.0 (`pwsh`, WSL) Passed 1006 | Failed 0; Scenario AZ pins 52 assertions in each suite (48 positive, 4 negative). validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
 - **Behavior IDs**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Intent Register**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Execution Evidence**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Exception Verification**: `N/A - Code Work`
-- **CI Evidence**: `N/A - local worktree only; the Windows PowerShell legs are left to Windows CI after a pull request.`
+- **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
 - **Review Evidence**: `N/A - awaiting independent reviewer audit before push.`
-- **Commit Evidence**: `N/A before commit; the implementation commit and the docs-only provenance commit on branch fix/stack-aware-budgets-and-ordering are recorded after this record.`
+- **Commit Evidence**: `Implementation d4016f0; docs-only provenance restatement 58c4ab3; independent-review remediation committed on fix/stack-aware-budgets-and-ordering after this record. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`
 - **Blocker and Resume Condition**: `None`
