@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-11-30
+
 ### Fixed
 - **`docs-drift` fails closed on a populated §3A projection whose Task Record shares zero canonical labels (`scripts/check-doctor.sh`, `scripts/check-doctor.ps1`, `workflows/doctor.md`, `scripts/tests/run-doctor-tests.sh`, `scripts/tests/run-doctor-tests.ps1`, `CHANGELOG.md`, `docs/tasks/TASK-2026-11-30-issue-832-833-834-835-doctor-worktree-checkpoint.md`)**: issue #832 found that a Task Record carrying its own header names (`Status`, `Level`, `Owner / Approver`) made every projection field skip as a placeholder, so `docs-drift` printed `SKIP(no comparable field)` and exited `0` over a projection nobody had actually compared. The row now reports `INCOMPLETE(no comparable labels)`, names the canonical labels it expects, and contributes to exit `1`; a genuinely absent or empty §3A, an unresolvable Task Record, and an all-placeholder projection still `SKIP`, no label aliases were added, and the single-field and multi-field `DIVERGED(...)` formats are unchanged. Bash and PowerShell fixtures cover the mismatched-header shape and assert that a genuinely absent §3A still returns `SKIP`.
 
