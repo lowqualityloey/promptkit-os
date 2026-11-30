@@ -58,9 +58,9 @@
 - [x] **AC-4**: `workflows/auth.md keeps SameSite=Lax as the standard example while stating that OAuth/OIDC POST callbacks and cross-site POST federation may require SameSite=None; Secure plus independent CSRF, state, and nonce checks; workflows/api.md narrows the error envelope to applicable 4xx/5xx responses, excludes 3xx and 304, scopes idempotency keys to harmful retry-risk mutations, and generalizes storage to the project's atomic persistence store with a bounded TTL.`
   - **Result**: `pass`
   - **Evidence**: `workflows/auth.md cookie and Step 3 guidance; workflows/api.md Section 2, Section 4, Step 4, and the Missing Mutation Idempotency anti-pattern.`
-- [x] **AC-5**: `Scenario AZ pins every rule above in mirrored Bash and PowerShell suites, including the negative assertions for All non-2xx responses, Raw JSONB Dumping, and hardcoded idempotency storage; CHANGELOG.md carries an Unreleased entry; docs/BENCHMARKS.md is re-measured; all listed gates pass at HEAD; no out-of-scope or frozen file is modified.`
+- [x] **AC-5**: `Scenario AZ pins every rule above in mirrored Bash and PowerShell suites, including the negative assertions for All non-2xx responses, Raw JSONB Dumping, and hardcoded idempotency storage; CHANGELOG.md carries an Unreleased entry; docs/BENCHMARKS.md is re-measured; all listed gates pass at HEAD; no file outside the recorded scope is modified, with the route.md and protocols/ exclusions lifted only under SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1; both suites also gate the §7 Turbo Balanced cells.`
   - **Result**: `pass`
-  - **Evidence**: `Scenario AZ in both behavioral contract suites; CHANGELOG.md Unreleased Changed entry; docs/BENCHMARKS.md re-measured totals; Verification Evidence below.`
+  - **Evidence**: `Scenario AZ in both behavioral contract suites; the §7 Turbo Balanced-cell gates and the router/context-sync assertions in both suites; approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1; CHANGELOG.md Unreleased Changed entry; docs/BENCHMARKS.md re-measured totals; Verification Evidence below.`
 
 ## 4. Execution Policy
 
@@ -118,8 +118,8 @@
 - **TDD Execution Evidence**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Exception Verification**: `N/A - Code Work`
 - **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
-- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across three remediation passes (70803fc, 9c02117, a455e46). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up closed under approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1: the router and context-sync now scope RLS to engines that support it, and the §7 Turbo Balanced cells are gated in both suites. No push, tag, or PR.`
-- **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46, faea5a8; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
+- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across four remediation passes (70803fc, 9c02117, a455e46, faea5a8) and the final audit follow-up (c193f0d). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up closed under approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1: the router and context-sync now scope RLS to engines that support it, and the §7 Turbo Balanced cells are gated in both suites. Remaining engine-neutral phrasing outside this request's named files: `protocols/setup.md`, `templates/agent-directive-template.md` (token-gated), and `docs/ARCHITECTURE.md`. No push, tag, or PR.`
+- **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46, faea5a8, c193f0d; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`
 - **Blocker and Resume Condition**: `None`
@@ -128,4 +128,4 @@
 - **Acceptance Results**: `AC-1 pass; AC-2 pass; AC-3 pass; AC-4 pass; AC-5 pass.`
 - **Changed-File Summary**: `Scopes database guidance and integration testing to the project's actual production engine, turns execution caps into recorded human-authorized overrides with tiered verification, distinguishes pre-commit from post-commit and Mikado review boundaries without changing the router, makes cookie SameSite flow-specific, narrows the API error envelope and idempotency storage scope, extends the engine scoping to the router and context-sync, and gates the §7 Turbo Balanced cells.`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `Independent review complete; awaiting human sign-off on the reviewed commits, DeepSeek Harness agent (lead), 2026-11-30 08:05 UTC`
+- **Completion Decision and Timestamp**: `Independent review complete; awaiting human sign-off on the reviewed commits, DeepSeek Harness agent (lead), 2026-11-30 08:40 UTC`
