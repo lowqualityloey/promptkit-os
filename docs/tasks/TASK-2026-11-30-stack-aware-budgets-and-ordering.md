@@ -118,7 +118,7 @@
 - **TDD Exception Verification**: `N/A - Code Work`
 - **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
 - **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across three remediation passes (70803fc, 9c02117, a455e46). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up closed under approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1: the router and context-sync now scope RLS to engines that support it, and the §7 Turbo Balanced cells are gated in both suites. No push, tag, or PR.`
-- **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
+- **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46, faea5a8; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`
 - **Blocker and Resume Condition**: `None`
