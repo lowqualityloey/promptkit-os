@@ -27,19 +27,21 @@
   - `workflows/refactor.md`
   - `workflows/auth.md`
   - `workflows/api.md`
+  - `workflows/route.md`
+  - `protocols/context-sync.md`
   - `scripts/tests/run-behavioral-contract-tests.sh`
   - `scripts/tests/run-behavioral-contract-tests.ps1`
   - `CHANGELOG.md`
   - `docs/BENCHMARKS.md`
   - `docs/tasks/TASK-2026-11-30-stack-aware-budgets-and-ordering.md`
 - **Explicit Non-Goals**:
-  - `Do not modify templates/, workflows/route.md, workflows/checkpoint.md, workflows/ship.md, workflows/doctor.md, workflows/plan.md, workflows/review.md, protocols/, or package/.`
+  - `Do not modify templates/, workflows/checkpoint.md, workflows/ship.md, workflows/doctor.md, workflows/plan.md, workflows/review.md, or package/. The route.md and protocols/ exclusions were lifted only for the approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1.`
   - `Do not change the router's five SHA-256 ceremony anchors or the 3-strike circuit breaker and 6-round aggregate budget in workflows/auto.md.`
   - `Do not weaken the 30-second test timeout or the ≤15 tool-call cap; they become overridable defaults, not universal ceilings, and any override stays recorded.`
   - `Do not claim SameSite alone is complete CSRF defense, and do not require idempotency keys for safe or naturally idempotent mutations.`
   - `Do not push, tag, open a pull request, merge, or add AI attribution trailers.`
 - **Dependencies**: `origin/main 149e41a contains the Batch A workflow lifecycle safety gates and the existing benchmark anchors that these edits re-measure; no other dependency.`
-- **Risk**: `Medium — workflows/debug.md is the only edited file in the core-six Lite subset and workflows/fix.md affects the pk:fix per-task payload, so the full-set, core-six, pk:fix, and turbo figures must be restated in docs/BENCHMARKS.md while directives and ceremony baselines remain unchanged.`
+- **Risk**: `Medium — workflows/debug.md and workflows/route.md are the edited members of the core-six Lite subset and workflows/fix.md affects the pk:fix per-task payload, so the full-set, core-six, pk:fix, and turbo figures must be restated in docs/BENCHMARKS.md while directives and ceremony baselines remain unchanged.`
 - **Verification Condition**: `All gates green at HEAD: measure-tokens, measure-tokenizer-delta, measure-per-task-tokens, measure-turbo-overhead, measure-ceremony-overhead (Bash and PowerShell), Bash and PowerShell behavioral contract tests, validate-references, validate-execution-control, scan-staged-secrets, check-changelog-entry, and git diff --check.`
 
 ## 3. Acceptance Criteria
@@ -99,21 +101,23 @@
   - `workflows/refactor.md` - Mikado checkpoint review boundary
   - `workflows/auth.md` - flow-specific SameSite policy
   - `workflows/api.md` - scoped error envelope and idempotency storage
-  - `scripts/tests/run-behavioral-contract-tests.sh` - Scenario AZ assertions
+  - `workflows/route.md` - engine-native tenant isolation in the routing table and auto-route list
+  - `protocols/context-sync.md` - RLS scoped to engines that support it
+  - `scripts/tests/run-behavioral-contract-tests.sh` - Scenario AZ assertions and the §7 Turbo Balanced-cell gate
   - `scripts/tests/run-behavioral-contract-tests.ps1` - PowerShell twin of Scenario AZ
   - `CHANGELOG.md` - Unreleased Batch B entry
   - `docs/BENCHMARKS.md` - re-measured full set, core-six, pk:fix, and turbo figures
   - `docs/tasks/TASK-2026-11-30-stack-aware-budgets-and-ordering.md` - this record
-- **Scope Change Records**: `None`
+- **Scope Change Records**: `docs/tasks/TASK-2026-11-30-stack-aware-budgets-and-ordering.scope-1.md (approved 2026-11-30)`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
-- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 128,022 tok, core-six 36,026 tok, pk:fix 11,557 Balanced / 10,579 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1029 | Failed 0; PowerShell 7.7.0 (`pwsh`, WSL) Passed 1016 | Failed 0; Scenario AZ pins 60 assertions in each suite, and both suites also gate the benchmark banner and diagram totals against the live measurement. validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
+- **Verification Evidence**: `measure-tokens --strict: BALANCED|2409|2425|PASS; LITE|1431|1450|PASS. measure-tokenizer-delta --strict: Balanced cl100k 2429 / o200k 2419, Lite cl100k 1475 / o200k 1474, all PASS. measure-per-task-tokens --strict: full set 128,027 tok, core-six 36,032 tok, pk:fix 11,557 Balanced / 10,579 Lite, all six BASELINE rows PASS. measure-turbo-overhead --strict: STRICT|plan|2.01|PASS and STRICT|ship|2.01|PASS. measure-ceremony-overhead --strict (Bash and PowerShell): CEREMONY_GATE|PASS, L2 998, L3 13,847, SETUP 1,000, all anchors OK. Behavioral contract tests: Bash Passed 1034 | Failed 0; PowerShell 7.7.0 (`pwsh`, WSL) Passed 1021 | Failed 0; Scenario AZ pins 62 assertions in each suite, and both suites also gate the §7 Turbo Balanced cells plus the benchmark banner and diagram totals against the live measurement. validate-references: all 570 Markdown files valid. validate-execution-control: VALID|RECORDS=96|ROOT=. scan-staged-secrets: exit 0, no findings. check-changelog-entry: PASS. git diff --check: clean.`
 - **Behavior IDs**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Intent Register**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Execution Evidence**: `N/A - TDD Enforcement Mode disabled`
 - **TDD Exception Verification**: `N/A - Code Work`
 - **CI Evidence**: `N/A - local worktree only; Windows PowerShell 5.1 and Windows-runner legs are left to Windows CI after a pull request.`
-- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across three remediation passes (70803fc, 9c02117, a455e46). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up: `protocols/context-sync.md` still describes `pk:data` as adapting RLS policies on any detected engine, outside this batch's frozen `protocols/` boundary. No push, tag, or PR.`
+- **Review Evidence**: `Independent review completed on fix/stack-aware-budgets-and-ordering across three remediation passes (70803fc, 9c02117, a455e46). The implementation was committed before that review, which does not meet this record's own Level 2 pre-commit ordering; recorded as a process deviation, not a gate pass. Residual follow-up closed under approved scope change SCOPE-2026-11-30-TASK-2026-11-30-stack-aware-budgets-and-ordering-1: the router and context-sync now scope RLS to engines that support it, and the §7 Turbo Balanced cells are gated in both suites. No push, tag, or PR.`
 - **Commit Evidence**: `Implementation d4016f0; review remediation 70803fc, 9c02117, a455e46; docs-only provenance commits 58c4ab3, ed24115, 01b48ff, 5e74bc1 record their anchors. No push, tag, or PR.`
 - **Pull Request Evidence**: `N/A - no PR authorized.`
 - **Release Evidence**: `N/A`
@@ -121,6 +125,6 @@
 
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 pass; AC-2 pass; AC-3 pass; AC-4 pass; AC-5 pass.`
-- **Changed-File Summary**: `Scopes database guidance and integration testing to the project's actual production engine, turns execution caps into recorded human-authorized overrides with tiered verification, distinguishes pre-commit from post-commit and Mikado review boundaries without changing the router, makes cookie SameSite flow-specific, and narrows the API error envelope and idempotency storage scope.`
+- **Changed-File Summary**: `Scopes database guidance and integration testing to the project's actual production engine, turns execution caps into recorded human-authorized overrides with tiered verification, distinguishes pre-commit from post-commit and Mikado review boundaries without changing the router, makes cookie SameSite flow-specific, narrows the API error envelope and idempotency storage scope, extends the engine scoping to the router and context-sync, and gates the §7 Turbo Balanced cells.`
 - **Completion Exception**: `None`
 - **Completion Decision and Timestamp**: `Independent review complete; awaiting human sign-off on the reviewed commits, DeepSeek Harness agent (lead), 2026-11-30 08:05 UTC`

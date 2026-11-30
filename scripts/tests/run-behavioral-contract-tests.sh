@@ -1043,6 +1043,8 @@ for task in 'pk:fix' 'pk:plan' 'pk:ship'; do
         "$(benchmark_metric 'Workflow Path' 'PromptKit OS JIT Payload (Lite)' "$task")"
     check_benchmark_figure "$task baseline payload" "$(per_task_metric "$task" baseline)" \
         "$(benchmark_metric 'Workflow Path' 'Baseline Payload (before A)' "$task")"
+    check_benchmark_figure "$task turbo Balanced cell" "$balanced_payload" \
+        "$(benchmark_metric 'Task path' 'Balanced tok' "$task")"
     check_benchmark_figure "$task Balanced context-reduction percent" \
         "$(rounded_reduction_percent "$baseline_payload" "$balanced_payload")" \
         "$(benchmark_reduction_percent Balanced "$(benchmark_cell 'Workflow Path' 'Context Reduction vs Baseline' "$task")")"
@@ -2843,6 +2845,8 @@ assert_contains "workflows/fix.md" 'resolved working-tree or staged diff' 'Fix r
 assert_contains "workflows/fix.md" 'Level-1-only exception' 'Fix states the post-commit path is a Level-1 exception'
 assert_not_contains "workflows/fix.md" '`pk:review`: Re-audit complex' 'Fix keeps a single pk:review ordering bullet'
 assert_contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' 'Auto requires recorded human authorization to raise execution caps'
+assert_not_contains "workflows/route.md" 'RLS policies' 'Router no longer presents RLS as engine-neutral'
+assert_contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' 'Context sync scopes RLS to supporting engines'
 
 echo ""
 echo "📊 Behavioral Contract Verification Summary"

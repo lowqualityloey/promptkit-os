@@ -1056,6 +1056,7 @@ foreach ($task in @('pk:fix', 'pk:plan', 'pk:ship')) {
     Check-BenchmarkFigure "$task Balanced payload" $balancedPayload (Get-BenchmarkMetric 'Workflow Path' 'PromptKit OS JIT Payload (Balanced)' $task)
     Check-BenchmarkFigure "$task Lite payload" $litePayload (Get-BenchmarkMetric 'Workflow Path' 'PromptKit OS JIT Payload (Lite)' $task)
     Check-BenchmarkFigure "$task baseline payload" $baselinePayload (Get-BenchmarkMetric 'Workflow Path' 'Baseline Payload (before A)' $task)
+    Check-BenchmarkFigure "$task turbo Balanced cell" $balancedPayload (Get-BenchmarkMetric 'Task path' 'Balanced tok' $task)
     $reductionCell = Get-BenchmarkCell 'Workflow Path' 'Context Reduction vs Baseline' $task
     Check-BenchmarkFigure "$task Balanced context-reduction percent" (Get-RoundedReductionPercent $baselinePayload $balancedPayload) (Get-ReductionPercent $reductionCell 'Balanced')
     Check-BenchmarkFigure "$task Lite context-reduction percent" (Get-RoundedReductionPercent $baselinePayload $litePayload) (Get-ReductionPercent $reductionCell 'Lite')
@@ -2510,6 +2511,8 @@ Assert-Contains "workflows/fix.md" 'resolved working-tree or staged diff' "Fix r
 Assert-Contains "workflows/fix.md" 'Level-1-only exception' "Fix states the post-commit path is a Level-1 exception"
 Assert-NotContains "workflows/fix.md" '`pk:review`: Re-audit complex' "Fix keeps a single pk:review ordering bullet"
 Assert-Contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' "Auto requires recorded human authorization to raise execution caps"
+Assert-NotContains "workflows/route.md" 'RLS policies' "Router no longer presents RLS as engine-neutral"
+Assert-Contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' "Context sync scopes RLS to supporting engines"
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan

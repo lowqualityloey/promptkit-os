@@ -150,7 +150,7 @@ As pairing sessions progress, context window bloat causes token lag and attentio
 ## Usage in Workflows
 - **Checkpoint (`pk:checkpoint`)**: Synchronizes session accomplishments, locked invariants, and next actions directly back to `docs/STATE.md`.
 - **Tasks (`pk:tasks`)**: Reflects milestone decomposition and active task checklists into `docs/STATE.md`.
-- **Data (`pk:data`)**: Adapts schema and RLS policies to the detected database engine and ORM.
+- **Data (`pk:data`)**: Adapts schema and tenant-isolation policy to the detected database engine and ORM (Row-Level Security only where the engine supports it).
 - **Auth (`pk:auth`)**: Aligns session strategy, cookie rules, and RBAC matrix to the detected auth library.
 - **API (`pk:api`)**: Conforms endpoint definitions to existing router styles (tRPC, REST, or Server Actions).
 - **Test (`pk:test`)**: Adapts pyramid seam allocation and runner commands to detected test suites and CI constraints.
