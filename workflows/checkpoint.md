@@ -358,26 +358,26 @@ Ordinary task, so the optional release-evaluation fragment (§7) is omitted — 
 
 ## Post-Merge Synchronization Hook
 
-When the human informs the assistant that a pull request has been merged into `main`, execute the post-merge synchronization procedure:
+When the human informs the assistant that a pull request has been merged into `main`, separate **post-merge state reconciliation** from **optional workspace mutations**. Reconciliation updates the merged task's records; workspace mutations are conveniences that require explicit human confirmation.
 
-1. **Verify Workspace State**:
-   Inspect the working tree (`git status -s`). If uncommitted changes exist for another active task in the current workspace, stash or preserve them before switching branches.
-2. **Switch to Main & Pull Latest**:
-   ```bash
-   git checkout main && git pull origin main
-   ```
-3. **Prune Merged Local Branch**:
-   Safely delete the merged local feature branch:
-   ```bash
-   git branch -d <feature-branch>
-   ```
-4. **Synchronize Task & `docs/STATE.md` (Scope-Matching)**:
-   - Identify the specific merged task (e.g. `TASK-XX` / `<task-id>`) associated with the merged PR.
-   - Reconcile canonical completion evidence in its Task Record (`docs/tasks/<task-id>.md`) if controlled work (L2/L3).
-   - Mark the completed task (`- [x] TASK-XX: ...`) in the active milestone in `docs/STATE.md`.
-   - Update Section 3 (`Active Working Set`): if the merged task owns the current active working set, reset Section 3 for the next task; if an unrelated task occupies the working set, preserve its entries and update only the projection for the merged task.
-   - Append a completion record to Section 8 (`Session Continuity Log`):
-     `| YYYY-MM-DD | Assistant (pk:checkpoint) | Post-Merge Sync | PR for <task-id> merged into main; pulled latest and pruned local branch |`
+### 1. Inspect First (read-only)
+
+Run `git status -s` and `git branch --show-current` before touching anything. Record the current branch, every uncommitted path, and whether any path belongs to another active task or another agent's worktree. Do not switch branches, pull, stash, or delete a branch during inspection.
+
+### 2. Reconcile Task State (always in scope)
+
+- Identify the specific merged task (e.g. `TASK-XX` / `<task-id>`) associated with the merged PR.
+- Reconcile canonical completion evidence in its Task Record (`docs/tasks/<task-id>.md`) if controlled work (L2/L3).
+- Mark the completed task (`- [x] TASK-XX: ...`) in the active milestone in `docs/STATE.md`.
+- Update Section 3 (`Active Working Set`): if the merged task owns the current active working set, reset Section 3 for the next task; if an unrelated task occupies the working set, preserve its entries and update only the projection for the merged task.
+- Append a completion record to Section 8 (`Session Continuity Log`):
+  `| YYYY-MM-DD | Assistant (pk:checkpoint) | Post-Merge Sync | PR for <task-id> merged into main; Task Record and docs/STATE.md reconciled; workspace mutations: <performed or skipped — reason> |`
+
+### 3. Workspace Mutations (optional, confirmation-gated)
+
+These are optional conveniences, not part of merge reconciliation: `git checkout main`, `git pull origin main`, `git branch -d <feature-branch>`, and `git stash`. Do not run any of them automatically. Ask for explicit human confirmation before switching branches, pulling remote changes, or deleting a local branch, and name the exact command and target branch in the request.
+
+Never stash or otherwise mutate uncommitted changes that belong to another active task or another agent's worktree. If inspection finds such changes, leave them untouched and report them; a merge announcement is not authorization to clean, stash, or move another task's work.
 
 ---
 

@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-30 at `316dda8`, the pk:design follow-up reconciliation (scoped token-discipline layers, 4-token white surface exceptions across all three docs, Preset A white reconciliation, source-first overflow guard, human fallback for Brand Primary, and offline structural wiring fixtures); directives are unchanged at 2,409 Balanced / 1,431 Lite, the full workflow set moves 125,982 → 126,145 tok and core-six stays at 35,666 as `design-system.md` refines its resolution and overflow rules; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, the Level 3 ceremony at 13,847 tok / band 14,826–19,327, and the `pk:ship` payload at 18,231/17,253 tok are unchanged. Prior anchor `42bf0aa` (initial design-token clarity polish); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-30 at `58f85d5`, the workflow lifecycle and safety gates (confirmation-gated post-merge workspace mutations, read-only no-flag non-interactive profile switches, isolated red/green break tests, and Phase 0 intake persistence deferred to Phase 3); directives are unchanged at 2,409 Balanced / 1,431 Lite, the full workflow set moves 126,145 → 126,602 tok and core-six moves 35,666 → 35,962 as `checkpoint.md` and `profile.md` gain those gates; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, the Level 3 ceremony at 13,847 tok / band 14,826–19,327, and the `pk:ship` payload at 18,231/17,253 tok are unchanged. Prior anchor `316dda8` (pk:design follow-up reconciliation); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (126,145 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (126,602 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -30,7 +30,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 ## 2. Static Injection Footprint (Measured Tokens)
 
-| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~35.7k current core-subset baseline¹ | Use |
+| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~36.0k current core-subset baseline¹ | Use |
 | :--- | :--- | ---: | ---: | :--- | :--- |
 | **Lite** | `agent-directive-lite-template.md` (6 utility workflows: route, debug, commit, checkpoint, sync, profile) | 5,725 | **1,431 tok** | **96% static** | Onboarding, new users, tiny fixes |
 | **Balanced** | `agent-directive-template.md` (26 workflows) | 9,634 | **2,409 tok** | **93% static** | Teams, production, default |
@@ -40,8 +40,8 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
-| Core-six Lite subset | 6 | **35,666 tok** |
-| Full workflow set | 26 | **126,145 tok** |
+| Core-six Lite subset | 6 | **35,962 tok** |
+| Full workflow set | 26 | **126,602 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 
@@ -59,7 +59,7 @@ Component rows were re-derived at the current banner anchor. Each row is a conti
 | **Workflows & Protocols Reference** | 7 | ~216 tokens | Lazy-load convention plus trigger-to-file exceptions |
 | **Task Ceremony Levels** | 7 | ~296 tokens | Composable 4-level task ceremony engine |
 | **Project Artifact Output Paths** | 3 | ~96 tokens | Canonical locations for generated specs, ADRs, and plans |
-| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,409 tokens** | **Permanent footprint in system prompt (~93% static saving vs. current ~35.7k core-subset (~98% vs. current full 26-file set))** |
+| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,409 tokens** | **Permanent footprint in system prompt (~93% static saving vs. current ~36.0k core-subset (~98% vs. current full 26-file set))** |
 | **Total Baseline Static Overhead (Lite)** | **53 lines** | **~1,431 tokens** | **96% static saving, ~59% of Balanced** |
 > **Opt-in add-on — §5a LSP diagnostics (net **~447 tok**):** `workflows/review.md` step 2a (~313 tok) + Diagnostics Evidence table (~134 tok), with the carried comparison figure 3,228 tok from the original row. Additive only when `LSP Enabled: true`; runtime evidence capped at 150 lines. Applies to **Balanced + `pk:review`** on TS repos (Lite stays at 1,431 tok — skipped silently).
 
@@ -396,6 +396,7 @@ The banner at the top of this file is deliberately short: it names the current a
 
 | Date | Anchor | Change | Figures it moved |
 | :--- | :--- | :--- | :--- |
+| 2026-11-30 | `58f85d5` | workflow lifecycle and safety gates (`checkpoint.md` confirmation-gated post-merge workspace mutations, no-flag `profile.md` read-only switch, isolated red/green break tests, and Phase 0 intake persistence deferred to Phase 3) | full set 126,145 → 126,602; core-six 35,666 → 35,962; directives, SETUP, Level 2, Level 3 ceremony and `pk:ship` payloads unchanged |
 | 2026-11-30 | `316dda8` | pk:design follow-up reconciliation (scoped `:root`, 4-token white exception, source-first reflow, human Brand Primary fallback, structural wiring fixtures) | full set 125,982 → 126,145; core-six 35,666, directives, SETUP, Level 2, Level 3 ceremony and `pk:ship` payloads unchanged |
 | 2026-11-30 | `42bf0aa` | pk:design token clarity and wiring guards | full set 125,755 → 125,982; core-six 35,666, directives, SETUP, Level 2, Level 3 ceremony and `pk:ship` payloads unchanged |
 | 2026-11-30 | `c8815f1` | #829 Level 3 execution-control evidence · #830 claim-scoped evidence · #831 doctor state-freshness release gate | full set 125,039 → 125,755; core-six 35,666 unchanged; L3 ceremony 13,561 → 13,847 (band 14,540–19,041 → 14,826–19,327); `pk:ship` 17,229/16,251 → 18,231/17,253; directives, SETUP and Level 2 unchanged |

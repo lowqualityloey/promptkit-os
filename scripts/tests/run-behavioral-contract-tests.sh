@@ -1015,9 +1015,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~35.7k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -2745,6 +2745,36 @@ wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-input.html" 
 wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-handler.html" "REJECT:wiring-dropped:handler" "Structural wiring fixture rejects dropped event/action handler"
 wiring_fixture "$WIRING_TMP/before.html" "$WIRING_TMP/after-missing-heading.html" "REJECT:wiring-dropped:heading" "Structural wiring fixture rejects dropped semantic heading"
 rm -rf "$WIRING_TMP"
+
+echo ""
+echo "📌 Scenario AY: Lifecycle & Safety Gates"
+# Post-merge reconciliation is separate from confirmation-gated workspace mutations.
+assert_contains "workflows/checkpoint.md" "post-merge state reconciliation" "Checkpoint separates post-merge state reconciliation from workspace mutation"
+assert_contains "workflows/checkpoint.md" "optional workspace mutations" "Checkpoint labels branch switching and pulling as optional workspace mutations"
+assert_contains "workflows/checkpoint.md" "git status -s" "Checkpoint requires a read-only working-tree inspection first"
+assert_contains "workflows/checkpoint.md" "git branch --show-current" "Checkpoint requires recording the current branch before mutation"
+assert_contains "workflows/checkpoint.md" "explicit human confirmation before switching branches, pulling remote changes, or deleting a local branch" "Checkpoint gates branch switch, pull, and branch deletion on explicit confirmation"
+assert_contains "workflows/checkpoint.md" "Never stash or otherwise mutate uncommitted changes that belong to another active task or another agent's worktree" "Checkpoint forbids stashing another task's or agent's uncommitted work"
+assert_contains "workflows/checkpoint.md" "Do not run any of them automatically" "Checkpoint forbids automatic workspace mutation"
+assert_not_contains "workflows/checkpoint.md" "stash or preserve them before switching branches" "Checkpoint no longer authorizes automatic stashing before a branch switch"
+# Non-interactive runtime profile switches require an explicit flag.
+assert_contains "workflows/profile.md" "When \*\*no flag\*\* is provided" "Profile distinguishes a no-flag non-interactive invocation"
+assert_contains "workflows/profile.md" "report the current active profile read-only and make \*\*no changes\*\*" "Profile keeps a no-flag non-interactive switch read-only"
+assert_contains "workflows/profile.md" "requires an explicit target flag" "Profile requires an explicit target flag for a runtime switch"
+assert_contains "workflows/profile.md" "Balanced default applies only to fresh .*onboarding installs" "Profile scopes the Balanced default to fresh onboarding"
+assert_not_contains "workflows/profile.md" "otherwise default to \*\*Balanced\*\*" "Profile no longer defaults a no-flag runtime switch to Balanced"
+# Deliberate red/green breaks are isolated from live uncommitted source.
+assert_contains "workflows/verify-bootstrap.md" "disposable test fixture, temporary copy, or isolated branch/worktree" "Verify bootstrap isolates the deliberate break"
+assert_contains "workflows/verify-bootstrap.md" "never mutate live application source when uncommitted changes exist" "Verify bootstrap forbids breaking live source over uncommitted changes"
+assert_contains "workflows/verify-bootstrap.md" "verify that no existing uncommitted application changes can be overwritten or lost" "Verify bootstrap requires checking that uncommitted work cannot be lost"
+assert_contains "workflows/verify-bootstrap.md" "break-and-restore cycle" "Verify bootstrap scopes the safety check to the break-and-restore cycle"
+# Phase 0 intake is in-memory; durable writes wait for Phase 3 confirmation.
+assert_contains "workflows/onboard.md" "assembled \*\*in memory\*\* during Phase 0" "Onboard assembles the Intake Record in memory during Phase 0"
+assert_contains "workflows/onboard.md" "Phases 0–2 stay strictly passive and read-only" "Onboard keeps Phases 0 through 2 passive and read-only"
+assert_contains "workflows/onboard.md" "Intake Record under .docs/specs/." "Onboard names the docs/specs Intake Record destination"
+assert_contains "workflows/onboard.md" "persisted to disk only in Phase 3" "Onboard defers the durable Intake Record to Phase 3"
+assert_contains "workflows/onboard.md" "after explicit human confirmation of the Phase 2 findings summary" "Onboard conditions Phase 3 persistence on the Phase 2 findings summary"
+
 echo ""
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

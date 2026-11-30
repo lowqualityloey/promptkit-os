@@ -55,7 +55,7 @@ Neither preset relaxes a hard gate. Push, PR, destructive operations and Level 3
    - Option 4 (only when not already Turbo): Turbo — experimental, requires acknowledgement
    Hosts without native pickers: fall back to `> [!TIP] ### 💡 Choose profile (Type number & Enter):` with the same ordering.
 2c. **Preset flags (independent of the profile)**: `pk:profile --solo-fast` or `pk:profile --standard` sets the `preset:` line and leaves the profile untouched. Apply it by editing `./PROMPTKIT.md` directly — the installer rewrites only the profile line, the `## 0.` body and the directive block — then confirm with `grep '^preset:' PROMPTKIT.md`. State the visible effect (routine output density, the five-command loop) and restate that the hard gates are unchanged. Never infer a preset switch from task size.
-4. **Non-interactive / CI** (`PROMPTKIT_NO_INTERACTIVE=1` or no interactive host): never prompt — apply the flag if given, otherwise default to **Balanced**; state this in the reply.
+4. **Non-interactive / CI** (`PROMPTKIT_NO_INTERACTIVE=1` or no interactive host): never prompt. When an explicit profile flag (`--lite`, `--balanced`, `--turbo --experimental`) or preset flag (`--solo-fast`, `--standard`) is provided, apply it without prompting. When **no flag** is provided, do **not** switch the workspace: report the current active profile read-only and make **no changes** — a runtime profile switch requires an explicit target flag. The Balanced default applies only to fresh `init.sh` / `init.ps1` onboarding installs, never to a no-flag runtime invocation.
 
 ### Phase 3: Apply (delegate — do not hand-edit directive blocks)
 1. Run the platform installer with the chosen flag from your resolved kit root:

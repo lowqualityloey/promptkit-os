@@ -50,7 +50,7 @@ Phases 1–2 are passive discovery (manifests, runners, existing checks). Phase 
 
 ### Phase 3: Generate + demonstrate red/green (owner: bootstrap executor)
 1. Generate `verify/` + verification map: deterministic, re-runnable scripts or commands per behavior — language-appropriate, no new framework dependencies, exit-code-0 addressable.
-2. **Mechanized red test (#230 guard applied):** deliberately break one behavior, observe the corresponding check exit non-zero, restore, observe exit 0. Record break procedure + both exit codes as evidence.
+2. **Mechanized red test (#230 guard applied):** perform the deliberate break inside a **disposable test fixture, temporary copy, or isolated branch/worktree** — never mutate live application source when uncommitted changes exist. Before breaking anything, run `git status -s` and verify that no existing uncommitted application changes can be overwritten or lost during the break-and-restore cycle; if they can, isolate the test first or stop and report. Then deliberately break one behavior, observe the corresponding check exit non-zero, restore, observe exit 0. Record the break procedure, the isolation path, and both exit codes as evidence.
 3. **Halt-not-waive:** if red cannot be produced, HALT with the canonical `> [!WARNING]` `### 🚫BLOCKED:` callout per `protocols/telemetry-cards.md` — never waive the guard.
 
 ### Phase 4: Wire into the existing contract + drift maintenance
