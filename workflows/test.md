@@ -40,8 +40,8 @@ Allocate test effort where it provides the highest confidence per execution mill
    - Target: Pure functions, financial/tax math, state reducers, validation parsers, and string algorithms.
    - Constraint: Zero network, filesystem, or database I/O. Must execute in sub-milliseconds.
 2. **Integration Tests (The Highest Leverage Seam)**:
-   - Target: API route handlers, repository queries, service boundaries, and multi-tenant RLS checks.
-   - **Mandatory Real Database**: Run integration tests against a real PostgreSQL instance (via Docker, Testcontainers, or Supabase Local CLI). Never use in-memory SQLite for PostgreSQL code; SQLite ignores row locks, handles JSONB differently, and lacks Row-Level Security.
+   - Target: API route handlers, repository queries, service boundaries, and tenant-isolation checks (RLS on engines that support it).
+   - **Mandatory Production-Engine Database**: Run integration tests against a real instance of the project's actual production database engine (via Docker, Testcontainers, or Supabase Local CLI). A PostgreSQL project must test against real PostgreSQL and a MySQL project against real MySQL; never substitute in-memory SQLite, because it changes row-lock behavior, JSON handling, index behavior, and RLS availability. A SQLite project may test against real SQLite only when SQLite is genuinely its production engine.
 3. **End-to-End Tests (Lean, High Value)**:
    - Target: The top 5 to 10 golden user journeys (for example: Registration $\rightarrow$ Team Invite $\rightarrow$ Checkout).
    - Constraint: Do not write E2E tests for minor edge cases or input validations; test those in unit or integration suites.
@@ -203,7 +203,7 @@ A disagreement between the test plan, Planning Record, and Task Record blocks re
 | Anti-Pattern | Consequence | Remedy |
 | :--- | :--- | :--- |
 | **Post-Hoc Tests (Code First)** | Tests mirror the bugs and assumptions of the implementation, producing false-positive passes. | When TDD mode is enabled in the Task Record, write tests first and observe them fail (`RED`) before implementing code; when disabled, preserve normal test strategy and post-implementation verification without RED-first sequencing. |
-| **Mocking the Database** | Tests pass while queries fail on syntax, nullability, or foreign keys in production. | Run integration tests against real PostgreSQL via Docker or Testcontainers. |
+| **Mocking the Database** | Tests pass while queries fail on syntax, nullability, or foreign keys in production. | Run integration tests against a real instance of the project's actual production engine (PostgreSQL, MySQL, or SQLite as applicable) via Docker or Testcontainers. |
 | **Monolithic Shared Seeds** | Modifying seed data to fix one test breaks dozens of unrelated tests. | Use modular factory functions (`buildUser()`) with per-test overrides. |
 | **E2E Over-Testing** | 45-minute CI runs, frequent flaky timeouts, and developer frustration. | Restrict E2E tests to the top 5-10 golden user flows; test edge cases in integration suites. |
 | **Arbitrary Sleep Delays** | Slow test execution and intermittent timing flakes under CI load. | Use polling assertions (`waitFor`, `expect(locator).toBeVisible()`). |
@@ -214,7 +214,7 @@ A disagreement between the test plan, Planning Record, and Task Record blocks re
 ## Completion Criteria
 - Comprehensive test plan generated in `./docs/tests/`.
 - Scenarios allocated across Unit, Integration, and E2E seams.
-- Real-database harness configured for integration tests when the project has a database; record `N/A - no database` otherwise.
+- Real production-engine database harness configured for integration tests when the project has a database; record `N/A - no database` otherwise.
 - External mock boundaries and test data factories documented.
 - **Observable Red-to-Green**: Test failure confirmed and documented prior to writing production code for Code Work under an enabled TDD Enforcement Mode (the canonical Task Record owns the mode; an absent field defaults to `disabled` — record `N/A - TDD Enforcement Mode disabled` otherwise, per Disabled Code Work).
 - **Project Database Isolation**: Test harnesses use project-scoped database containers (e.g. `./docker-compose.yml`) and never attach to foreign project instances.

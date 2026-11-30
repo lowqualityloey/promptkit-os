@@ -50,7 +50,7 @@ Eliminate the leading causes of API integration friction: inconsistent error sha
 ---
 
 ### 2. The Unified Error Envelope
-Never return ad-hoc strings or inconsistent error formats. All non-2xx responses must adhere to a strict, parseable error structure (see `docs/recipes/form-mutations.md` for Standard Action Envelopes and optimistic rollbacks):
+Never return ad-hoc strings or inconsistent error formats. All applicable `4xx` and `5xx` error responses must adhere to a strict, parseable error structure; this envelope does not apply to `3xx` redirects or `304 Not Modified`, which carry no error body (see `docs/recipes/form-mutations.md` for Standard Action Envelopes and optimistic rollbacks):
 
 ```json
 {
@@ -105,12 +105,12 @@ Never return ad-hoc strings or inconsistent error formats. All non-2xx responses
 ---
 
 ### 4. Mutation Idempotency
-For non-idempotent operations where network timeouts can cause accidental duplicate executions (such as payment charges, account promotions, or bulk dispatches):
+For non-idempotent or high-retry-risk mutations where a network retry can duplicate a harmful side effect (such as payment charges, account promotions, or bulk dispatches). Do not blanket-require idempotency keys on naturally idempotent reads or mutations that are safe to repeat:
 
 1. **Client Header**:
-   - Require an `Idempotency-Key` header (UUIDv4) on mutation requests.
+   - Require an `Idempotency-Key` header (UUIDv4) on mutation requests that need idempotent retry protection.
 2. **Server Idempotency Protocol**:
-   - Store incoming idempotency keys in Redis or PostgreSQL with an atomic lock and a 24-hour TTL.
+   - Store incoming idempotency keys in the project's atomic persistence store (for example Redis, PostgreSQL, or an equivalent) with an atomic lock and a bounded TTL (24 hours is a common default).
    - If the key is currently processing, return `409 Conflict` or queue.
    - Once completed, cache the HTTP status code and response payload against the key.
    - When a duplicate request arrives with the same key, return the cached response immediately without re-executing the business action.
@@ -145,7 +145,7 @@ Avoid writing separate, unlinked TypeScript interfaces on the frontend and backe
 2. Assign each failure a unique uppercase `ERROR_CODE` and corresponding HTTP status code.
 
 ### Step 4: Specify Idempotency and Rate-Limiting Constraints
-1. Determine whether mutation requires an `Idempotency-Key` header.
+1. Determine whether the mutation is non-idempotent or high-retry-risk enough to require an `Idempotency-Key` header; naturally idempotent operations do not need one.
 2. Set rate-limit window and maximum allowed requests.
 
 ### Step 5: Generate API Specification Artifact
@@ -161,7 +161,7 @@ Avoid writing separate, unlinked TypeScript interfaces on the frontend and backe
 | **Parsing Error Message Strings** | UI breaks when human error copy is revised. | Always provide machine-readable `error.code` identifiers. |
 | **200 OK for Errors** | Bypasses HTTP caching, load balancer monitoring, and client error interceptors. | Return accurate 4xx and 5xx status codes. |
 | **Naive Offset Pagination** | Data drift and skipped rows during dynamic collection updates. | Use cursor-based pagination for high-velocity collections. |
-| **Missing Mutation Idempotency** | Double charges or duplicate emails during network retries. | Require and enforce `Idempotency-Key` headers on mutations. |
+| **Missing Mutation Idempotency** | Double charges or duplicate emails during network retries. | Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations where duplicate execution causes harm. |
 | **Hand-Maintained Client Types** | Frontend and backend types drift out of sync silently. | Generate types automatically from validation schemas or OpenAPI specs. |
 
 ---

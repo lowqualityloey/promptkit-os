@@ -144,8 +144,10 @@ Before writing or editing code:
 
 ### Step 7: Handoff & Atomic Conventional Commit
 
-Once verified, hand off to downstream workflows:
+Once verified, hand off to downstream workflows. `pk:route` owns the canonical sequence; this workflow follows it rather than replacing it:
 
+- **Pre-commit review (`pk:review` → `pk:commit`)**: the canonical sequence for Level 2 and Level 3 controlled changes. Complete the review audit across Spec Fidelity and Technical Standards before creating the commit.
+- **Post-commit branch/PR review**: reviewing an already-committed local or PR branch. On Level 1 fixes where `pk:fix` committed earlier, an optional post-commit `pk:review` re-audit applies instead of rewriting history.
 - **`pk:commit`**: Stage single-concern files and format atomic Conventional Commit (`fix(scope): concise summary`). Include root cause context in commit body.
 - **`pk:review`**: Re-audit complex multi-file fixes across Spec Fidelity and Technical Standards.
 - **`pk:pr`**: Compile test evidence and update PR description.
