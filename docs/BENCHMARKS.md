@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-30 at `c8815f1`, the L3 release-evidence batch (#829 Level 3 execution-control evidence, #830 claim-scoped evidence, #831 doctor state-freshness release gate); directives are unchanged at 2,409 Balanced / 1,431 Lite, the full workflow set moves 125,039 → 125,755 tok and core-six stays at 35,666 as `ship.md` grows the release evidence and closeout gates; SETUP 1,000 tok and Level 2 998 tok / band 1,977–6,478 are unchanged, the Level 3 ceremony moves 13,561 → 13,847 tok (band 14,540–19,041 → 14,826–19,327), and the `pk:ship` payload moves 17,229/16,251 → 18,231/17,253 tok. Prior anchor `6334634` (#832–#835); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-11-30 at `c8815f1`, the L3 release-evidence batch (#829 Level 3 execution-control evidence, #830 claim-scoped evidence, #831 doctor state-freshness release gate); directives are unchanged at 2,409 Balanced / 1,431 Lite, the full workflow set moves 125,755 → 125,982 tok and core-six stays at 35,666 as `design-system.md` clarifies its token defaults; SETUP 1,000 tok and Level 2 998 tok / band 1,977–6,478 are unchanged, the Level 3 ceremony moves 13,561 → 13,847 tok (band 14,540–19,041 → 14,826–19,327), and the `pk:ship` payload moves 17,229/16,251 → 18,231/17,253 tok. Prior anchor `6334634` (#832–#835); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (125,755 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (125,982 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -41,7 +41,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
 | Core-six Lite subset | 6 | **35,666 tok** |
-| Full workflow set | 26 | **125,755 tok** |
+| Full workflow set | 26 | **125,982 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 

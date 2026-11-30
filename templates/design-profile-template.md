@@ -2,7 +2,7 @@
 
 > **Instructions for AI**: Read this file during every session. This document is the single source of truth for the project's visual identity, styling tokens, typography, surfaces, and anti-slop design guardrails. All UI code must conform to these rules.
 >
-> **Single-owner note**: When an external design skill (e.g. Impeccable, a studio/brand skill) owns visual direction, **it authors this file**; `pk:design` verifies accessibility, responsive reflow, applicability-based states, and rendered-UI evidence instead of writing a competing token file. Rules marked *utility default* below bind `Operate` / `Read` surfaces and may be overridden by an expressive brief or that skill.
+> **Single-owner note**: When an external design skill (e.g. Impeccable or Hallmark, a studio/brand skill) owns visual direction, **it authors this file**; `pk:design` verifies accessibility, responsive reflow, applicability-based states, and rendered-UI evidence instead of writing a competing token file. Rules marked *utility default* below bind `Operate` / `Read` surfaces and may be overridden by an expressive brief or that skill.
 
 ---
 
@@ -36,6 +36,8 @@
 > 💡 **The 5% Signal Rule (*utility default*)**: On `Operate` / `Read` surfaces saturated accent color occupies less than 5% of any viewport area, used strictly for optical signals (active tabs, focus rings, primary action buttons, status badges), never as a decorative background wash. Expressive `Persuade` / `Experience` surfaces follow the accepted brand system instead; contrast stays non-negotiable.
 >
 > 💡 **Figma / Design Tool Ingestion**: When extracting colors from Figma Variables, Tokens Studio, or Dev Mode, normalize them into the semantic tokens below. Never permit an AI assistant to paste raw arbitrary hex codes directly into JSX or CSS classes.
+>
+> 💡 **Token discipline**: No raw hex colors or `font-family` declarations outside the `:root` token block. Components consume semantic tokens only.
 
 ### Core Dual-Mode Color Tokens (Chromatic Tinting)
 - **Paper & Ink (No Pure `#000` or `#fff`)**:
@@ -46,13 +48,16 @@
   - Foreground / Ink (Light): `oklch(18–22% 0.015 <anchor hue>)` (Deep charcoal, not `#000`)
   - Foreground / Ink (Dark): `oklch(92–95% 0.006 <anchor hue>)` (Soft parchment, not harsh `#fff`)
   - Border Hairline: 1px mechanical rule (`oklch(86–90%)` light / `oklch(22–26%)` dark)
-- **Brand Primary**: [e.g., Deep Forest Green `#1b4332`, Cobalt `#0055ff`, or Indigo `#4f46e5`]
-- **Brand Secondary**: [e.g., Sage `#74c69d`, Slate `#64748b`, or Muted Graphite]
+  - **Canvas vs. elevated surface**: The prohibition on raw `#000000` / `#ffffff` applies to canvas backgrounds and primary ink. Elevated card/popover surfaces (`--surface-card`, `--surface-popover`) and foreground-on-accent text (`--primary-foreground`, `--destructive-foreground`) may use `#ffffff` where contrast requires it; the canvas itself stays tinted paper.
+- **Brand Primary**: [e.g., Cobalt `#0055ff`, Indigo `#4f46e5`, Terracotta `#c25934`, or a product-derived hex/OKLCH anchor]
+- **Brand Secondary**: [e.g., Slate `#64748b`, Muted Graphite, or a lighter/darker tint of the resolved brand anchor]
+> These bracketed values are illustrations, never defaults. Resolve the product's own anchor hue before writing tokens.
 - **Deliberate Signal Accent**: [e.g., Electric Cobalt, Ochre Gold, or Terracotta]. **Used at key focal moments only (<5% of viewport).**
 - **Semantic Feedback**:
   - Success: `#10b981` (Emerald)
   - Destructive / Error: `#e11d48` (Rose)
   - Warning: `#f59e0b` (Amber)
+  - **Brand vs. semantic boundary**: Never promote `--color-success-*` (Emerald) into `--primary` or brand navigation unless the resolved brand identity intentionally chooses green. Semantic success stays a feedback signal.
 
 ---
 
@@ -96,7 +101,7 @@ External font downloads are not required on utility surfaces. Modern system font
 ## 5. Mobile Ergonomics & Responsive Reflow
 - **Touch Target Guidance**: Primary controls (buttons, inputs, toggles) should target a hit area of ~**$44 \times 44\text{px}$** where practical, with $\ge 8\text{px}$ finger spacing. The WCAG 2.2 AA floor (SC 2.5.8) is $24 \times 24\text{px}$ with spacing/equivalent/inline exceptions — inline text links are exempt from the 44px target.
 - **Reflow over Shrinking**: Multi-column grids must collapse and stack into single-column flows on mobile viewports.
-- **Zero Horizontal Scroll**: All flex/grid children must declare `min-w-0` to allow clean text truncation (`truncate`, `line-clamp-*`).
+- **Zero Horizontal Scroll**: All flex/grid children must declare `min-w-0` to allow clean text truncation (`truncate`, `line-clamp-*`). Root scroll containers must also declare `overflow-x: clip`, and image/media-bearing grid tracks must use `minmax(0, 1fr)`.
 - **Viewport Units**: Use `dvh` (dynamic viewport height) for full-screen dialogs and drawers; never use `100vh`.
 - **Safe-Area Insets**: Fixed bottom bars and sticky navigation must include `env(safe-area-inset-bottom)`.
 
@@ -126,4 +131,5 @@ External font downloads are not required on utility surfaces. Modern system font
 
 ## 8. Content Integrity & Honest Copy
 - **Zero Fabricated Metrics**: Never invent marketing statistics (*"+47% conversion"*, *"trusted by 50,000+ teams"*) or hallucinated social proof logo bars.
+- **Built for the Job**: Lead screens with their actual primary utility. Never pad empty space with filler stat strips, testimonial grids, logo walls, or unrequested newsletter footers.
 - If real metrics are unavailable, use authentic qualitative descriptions, placeholders (`"—"`, `[metric to confirm]`), or select a structural layout that does not depend on stat counters.
