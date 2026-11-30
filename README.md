@@ -5,6 +5,11 @@
 [![npm version](https://img.shields.io/npm/v/promptkit-os.svg)](https://www.npmjs.com/package/promptkit-os)
 [![npm provenance](https://img.shields.io/badge/provenance-attested-brightgreen.svg)](https://www.npmjs.com/package/promptkit-os)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg">
+  <img src="./docs/assets/hero-light.svg" alt="PromptKit OS — repository-native advisory instruction layer for AI coding agents" width="1200">
+</picture>
+
 The open-source advisory instruction layer for AI coding agents.  
 A lightweight, repository-native system for risk, context, state, autonomy, and verification.
 
@@ -126,29 +131,16 @@ AI coding agents are increasingly capable of writing code. The harder problem is
 
 PromptKit separates **engineering control** from **engineering capability**:
 
-```
-        HUMAN
-          │
-          ▼
-  ┌───────────────┐
-  │  PROMPTKIT OS │  ← Risk · Context · State · Autonomy · Verification
-  └───────┬───────┘
-          │  JIT workflows + stack knowledge loaded only when relevant
-          ▼
-  ┌───────────────┐
-  │  AI CODING    │  ← The agent executes
-  │  AGENT        │
-  └───────┬───────┘
-          │  edit / run / verify
-          ▼
-  ┌───────────────┐
-  │  EVIDENCE     │  ← tests · builds · checks · diffs
-  └───────┬───────┘
-          │
-          ▼
-  ┌───────────────┐
-  │ QUALITY GATE  │  ← exit code 0 required — not a claim
-  └───────────────┘
+```mermaid
+flowchart TD
+    H["Human intent"] --> P["PromptKit OS — policy and control"]
+    P -->|"JIT: only what the task needs"| A["AI coding agent"]
+    A -->|"execute, edit, verify"| E["Executed evidence"]
+    E --> Q{"Exit code 0?"}
+    Q -->|"pass"| R["Human acceptance: merge, release"]
+    Q -->|"fail"| F["Bounded repair"]
+    F -->|"attempts remain"| A
+    F -->|"limit reached"| X["HALT"]
 ```
 
 PromptKit does not try to become the model, IDE, compiler, or autonomous runtime. It provides the engineering rules around them.
