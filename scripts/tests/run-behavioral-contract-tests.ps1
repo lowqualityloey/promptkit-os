@@ -1,4 +1,4 @@
-﻿# Behavioral Prompt-Contract Verification Harness (PowerShell)
+# Behavioral Prompt-Contract Verification Harness (PowerShell)
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-behavioral-contract-tests.ps1
 
 $ErrorActionPreference = "Continue"
@@ -1040,6 +1040,10 @@ Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullse
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
 Check-BenchmarkFigure "Full workflow-set file count" $liveWorkflowCount (Get-BenchmarkMetric 'Inventory' 'Workflow Files' 'Full workflow set')
+$fullsetTotal = Get-FullsetTokens $fullsetOutput
+$fullsetTotalFormatted = $fullsetTotal.ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture)
+Assert-Contains "docs/BENCHMARKS.md" "→ $fullsetTotalFormatted tok" "Benchmarks banner restates the measured full-set total"
+Assert-Contains "docs/BENCHMARKS.md" "Inlined Workflows [(]$fullsetTotalFormatted tok[)]" "Benchmarks diagram restates the measured full-set total"
 $setupText = Get-Content -Path (Join-Path $RepoRoot "protocols/setup.md") -Raw
 $setupEntry = [regex]::Match($setupText, '[0-9][0-9,]*/2500')
 $setupPublished = $null
@@ -1052,6 +1056,7 @@ foreach ($task in @('pk:fix', 'pk:plan', 'pk:ship')) {
     Check-BenchmarkFigure "$task Balanced payload" $balancedPayload (Get-BenchmarkMetric 'Workflow Path' 'PromptKit OS JIT Payload (Balanced)' $task)
     Check-BenchmarkFigure "$task Lite payload" $litePayload (Get-BenchmarkMetric 'Workflow Path' 'PromptKit OS JIT Payload (Lite)' $task)
     Check-BenchmarkFigure "$task baseline payload" $baselinePayload (Get-BenchmarkMetric 'Workflow Path' 'Baseline Payload (before A)' $task)
+    Check-BenchmarkFigure "$task turbo Balanced cell" $balancedPayload (Get-BenchmarkMetric 'Task path' 'Balanced tok' $task)
     $reductionCell = Get-BenchmarkCell 'Workflow Path' 'Context Reduction vs Baseline' $task
     Check-BenchmarkFigure "$task Balanced context-reduction percent" (Get-RoundedReductionPercent $baselinePayload $balancedPayload) (Get-ReductionPercent $reductionCell 'Balanced')
     Check-BenchmarkFigure "$task Lite context-reduction percent" (Get-RoundedReductionPercent $baselinePayload $litePayload) (Get-ReductionPercent $reductionCell 'Lite')
@@ -2443,6 +2448,72 @@ Assert-Contains "workflows/onboard.md" 'Phases 0–2 stay strictly passive and r
 Assert-Contains "workflows/onboard.md" 'Intake Record under .docs/specs/.' "Onboard names the docs/specs Intake Record destination"
 Assert-Contains "workflows/onboard.md" 'persisted to disk only in Phase 3' "Onboard defers the durable Intake Record to Phase 3"
 Assert-Contains "workflows/onboard.md" 'after explicit human confirmation of the Phase 2 findings summary' "Onboard conditions Phase 3 persistence on the Phase 2 findings summary"
+Write-Host "`n📌 Scenario AZ: Stack-Aware Rules, Configurable Budgets & Lifecycle Ordering" -ForegroundColor Yellow
+# Data and test workflows follow the actual production database engine.
+Assert-Contains "workflows/data.md" 'actual production database engine is authoritative' "Data workflow makes the actual production engine authoritative"
+Assert-Contains "workflows/data.md" 'foreign key columns are [*][*]not[*][*] indexed by default' "Data foreign-key indexing is scoped to PostgreSQL and Supabase"
+Assert-Contains "workflows/data.md" 'MySQL/InnoDB and some other engines create supporting indexes automatically' "Data foreign-key guidance names MySQL automatic indexes"
+Assert-Contains "workflows/data.md" 'On MySQL, SQLite, or another engine without native RLS' "Data tenant isolation names RLS-free engines"
+Assert-Contains "workflows/data.md" 'do not describe those checks as Row-Level Security' "Data forbids calling non-RLS checks RLS"
+Assert-Contains "workflows/data.md" 'On engines without row-level locking \(for example SQLite\)' "Data locking guidance names the SQLite alternative"
+Assert-Contains "workflows/data.md" 'Test Against the Production Engine' "Data testing section requires the production engine"
+Assert-Contains "workflows/data.md" 'A SQLite project may test against real SQLite only when SQLite is genuinely its production engine' "Data permits SQLite only as a genuine production engine"
+Assert-NotContains "workflows/data.md" 'Raw JSONB Dumping' "Data no longer labels JSONB guidance as engine-neutral"
+Assert-Contains "workflows/data.md" 'PostgreSQL JSONB Dumping' "Data labels JSONB guidance PostgreSQL-specific"
+Assert-Contains "workflows/data.md" 'All foreign keys indexed according to the production engine' "Data completion criteria scope foreign-key indexing"
+Assert-Contains "workflows/test.md" 'Mandatory Production-Engine Database' "Test workflow mandates the production-engine database"
+Assert-Contains "workflows/test.md" 'A PostgreSQL project must test against real PostgreSQL and a MySQL project against real MySQL' "Test workflow names PostgreSQL and MySQL real engines"
+Assert-Contains "workflows/test.md" 'never substitute in-memory SQLite' "Test workflow forbids in-memory SQLite substitution"
+Assert-Contains "workflows/test.md" 'production engine \(PostgreSQL, MySQL, or SQLite as applicable\)' "Test anti-pattern names the applicable production engine"
+Assert-Contains "workflows/test.md" 'Real production-engine database harness' "Test completion criteria require a production-engine harness"
+Assert-Contains "workflows/auto.md" 'default maximum 30-second timeout' "Auto treats the test timeout as a default"
+Assert-Contains "workflows/auto.md" 'default cap of ≤15 tool calls per subtask' "Auto treats the tool-call cap as a default"
+Assert-Contains "workflows/auto.md" 'defaults, not universal ceilings' "Auto says the bounds are defaults, not universal ceilings"
+Assert-Contains "workflows/auto.md" 'project quality contract.*Task Record may override them per lane' "Auto permits project or task overrides per lane"
+Assert-Contains "workflows/auto.md" '3-strike circuit breaker and 6-round aggregate budget are not affected' "Auto keeps the breaker and aggregate budget unchanged"
+Assert-Contains "workflows/auto.md" 'Default 6 rounds' "Auto keeps the 6-round aggregate default"
+Assert-Contains "workflows/debug.md" 'Verify Loop Resolution \(Tiered\)' "Debug verification is explicitly tiered"
+Assert-Contains "workflows/debug.md" 'affected-package/lane suite first' "Debug runs the affected lane before escalation"
+Assert-Contains "workflows/debug.md" 'escalate to the full project test suite when required by task risk or ceremony level' "Debug escalates by risk or ceremony level"
+Assert-Contains "workflows/debug.md" 'A narrow lane passing is not full-suite evidence' "Debug refuses narrow-lane evidence for cross-cutting changes"
+Assert-Contains "workflows/fix.md" 'pk:route.*owns the canonical sequence' "Fix defers ordering to the route workflow"
+Assert-Contains "workflows/fix.md" 'Pre-commit review \(`pk:review` → `pk:commit`\)' "Fix names pre-commit review ordering"
+Assert-Contains "workflows/fix.md" 'canonical sequence for Level 2 and Level 3 controlled changes' "Fix scopes pre-commit review to Level 2 and Level 3"
+Assert-Contains "workflows/fix.md" 'Post-commit branch/PR review' "Fix names post-commit branch and PR review"
+Assert-Contains "workflows/fix.md" 'optional post-commit `pk:review` re-audit' "Fix permits an optional post-commit re-audit on Level 1"
+Assert-Contains "workflows/refactor.md" 'Mikado intermediate commits are execution checkpoints under the task' "Refactor scopes Mikado commits to the execution boundary"
+Assert-Contains "workflows/refactor.md" 'not a substitute for review' "Refactor says Mikado commits do not replace review"
+Assert-Contains "workflows/refactor.md" 'final-branch review explicit for the task' "Refactor leaves final-branch review explicit"
+Assert-Contains "workflows/refactor.md" 'before `pk:pr`' "Refactor requires review before the PR workflow"
+Assert-Contains "workflows/auth.md" '`SameSite=Lax` is the standard default' "Auth keeps SameSite=Lax as the standard default"
+Assert-Contains "workflows/auth.md" 'Cross-site OAuth/OIDC' "Auth names cross-site OAuth and OIDC callbacks"
+Assert-Contains "workflows/auth.md" 'cross-site POST federation' "Auth names cross-site POST federation"
+Assert-Contains "workflows/auth.md" 'SameSite=None; Secure' "Auth supplies the flow-specific cookie setting"
+Assert-Contains "workflows/auth.md" 'paired with independent CSRF, `state`, and `nonce` verification' "Auth pairs relaxed SameSite with CSRF and OAuth checks"
+Assert-Contains "workflows/auth.md" 'Never set `SameSite=None` without `Secure`' "Auth forbids SameSite=None without Secure"
+Assert-Contains "workflows/auth.md" 'choosing `SameSite` for the actual auth flow, callback method, and deployment topology' "Auth chooses SameSite by flow, callback, and topology"
+Assert-NotContains "workflows/auth.md" 'SameSite=Lax` alone is not complete CSRF defense' "Auth no longer treats SameSite=Lax alone as the whole CSRF defense"
+Assert-Contains "workflows/api.md" 'All applicable `4xx` and `5xx` error responses' "API scopes the error envelope to applicable 4xx and 5xx responses"
+Assert-NotContains "workflows/api.md" 'All non-2xx responses' "API no longer requires the envelope for all non-2xx responses"
+Assert-Contains "workflows/api.md" 'does not apply to `3xx` redirects or `304 Not Modified`' "API excludes redirects and 304 from the error envelope"
+Assert-Contains "workflows/api.md" 'atomic persistence store \(for example Redis, PostgreSQL, or an equivalent\)' "API generalizes idempotency storage beyond Redis or PostgreSQL"
+Assert-Contains "workflows/api.md" 'bounded TTL \(24 hours is a common default\)' "API bounds the idempotency TTL"
+Assert-Contains "workflows/api.md" 'non-idempotent or high-retry-risk mutations' "API scopes idempotency to harmful retry cases"
+Assert-Contains "workflows/api.md" 'naturally idempotent operations do not need one' "API exempts naturally idempotent operations"
+Assert-Contains "workflows/api.md" 'Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations' "API anti-pattern scopes the idempotency remedy"
+Assert-NotContains "workflows/api.md" 'Store incoming idempotency keys in Redis or PostgreSQL' "API no longer hardcodes only Redis or PostgreSQL for idempotency storage"
+# Residual universal-engine claims stay scoped and the remediation rules stay pinned.
+Assert-Contains "workflows/data.md" 'Pessimistic Locking [(]PostgreSQL / MySQL[)]' "Data scopes pessimistic locking to PostgreSQL and MySQL"
+Assert-Contains "workflows/data.md" 'on engines that support them' "Data anti-pattern scopes FOR UPDATE to supporting engines"
+Assert-Contains "workflows/test.md" 'tenant-isolation checks, external mocks' "Test pyramid names tenant-isolation checks instead of RLS policies"
+Assert-Contains "workflows/test.md" 'Supabase Local CLI for a Supabase or PostgreSQL project' "Test harness scopes the Supabase CLI to Supabase or PostgreSQL"
+Assert-Contains "workflows/fix.md" 'resolved working-tree or staged diff' "Fix reviews the resolved working-tree or staged diff"
+Assert-Contains "workflows/fix.md" 'Level-1-only exception' "Fix states the post-commit path is a Level-1 exception"
+Assert-NotContains "workflows/fix.md" '`pk:review`: Re-audit complex' "Fix keeps a single pk:review ordering bullet"
+Assert-Contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' "Auto requires recorded human authorization to raise execution caps"
+Assert-NotContains "workflows/route.md" 'RLS policies' "Router no longer presents RLS as engine-neutral"
+Assert-Contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' "Context sync scopes RLS to supporting engines"
+
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

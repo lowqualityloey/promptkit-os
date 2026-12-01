@@ -38,8 +38,9 @@ Eliminate the primary causes of authentication vulnerabilities: token storage in
       'Max-Age=604800;'            // Explicit expiration in seconds
     ].join(' '));
     ```
+  - `SameSite=Lax` is the standard default, but the correct value depends on the auth flow, callback method, and deployment topology. Cross-site OAuth/OIDC **POST** callback flows and top-level cross-site POST federation may require `SameSite=None; Secure` with an explicit expiration, paired with independent CSRF, `state`, and `nonce` verification. Never set `SameSite=None` without `Secure`.
 - **Defense-in-Depth CSRF Strategy (see `docs/recipes/auth-session.md`)**:
-  - `SameSite=Lax` alone is not complete CSRF defense: it permits cross-site top-level GET navigations and may not be supported by legacy clients.
+  - `SameSite` alone is not complete CSRF defense, and a relaxed setting does not replace CSRF checks: `SameSite=Lax` permits cross-site top-level GET navigations and may not be supported by legacy clients.
   - State-mutating endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) must enforce independent CSRF checks: verify `Origin` and `Referer` headers against allowed origins and/or validate synchronized anti-CSRF tokens. Never perform state mutations via `GET`.
 - **Refresh Token Rotation & Atomic Reuse Detection**:
   - Issue refresh tokens in rotating families. Consume tokens conditionally and issue successors atomically (single transaction or conditional write).
@@ -126,7 +127,7 @@ Avoid hardcoding role checks like `if (user.role === 'ADMIN')` throughout the co
 
 ### Step 3: Specify Token Lifecycles and Cookie Security
 1. Define access token lifetime, refresh token rotation strategy, and session idle timeouts.
-2. Verify all cookie attributes (`HttpOnly`, `Secure`, `SameSite`).
+2. Verify all cookie attributes (`HttpOnly`, `Secure`, `SameSite`), choosing `SameSite` for the actual auth flow, callback method, and deployment topology (`Lax` as the standard default; `None; Secure` only where cross-site POST callbacks require it, with independent CSRF, `state`, and `nonce` checks).
 
 ### Step 4: Threat Modeling and Attack Surface Review
 1. Review brute-force mitigations, rate-limit thresholds, and lockout policies.

@@ -47,7 +47,7 @@ Check if `./docs/STATE.md` exists in the host project:
 - If present, parse:
   - **Active Milestone & Status**: Current phase (e.g. Milestone 2: Core Domain Logic), overall state (`ACTIVE`, `BLOCKED`, `STABILIZING`).
   - **Active Working Set**: Target workspace package (if monorepo), current feature RFC (`docs/specs/...`), target files in flight, and scoped verification commands.
-  - **Locked Technical Invariants**: Non-negotiable decisions from previous sessions (e.g. UUIDv7 keys, HttpOnly cookies, tenant RLS, package import rules).
+  - **Locked Technical Invariants**: Non-negotiable decisions from previous sessions (e.g. UUIDv7 keys, HttpOnly cookies, tenant-isolation policy, package import rules).
   - **Known Blockers & Risks**: Immediate impediments to resolve or work around.
   - **Next Immediate Actions**: The prioritized next tasks queued for execution.
 - If `docs/STATE.md` is missing, rely on git status, active issue specs, and `PROMPTKIT.md`.
@@ -150,7 +150,7 @@ As pairing sessions progress, context window bloat causes token lag and attentio
 ## Usage in Workflows
 - **Checkpoint (`pk:checkpoint`)**: Synchronizes session accomplishments, locked invariants, and next actions directly back to `docs/STATE.md`.
 - **Tasks (`pk:tasks`)**: Reflects milestone decomposition and active task checklists into `docs/STATE.md`.
-- **Data (`pk:data`)**: Adapts schema and RLS policies to the detected database engine and ORM.
+- **Data (`pk:data`)**: Adapts schema and tenant-isolation policy to the detected database engine and ORM (Row-Level Security only where the engine supports it).
 - **Auth (`pk:auth`)**: Aligns session strategy, cookie rules, and RBAC matrix to the detected auth library.
 - **API (`pk:api`)**: Conforms endpoint definitions to existing router styles (tRPC, REST, or Server Actions).
 - **Test (`pk:test`)**: Adapts pyramid seam allocation and runner commands to detected test suites and CI constraints.

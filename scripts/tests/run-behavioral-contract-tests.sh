@@ -1025,6 +1025,10 @@ check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_
 LIVE_WORKFLOW_COUNT="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')"
 check_benchmark_figure "Full workflow-set file count" "$LIVE_WORKFLOW_COUNT" \
     "$(benchmark_metric 'Inventory' 'Workflow Files' 'Full workflow set')"
+FULLSET_TOTAL="$(fullset_measured_tokens "$FULLSET_OUT")"
+FULLSET_TOTAL_FORMATTED="$(awk -v n="$FULLSET_TOTAL" 'BEGIN { s = sprintf("%d", n); out = ""; while (length(s) > 3) { out = "," substr(s, length(s) - 2) out; s = substr(s, 1, length(s) - 3) } print s out }')"
+assert_contains "docs/BENCHMARKS.md" "→ ${FULLSET_TOTAL_FORMATTED} tok" "Benchmarks banner restates the measured full-set total"
+assert_contains "docs/BENCHMARKS.md" "Inlined Workflows [(]${FULLSET_TOTAL_FORMATTED} tok[)]" "Benchmarks diagram restates the measured full-set total"
 SETUP_STATIC_ENTRY="$(grep -oE '[0-9,]+/2500' "$REPO_ROOT/protocols/setup.md" | head -n 1 || true)"
 SETUP_STATIC_DOC="${SETUP_STATIC_ENTRY%%/*}"
 SETUP_STATIC_DOC="${SETUP_STATIC_DOC//,/}"
@@ -1039,6 +1043,8 @@ for task in 'pk:fix' 'pk:plan' 'pk:ship'; do
         "$(benchmark_metric 'Workflow Path' 'PromptKit OS JIT Payload (Lite)' "$task")"
     check_benchmark_figure "$task baseline payload" "$(per_task_metric "$task" baseline)" \
         "$(benchmark_metric 'Workflow Path' 'Baseline Payload (before A)' "$task")"
+    check_benchmark_figure "$task turbo Balanced cell" "$balanced_payload" \
+        "$(benchmark_metric 'Task path' 'Balanced tok' "$task")"
     check_benchmark_figure "$task Balanced context-reduction percent" \
         "$(rounded_reduction_percent "$baseline_payload" "$balanced_payload")" \
         "$(benchmark_reduction_percent Balanced "$(benchmark_cell 'Workflow Path' 'Context Reduction vs Baseline' "$task")")"
@@ -2774,6 +2780,73 @@ assert_contains "workflows/onboard.md" "Phases 0–2 stay strictly passive and r
 assert_contains "workflows/onboard.md" "Intake Record under .docs/specs/." "Onboard names the docs/specs Intake Record destination"
 assert_contains "workflows/onboard.md" "persisted to disk only in Phase 3" "Onboard defers the durable Intake Record to Phase 3"
 assert_contains "workflows/onboard.md" "after explicit human confirmation of the Phase 2 findings summary" "Onboard conditions Phase 3 persistence on the Phase 2 findings summary"
+
+echo ""
+echo "📌 Scenario AZ: Stack-Aware Rules, Configurable Budgets & Lifecycle Ordering"
+# Data and test workflows follow the actual production database engine.
+assert_contains "workflows/data.md" 'actual production database engine is authoritative' 'Data workflow makes the actual production engine authoritative'
+assert_contains "workflows/data.md" 'foreign key columns are [*][*]not[*][*] indexed by default' 'Data foreign-key indexing is scoped to PostgreSQL and Supabase'
+assert_contains "workflows/data.md" 'MySQL/InnoDB and some other engines create supporting indexes automatically' 'Data foreign-key guidance names MySQL automatic indexes'
+assert_contains "workflows/data.md" 'On MySQL, SQLite, or another engine without native RLS' 'Data tenant isolation names RLS-free engines'
+assert_contains "workflows/data.md" 'do not describe those checks as Row-Level Security' 'Data forbids calling non-RLS checks RLS'
+assert_contains "workflows/data.md" 'On engines without row-level locking \(for example SQLite\)' 'Data locking guidance names the SQLite alternative'
+assert_contains "workflows/data.md" 'Test Against the Production Engine' 'Data testing section requires the production engine'
+assert_contains "workflows/data.md" 'A SQLite project may test against real SQLite only when SQLite is genuinely its production engine' 'Data permits SQLite only as a genuine production engine'
+assert_not_contains "workflows/data.md" 'Raw JSONB Dumping' 'Data no longer labels JSONB guidance as engine-neutral'
+assert_contains "workflows/data.md" 'PostgreSQL JSONB Dumping' 'Data labels JSONB guidance PostgreSQL-specific'
+assert_contains "workflows/data.md" 'All foreign keys indexed according to the production engine' 'Data completion criteria scope foreign-key indexing'
+assert_contains "workflows/test.md" 'Mandatory Production-Engine Database' 'Test workflow mandates the production-engine database'
+assert_contains "workflows/test.md" 'A PostgreSQL project must test against real PostgreSQL and a MySQL project against real MySQL' 'Test workflow names PostgreSQL and MySQL real engines'
+assert_contains "workflows/test.md" 'never substitute in-memory SQLite' 'Test workflow forbids in-memory SQLite substitution'
+assert_contains "workflows/test.md" 'production engine \(PostgreSQL, MySQL, or SQLite as applicable\)' 'Test anti-pattern names the applicable production engine'
+assert_contains "workflows/test.md" 'Real production-engine database harness' 'Test completion criteria require a production-engine harness'
+assert_contains "workflows/auto.md" 'default maximum 30-second timeout' 'Auto treats the test timeout as a default'
+assert_contains "workflows/auto.md" 'default cap of ≤15 tool calls per subtask' 'Auto treats the tool-call cap as a default'
+assert_contains "workflows/auto.md" 'defaults, not universal ceilings' 'Auto says the bounds are defaults, not universal ceilings'
+assert_contains "workflows/auto.md" 'project quality contract.*Task Record may override them per lane' 'Auto permits project or task overrides per lane'
+assert_contains "workflows/auto.md" '3-strike circuit breaker and 6-round aggregate budget are not affected' 'Auto keeps the breaker and aggregate budget unchanged'
+assert_contains "workflows/auto.md" 'Default 6 rounds' 'Auto keeps the 6-round aggregate default'
+assert_contains "workflows/debug.md" 'Verify Loop Resolution \(Tiered\)' 'Debug verification is explicitly tiered'
+assert_contains "workflows/debug.md" 'affected-package/lane suite first' 'Debug runs the affected lane before escalation'
+assert_contains "workflows/debug.md" 'escalate to the full project test suite when required by task risk or ceremony level' 'Debug escalates by risk or ceremony level'
+assert_contains "workflows/debug.md" 'A narrow lane passing is not full-suite evidence' 'Debug refuses narrow-lane evidence for cross-cutting changes'
+assert_contains "workflows/fix.md" 'pk:route.*owns the canonical sequence' 'Fix defers ordering to the route workflow'
+assert_contains "workflows/fix.md" 'Pre-commit review \(`pk:review` → `pk:commit`\)' 'Fix names pre-commit review ordering'
+assert_contains "workflows/fix.md" 'canonical sequence for Level 2 and Level 3 controlled changes' 'Fix scopes pre-commit review to Level 2 and Level 3'
+assert_contains "workflows/fix.md" 'Post-commit branch/PR review' 'Fix names post-commit branch and PR review'
+assert_contains "workflows/fix.md" 'optional post-commit `pk:review` re-audit' 'Fix permits an optional post-commit re-audit on Level 1'
+assert_contains "workflows/refactor.md" 'Mikado intermediate commits are execution checkpoints under the task' 'Refactor scopes Mikado commits to the execution boundary'
+assert_contains "workflows/refactor.md" 'not a substitute for review' 'Refactor says Mikado commits do not replace review'
+assert_contains "workflows/refactor.md" 'final-branch review explicit for the task' 'Refactor leaves final-branch review explicit'
+assert_contains "workflows/refactor.md" 'before `pk:pr`' 'Refactor requires review before the PR workflow'
+assert_contains "workflows/auth.md" '`SameSite=Lax` is the standard default' 'Auth keeps SameSite=Lax as the standard default'
+assert_contains "workflows/auth.md" 'Cross-site OAuth/OIDC' 'Auth names cross-site OAuth and OIDC callbacks'
+assert_contains "workflows/auth.md" 'cross-site POST federation' 'Auth names cross-site POST federation'
+assert_contains "workflows/auth.md" 'SameSite=None; Secure' 'Auth supplies the flow-specific cookie setting'
+assert_contains "workflows/auth.md" 'paired with independent CSRF, `state`, and `nonce` verification' 'Auth pairs relaxed SameSite with CSRF and OAuth checks'
+assert_contains "workflows/auth.md" 'Never set `SameSite=None` without `Secure`' 'Auth forbids SameSite=None without Secure'
+assert_contains "workflows/auth.md" 'choosing `SameSite` for the actual auth flow, callback method, and deployment topology' 'Auth chooses SameSite by flow, callback, and topology'
+assert_not_contains "workflows/auth.md" 'SameSite=Lax` alone is not complete CSRF defense' 'Auth no longer treats SameSite=Lax alone as the whole CSRF defense'
+assert_contains "workflows/api.md" 'All applicable `4xx` and `5xx` error responses' 'API scopes the error envelope to applicable 4xx and 5xx responses'
+assert_not_contains "workflows/api.md" 'All non-2xx responses' 'API no longer requires the envelope for all non-2xx responses'
+assert_contains "workflows/api.md" 'does not apply to `3xx` redirects or `304 Not Modified`' 'API excludes redirects and 304 from the error envelope'
+assert_contains "workflows/api.md" 'atomic persistence store \(for example Redis, PostgreSQL, or an equivalent\)' 'API generalizes idempotency storage beyond Redis or PostgreSQL'
+assert_contains "workflows/api.md" 'bounded TTL \(24 hours is a common default\)' 'API bounds the idempotency TTL'
+assert_contains "workflows/api.md" 'non-idempotent or high-retry-risk mutations' 'API scopes idempotency to harmful retry cases'
+assert_contains "workflows/api.md" 'naturally idempotent operations do not need one' 'API exempts naturally idempotent operations'
+assert_contains "workflows/api.md" 'Require and enforce `Idempotency-Key` headers on non-idempotent or high-retry-risk mutations' 'API anti-pattern scopes the idempotency remedy'
+assert_not_contains "workflows/api.md" 'Store incoming idempotency keys in Redis or PostgreSQL' 'API no longer hardcodes only Redis or PostgreSQL for idempotency storage'
+# Residual universal-engine claims stay scoped and the remediation rules stay pinned.
+assert_contains "workflows/data.md" 'Pessimistic Locking [(]PostgreSQL / MySQL[)]' 'Data scopes pessimistic locking to PostgreSQL and MySQL'
+assert_contains "workflows/data.md" 'on engines that support them' 'Data anti-pattern scopes FOR UPDATE to supporting engines'
+assert_contains "workflows/test.md" 'tenant-isolation checks, external mocks' 'Test pyramid names tenant-isolation checks instead of RLS policies'
+assert_contains "workflows/test.md" 'Supabase Local CLI for a Supabase or PostgreSQL project' 'Test harness scopes the Supabase CLI to Supabase or PostgreSQL'
+assert_contains "workflows/fix.md" 'resolved working-tree or staged diff' 'Fix reviews the resolved working-tree or staged diff'
+assert_contains "workflows/fix.md" 'Level-1-only exception' 'Fix states the post-commit path is a Level-1 exception'
+assert_not_contains "workflows/fix.md" '`pk:review`: Re-audit complex' 'Fix keeps a single pk:review ordering bullet'
+assert_contains "workflows/auto.md" 'only with recorded human authorization.*agent may not raise its own caps' 'Auto requires recorded human authorization to raise execution caps'
+assert_not_contains "workflows/route.md" 'RLS policies' 'Router no longer presents RLS as engine-neutral'
+assert_contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' 'Context sync scopes RLS to supporting engines'
 
 echo ""
 echo "📊 Behavioral Contract Verification Summary"

@@ -4,7 +4,7 @@
 Trigger anytime with: `pk:data` (or `/pk-data`)
 
 ## Mission
-Guide the developer through production-grade relational database design, schema modeling, indexing strategies, multi-tenant Row-Level Security (RLS), transaction boundaries, and audit logging.
+Guide the developer through production-grade relational database design, schema modeling, indexing strategies, multi-tenant isolation (Row-Level Security where the engine supports it), transaction boundaries, and audit logging.
 
 Prevent common data architecture failures: unindexed foreign keys, race conditions on concurrent writes, flawed soft-delete constraints, and multi-tenant security leaks.
 
@@ -19,6 +19,8 @@ Prevent common data architecture failures: unindexed foreign keys, race conditio
 ---
 
 ## Core Data Engineering Pillars
+
+The project's **actual production database engine is authoritative**. Guidance below that follows PostgreSQL / Supabase conventions (foreign-key B-Tree indexes, Row-Level Security policies, and JSONB semantics) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
 
 ### 1. Primary Keys and Relational Invariants
 - **Primary Key Selection**:
@@ -41,7 +43,7 @@ Prevent common data architecture failures: unindexed foreign keys, race conditio
 Indexes accelerate reads at the cost of write latency and disk memory. Every index must satisfy a specific query pattern:
 
 1. **Foreign Key Indexing**:
-   - In PostgreSQL, foreign key columns are **not** indexed by default. Always add explicit B-Tree indexes on foreign key columns (`user_id`, `workspace_id`, `organization_id`) to prevent table scans during JOINs and cascade checks.
+   - **PostgreSQL / Supabase only**: foreign key columns are **not** indexed by default, so add explicit B-Tree indexes on foreign key columns (`user_id`, `workspace_id`, `organization_id`) to prevent table scans during JOINs and cascade checks. Confirm the production engine's default behavior first: MySQL/InnoDB and some other engines create supporting indexes automatically, while SQLite needs an explicit `CREATE INDEX` when no other index covers the foreign key. Do not add a duplicate index merely because PostgreSQL would require one.
 2. **Composite Index Column Ordering (ESR Rule)**:
    - When building compound indexes for queries with multiple clauses, arrange columns in this order:
      1. **Equality (`=`)** columns first.
@@ -67,8 +69,8 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
 
 ---
 
-### 3. Multi-Tenant Isolation and Row-Level Security (RLS)
-For applications using PostgreSQL or Supabase, enforce tenancy guarantees at the database engine level:
+### 3. Multi-Tenant Isolation (RLS on PostgreSQL / Supabase)
+**PostgreSQL / Supabase only**: enforce tenancy guarantees at the database engine level with native Row-Level Security (RLS). On MySQL, SQLite, or another engine without native RLS, enforce tenant isolation with engine-appropriate equivalents — mandatory tenant predicates in every repository query, tenant-scoped views or composite keys, and application-level authorization checks — and do not describe those checks as Row-Level Security.
 
 1. **Explicit Tenancy Column**:
    - Every tenant-scoped table must include an immutable `workspace_id` or `tenant_id` column.
@@ -113,10 +115,11 @@ For applications using PostgreSQL or Supabase, enforce tenancy guarantees at the
 1. **Explicit Transaction Blocks**:
    - Any business operation that alters more than one row or table must run within an atomic transaction.
 2. **Preventing Race Conditions**:
-   - **Pessimistic Locking**: When modifying inventory, balances, or single-seat claims, lock the target row before writing:
+   - **Pessimistic Locking (PostgreSQL / MySQL)**: When modifying inventory, balances, or single-seat claims, lock the target row before writing:
      ```sql
      SELECT * FROM accounts WHERE id = $1 FOR UPDATE;
      ```
+     On engines without row-level locking (for example SQLite), use that engine's transaction and serialization mechanism instead.
    - **Optimistic Concurrency**: For document editing and collaborative records, use a version integer:
      ```sql
      UPDATE documents 
@@ -148,9 +151,10 @@ For applications using PostgreSQL or Supabase, enforce tenancy guarantees at the
 ---
 
 ### 6. Real-Engine Testing vs In-Memory Blind Spots
-- **Mandate Real PostgreSQL in CI & Project-Scoped Isolation**:
-  - Never test database logic against in-memory SQLite when deploying to PostgreSQL. In-memory SQLite lacks row-level locking semantics (`FOR UPDATE`), handles JSONB queries differently, ignores composite index behavior, and does not support Row-Level Security.
-  - Run integration tests against a real local PostgreSQL container (via Docker, Testcontainers, or project-scoped `./docker-compose.yml`).
+- **Test Against the Production Engine & Keep Project-Scoped Isolation**:
+  - Run database integration tests against a real instance of the project's actual production engine (PostgreSQL, MySQL, SQLite, or another relational engine), using Docker, Testcontainers, or a project-scoped `./docker-compose.yml`.
+  - Never substitute in-memory SQLite for a PostgreSQL or MySQL project: it changes row-level locking semantics (`FOR UPDATE`), JSON/JSONB behavior, composite-index behavior, and Row-Level Security availability.
+  - A SQLite project may test against real SQLite only when SQLite is genuinely its production engine; it is not a stand-in for a different engine.
   - **Database Harness Isolation**: Database verification harnesses must always use dedicated project-scoped database containers (e.g. `project-db` instances). Agents must never attach to or run destructive queries against foreign project containers or credentials.
 
 ---
@@ -168,10 +172,10 @@ For applications using PostgreSQL or Supabase, enforce tenancy guarantees at the
 ### Step 3: Design Indexes Against Target Access Patterns
 1. List the critical query read paths and sort operations.
 2. Formulate composite and partial indexes following the Equality-Sort-Range (ESR) rule.
-3. Verify that all foreign keys have dedicated indexes.
+3. Verify that every foreign key has the index its production engine requires (explicit B-Tree on PostgreSQL / Supabase; confirm automatic or explicit coverage on MySQL / SQLite).
 
 ### Step 4: Specify Security and Tenancy Policies
-1. Write explicit RLS policies for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
+1. On PostgreSQL / Supabase, write explicit RLS policies for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`; on engines without RLS, document the equivalent tenant predicates, views, or composite keys.
 2. Define role permissions and access hierarchies.
 
 ### Step 5: Document Rollback and Seeding Strategy
@@ -189,18 +193,18 @@ For applications using PostgreSQL or Supabase, enforce tenancy guarantees at the
 
 | Anti-Pattern | Risk | Remedy |
 | :--- | :--- | :--- |
-| **Unindexed Foreign Keys** | Full table scans during JOINs and parent deletions. | Add B-Tree index on all foreign key columns. |
+| **Unindexed Foreign Keys** | Full table scans during JOINs and parent deletions. | Confirm the production engine's foreign-key index behavior; add an explicit B-Tree index only where that engine does not create one (PostgreSQL / Supabase do not by default). |
 | **Naive Soft-Deletes** | Collisions with unique constraints on re-created records. | Use partial unique indexes with `WHERE deleted_at IS NULL`. |
-| **Raw JSONB Dumping** | Bypasses schema constraints, indexability, and relational integrity. | Normalize relational data; reserve JSONB for truly polymorphic attributes. |
-| **In-Memory SQLite Testing** | False confidence in CI; hides concurrency and RLS bugs. | Test against real PostgreSQL instances via Docker or Testcontainers. |
-| **Implicit Read-Modify-Write** | Concurrency race conditions resulting in negative balances or double bookings. | Use atomic SQL updates or explicit `FOR UPDATE` row locks. |
+| **PostgreSQL JSONB Dumping** | Bypasses schema constraints, indexability, and relational integrity. | Normalize relational data; reserve JSONB for truly polymorphic attributes. |
+| **In-Memory SQLite Testing** | False confidence in CI; hides concurrency, JSON, index, and RLS behavior that the production engine would expose. | Test against a real instance of the project's actual production engine via Docker or Testcontainers; do not substitute SQLite for PostgreSQL or MySQL. |
+| **Implicit Read-Modify-Write** | Concurrency race conditions resulting in negative balances or double bookings. | Use atomic SQL updates, or explicit `FOR UPDATE` row locks on engines that support them. |
 | **Cross-Project DB Sharing** | Risk of destructive queries against foreign project databases. | Enforce project-scoped database containers (`project-db`). |
 
 ---
 
 ## Completion Criteria
 - Comprehensive data spec generated in `./docs/data/`.
-- All foreign keys indexed and cascade rules explicit.
-- Row-Level Security policies documented with verifiable SQL.
-- Migration rollback plan and real PostgreSQL test harness defined.
+- All foreign keys indexed according to the production engine's defaults, and cascade rules explicit.
+- Tenant-isolation policies documented with verifiable, engine-native mechanisms (RLS SQL on PostgreSQL / Supabase; equivalent predicates, views, or composite keys elsewhere).
+- Migration rollback plan and a real production-engine test harness defined.
 - **Dual-Compatible Telemetry Status Card**: Conclude with a 3-line telemetry status card (`> 📊 **Milestone**: ... \n> 🎯 **Active**: ... \n> 🟢 **Quality Gate**: ...`). Add a `> [!TIP]` recommending downstream implementation or verification only when no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active. When multiple next steps exist, invoke native interactive selection tools (e.g. `ask_question`) as your final tool call with Option 1 `(Recommended)` so the developer can navigate with arrow keys and confirm with `Enter`. If PROMPTKIT.md declares `status-cards: off`, skip the decorative card; halts still fire. Bounded to closed-set operational choices: for open intent questions (MVP scope, architecture direction, auth or deployment needs), ask in the context window instead — see the Picker routing rule in `workflows/plan.md`.

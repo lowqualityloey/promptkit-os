@@ -170,10 +170,10 @@ Close the turn with the Dual-Compatible Telemetry Status Card ([`protocols/telem
    - Verify that the test fails against current code.
 3. **Apply Minimal Surgical Fix**:
    - Fix the root cause with the smallest, cleanest change possible. Avoid opportunistic refactoring during a bug fix.
-4. **Verify Loop Resolution**:
+4. **Verify Loop Resolution (Tiered)**:
    - Run the automated regression test $\rightarrow$ must pass (green).
    - Re-run the un-minimized Phase 1 feedback loop $\rightarrow$ must pass.
-   - Run full project test suite $\rightarrow$ verify zero regressions.
+   - Run the targeted regression test and the affected-package/lane suite first, then escalate to the full project test suite when required by task risk or ceremony level (`L2`/`L3`) or by cross-cutting blast radius. A narrow lane passing is not full-suite evidence when the change crosses package or runtime boundaries.
 5. **Resource Teardown & Listener Leak Verification**:
    - For memory leaks, unclosed WebSockets, or lingering timers, assert that cleanup handlers run completely on unmount or cancellation (e.g. `expect(emitter.listenerCount('event')).toBe(0)` or `expect(abortSignal.aborted).toBe(true)`).
 6. **Independent Fresh-Context Verification (Pattern C - Level 2+ Only)**:

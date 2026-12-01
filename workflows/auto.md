@@ -38,7 +38,7 @@ Any tool call attempting to modify a deny-listed path without explicit instructi
 4. ⚡ **3-Strike Circuit Breaker**:
    **3-strike failure budget**: Strike 1 = initial verification failure; Strike 2 = refine attempt #1 + re-verify; Strike 3 = refine attempt #2 + re-verify. This is the full budget — consistent with the 2 bounded repairs in the [#258 autonomy budgets](https://github.com/lowqualityloey/promptkit-os/issues/258); no fourth automated refinement is permitted. After Strike 3, or on irreversible architectural ambiguity, **halt immediately**, checkpoint state to `docs/STATE.md`, and yield control to the developer with exact diagnostic evidence.
 5. ⏱️ **Execution Timeouts & Step Caps**:
-   Enforce a maximum 30-second timeout per test command execution and a cap of ≤15 tool calls per subtask to prevent async deadlocks and runaway token consumption.
+   The rail is inviolable in that a bound must exist and any override must be recorded; the numeric values are defaults. Enforce a default maximum 30-second timeout per test command execution and a default cap of ≤15 tool calls per subtask to prevent async deadlocks and runaway token consumption. These are **defaults, not universal ceilings**: the project quality contract (`PROMPTKIT.md` / `verify/`) or the Task Record may override them per lane when monorepo, containerized integration, mobile, or browser E2E suites legitimately require longer bounds, but only with recorded human authorization — an agent may not raise its own caps. The 3-strike circuit breaker and 6-round aggregate budget are not affected by this override.
 
 ### Aggregate Round Budget (composes with the 3-strike breaker; never replaces it)
 
