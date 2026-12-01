@@ -187,7 +187,7 @@ All triggers use the `pk:` prefix to avoid collisions with native slash commands
 | `pk:plan` | [`workflows/plan.md`](../workflows/plan.md) | Core 🧪 | `docs/specs/` | Spec-driven architecture with MVP floor (every part traces to a stated requirement, rest to the Later ledger), module depth, and zero-downtime migrations. |
 | `pk:onboard` | [`workflows/onboard.md`](../workflows/onboard.md) | Core | `PROMPTKIT.md`, `docs/STATE.md` | Project intake: greenfield discovery interview (bounded, size-classed) or brownfield stack scan; scaffolds guardrails. |
 | `pk:tasks` | [`workflows/tasks.md`](../workflows/tasks.md) | Core 🧪 | `docs/tasks/` or `gh` | Decomposes specs into atomic 1-4h tasks with Gherkin AC. |
-| `pk:data` | [`workflows/data.md`](../workflows/data.md) | Core 🧪 | `docs/data/` | Schema design, composite indexing, RLS policies, and migrations. |
+| `pk:data` | [`workflows/data.md`](../workflows/data.md) | Core 🧪 | `docs/data/` | Schema design, composite indexing, tenant isolation, and migrations. |
 | `pk:auth` | [`workflows/auth.md`](../workflows/auth.md) | Core 🧪 | `docs/auth/` | Cookie security flags, OAuth PKCE flows, and RBAC/ABAC capability matrix. |
 | `pk:api` | [`workflows/api.md`](../workflows/api.md) | Core | `docs/api/` | Contract envelopes, cursor pagination, and mutation idempotency. |
 | `pk:test` | [`workflows/test.md`](../workflows/test.md) | Core | `docs/tests/` | Testing pyramid seam allocation, data factories, and monorepo `--filter`. |
@@ -297,7 +297,7 @@ promptkit-os/
 │   ├── fix.md                   # Surgical remediation of known review findings (pk:fix)
 │   ├── refactor.md              # Systematic code refactoring & design pattern alignment (pk:refactor)
 │   ├── perf.md                  # Empirical performance profiling & latency SLAs (pk:perf)
-│   ├── data.md                  # Relational schema design, composite indexes & RLS (pk:data)
+│   ├── data.md                  # Relational schema design, composite indexes & tenant isolation (pk:data)
 │   ├── auth.md                  # Authentication, cookie security & RBAC/ABAC (pk:auth)
 │   ├── api.md                   # API contracts, error envelopes & idempotency (pk:api)
 │   ├── test.md                  # Upfront test strategy, seam allocation & mock boundaries (pk:test)
@@ -324,7 +324,7 @@ promptkit-os/
 │   ├── execution-checkpoint-lite-template.md # Level 2 checkpoint (evidence stays in the Task Record)
 │   ├── execution-checkpoint-template.md # Tiered session progress snapshot (Quick L1 / Full opt-in L2 + L3)
 │   ├── execution-handoff-template.md # Receiver-validated session or role handoff
-│   ├── data-model-spec.md          # Relational schema & RLS specification
+│   ├── data-model-spec.md          # Relational schema & tenant-isolation specification
 │   ├── auth-matrix-template.md     # Auth architecture & RBAC capability matrix
 │   ├── api-contract-spec.md        # API endpoint contract & error code catalog
 │   ├── test-plan-template.md       # Upfront test strategy & pyramid seam specification

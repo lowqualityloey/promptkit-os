@@ -18,7 +18,7 @@ Activate workflows anytime with these namespaced triggers:
 - `pk:fix`: Surgical remediation, security-first ordering.
 - `pk:refactor`: Structural debt remediation.
 - `pk:perf`: Performance profiling, latency SLAs.
-- `pk:data` (or `pk:db`): Relational modeling, indexing, RLS.
+- `pk:data` (or `pk:db`): Relational schema, indexing, tenancy.
 - `pk:auth`: Auth flows, cookie security, session, RBAC.
 - `pk:api`: Frontend-backend handshake, unified envelopes.
 - `pk:test`: Testing strategy, seam allocation, mock boundaries.
