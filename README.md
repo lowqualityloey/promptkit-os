@@ -264,7 +264,7 @@ Every capture is single-host and excluded from cross-host comparison. Staged fix
 PromptKit's own CI validates on every PR across Linux and Windows:
 
 - Workflow and documentation reference integrity (`validate-references.sh`)
-- Static token budget gates — Balanced ≤ 2,500 tok, Lite ≤ 1,500 tok (`measure-tokens.sh --strict`), bounding the `bytes/4` proxy rather than a tokenizer (see §9 of [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md))
+- Static token budget gates — Balanced ≤ 2,425 tok, Lite ≤ 1,450 tok (`measure-tokens.sh --strict`), bounding the `bytes/4` proxy rather than a tokenizer; both ceilings sit below the published real-tokenizer caps of 2,500 / 1,500 (see §9 of [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md))
 - Behavioral contract compliance — all behavioral contract tests pass (live count in CI) (`run-behavioral-contract-tests.sh`)
 - Playbook & recipe contracts — 37/37 (25 stack playbooks + 12 boundary recipes) (`run-playbook-contract-tests.sh`)
 

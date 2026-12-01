@@ -216,7 +216,7 @@ After updating configuration:
    - `[pk:pr]`: Compile high-signal pull request descriptions, verification evidence, and safe rollback plans.
    - `[pk:debug]`: Perform systematic root cause analysis on a defect.
    - `[pk:perf]`: Profile latency, run EXPLAIN ANALYZE, isolate bottlenecks, and verify performance deltas.
-   - `[pk:data]`: Design relational schemas, indexes, and RLS policies.
+   - `[pk:data]`: Design relational schemas, indexes, and tenant isolation.
    - `[pk:auth]`: Architect authentication, cookies, and RBAC matrices.
    - `[pk:api]`: Define frontend-backend contracts and error envelopes.
    - `[pk:test]`: Define upfront testing strategy, pyramid seam allocation, and mock boundaries.
