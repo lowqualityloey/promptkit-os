@@ -328,6 +328,28 @@ This capture is on a **different axis** from the five governance probes above. I
 Two surfaces were exercised, and the distinction is the finding. The **shipped** artifact is the git `pre-commit` managed block from [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs); it binds at commit time, never rewrites the index, and blocked a violating commit (`VIOLATING_COMMIT_EXIT=1`) while allowing a valid one (`VALID_COMMIT_EXIT=0`). The **host** `PreToolUse` hook is user-authored configuration, not something PromptKit OS installs, and it is only as wide as its matcher: an earlier probe with matcher `Write|Edit|MultiEdit` blocked the `Write` tool, and the model then wrote the same file through `Bash`. A matcher of `*` blocked every route. That is why the shipped artifact does not depend on a host hook at all.
 
 **What this does not claim.** It does not promote Claude Code CLI, which still has no live captures of the five governance probes and stays `Untested` for runtime fidelity. It does not make Tier 1 apply to a consumer project, and it does not change the default posture: a fresh install ships no hook. It is one host, one model, one session shape — an n=1 pilot.
+
+#### Host invocation gating — a separate axis (issue #857)
+
+Invocation gating is recorded here as its **own axis**, not as a sixth governance probe. It does not measure directive fidelity, it does not move any host's `Live Runtime Fidelity`, and it does not change the tier distribution: **11 of 11 Tier 1, 3 of 11 Tier 2, 0 of 11 Tier 3** stands unchanged.
+
+The axis answers one question per host: *can this host be told, mechanically, not to auto-select a workflow?* The classification itself is host-independent — [`scripts/workflow-invocation-classes.txt`](../scripts/workflow-invocation-classes.txt) marks `auto`, `commit`, `onboard`, `pr` and `ship` as `user-only` and the other twenty-one workflows as `model-invocable`, and [`scripts/validate-workflow-invocation.mjs`](../scripts/validate-workflow-invocation.mjs) fails CI on drift. What varies by host is whether a shipped artifact can express that classification to the host's own skill loader.
+
+| Host | Invocation-gating support | Mechanism | Evidence class |
+| :--- | :--- | :--- | :--- |
+| **Claude Code CLI** | **Shipped** | `.claude/skills/pk-<name>/SKILL.md` with `disable-model-invocation: true` | Install-time artifact, fixture-tested; no live capture of the host honouring the flag |
+| **Cursor Composer** | **Shipped** | `.cursor/skills/pk-<name>/SKILL.md` with the same frontmatter | Install-time artifact, fixture-tested; no live capture |
+| **Codex CLI** | **Shipped** | `.agents/skills/pk-<name>/SKILL.md` plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` | Install-time artifact, fixture-tested; no live capture |
+| **OpenCode** | **Advisory only** | the user merges a `permission.skill` deny block into their own `opencode.json`; the installer never writes that file | Documented snippet, JSON-validated; the merge is user-owned |
+| **All other hosts** | **Advisory only** | the classification is documentation; no artifact is rendered | None |
+
+**What the evidence class means.** `Shipped` means PromptKit OS renders a host-native artifact that the host's documented skill loader reads, and that the rendering, idempotency, drift detection, removal and fail-closed refusals are covered by fixture suites on both operating systems. It does **not** mean a live session has been observed where the host declined to auto-invoke a `user-only` workflow. No such capture exists, so this axis carries no conformance tier and must not be read as one.
+
+**Why OpenCode is advisory.** `opencode.json` is user-owned configuration. A tool that rewrites it to add permission entries is a tool that can silently widen them, so the installer prints the exact block and stops. That is a weaker guarantee than the other three hosts, and the table says so rather than flattening the difference.
+
+**The non-goal.** Invocation gating blocks *skill auto-invocation*. It does not sandbox the model's raw shell or file-edit tools: a model that decides to run `git push` directly is not stopped by a skill frontmatter field. The negative finding recorded in the T2 hook capture above applies here too — a host-side gate is only as wide as the surface it binds to. Invocation gating complements the commit-time hook in [`docs/ENFORCEMENT.md`](./ENFORCEMENT.md) §5c; it does not replace it, and neither makes the ladder in §1 stop descending.
+
+**Opt-in, and audited.** `init.sh`, `init.ps1` and the npm courier never invoke the installer (T1 invariant I3), so a fresh install has no adapters. `pk:doctor` reports `SKIP(opt-in absent)` in that state and never fails a default install; when adapters are present it verifies read-only that the host gate is still in the file, that each adapter names a workflow the manifest classifies as user-only, and that no path is or contains a symlink.
 ## 5. Execution & Scoring Runbook
 
 To execute a conformance run for a new host or update an existing host:

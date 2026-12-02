@@ -4,8 +4,8 @@
 # Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
-# state, docs state-store drift, docs/STATE.md freshness and size, and intake
-# record-path health. Read-only by
+# state, docs state-store drift, docs/STATE.md freshness and size, intake
+# record-path health, and the opt-in host invocation adapters (#857). Read-only by
 # default: it never stages, commits, edits, or runs an upgrade. The only
 # permitted write is `--fix`, which re-emits a MISSING managed directive block
 # into an installed host file (the profile-appropriate template with
@@ -1132,6 +1132,130 @@ check_provenance() {
 }
 
 check_provenance
+
+# --- Check 6: invocation adapters (opt-in, Issue #857) ---------------------
+# Read-only, and silent-green on a default install: a clone that never opted in
+# has no adapters and this check reports the opt-in as absent rather than failing.
+# When adapters are present it verifies the four things a hand edit can break --
+# symlink containment, the managed marker, the host's own gate, and that only a
+# user-only workflow got an adapter. Byte-exact drift is the installer's job
+# (`install-invocation-adapters.sh --check`), which re-renders from the manifest;
+# this check must not duplicate that rendering or it would drift from it.
+INVOCATION_MARKER='<!-- >>> PROMPTKIT_INVOCATION_ADAPTER >>> -->'
+
+invocation_manifest_rel() {
+    local candidate
+    for candidate in 'scripts/workflow-invocation-classes.txt' '.promptkit/scripts/workflow-invocation-classes.txt'; do
+        if [[ -f "$kit_root/$candidate" ]]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Prints the user-only workflow names, one per line, LC_ALL=C sorted. A malformed
+# row is ignored here on purpose: scripts/validate-workflow-invocation.mjs is the
+# authority that fails closed on a bad manifest, and doctor must not become a
+# second, divergent parser.
+invocation_user_only_names() {
+    awk -F'|' '
+        { line = $0; sub(/\r$/, "", line) }
+        line ~ /^[[:space:]]*#/ { next }
+        line ~ /^[[:space:]]*$/ { next }
+        NF != 2 { next }
+        {
+            name = $1; klass = $2
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", klass)
+        }
+        klass == "user-only" { print name }
+    ' "$1" 2>/dev/null | LC_ALL=C sort
+}
+
+invocation_adapter_ok() {
+    local rel="$1" host="$2" name="$3" manifest="$4"
+    # A symlinked adapter is reported even when the link itself is broken: the
+    # -e test below would miss a dangling link, and a dangling link is exactly
+    # the shape an escape attempt leaves behind.
+    if host_path_has_symlink "$rel"; then
+        emit "invocation:$rel" 'DIVERGED' 'adapter path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
+        return 0
+    fi
+    if ! host_path_resolves_in_root "$kit_root/$rel"; then
+        emit "invocation:$rel" 'DIVERGED' 'adapter resolves outside the project root' 'Move the adapter back inside the project root'
+        return 0
+    fi
+    if ! grep -qF -- "$INVOCATION_MARKER" "$kit_root/$rel" 2>/dev/null; then
+        emit "invocation:$rel" 'DIVERGED' 'managed marker missing; the file was hand-edited or is not ours' 'Re-run install-invocation-adapters.sh --install, or delete the file if it is yours'
+        return 0
+    fi
+    case "$host" in
+        claude|cursor)
+            if ! grep -qE '^disable-model-invocation:[[:space:]]*true[[:space:]]*$' -- "$kit_root/$rel" 2>/dev/null; then
+                emit "invocation:$rel" 'DIVERGED' 'disable-model-invocation: true is missing from the frontmatter' 'Re-run install-invocation-adapters.sh --install to restore the host gate'
+                return 0
+            fi
+            ;;
+        codex)
+            local policy="${rel%/SKILL.md}/agents/openai.yaml"
+            if [[ ! -f "$kit_root/$policy" ]]; then
+                emit "invocation:$rel" 'DIVERGED' 'agents/openai.yaml is missing; the codex gate is not installed' 'Re-run install-invocation-adapters.sh --install to restore the host gate'
+                return 0
+            fi
+            if ! grep -qE '^[[:space:]]*allow_implicit_invocation:[[:space:]]*false[[:space:]]*$' -- "$kit_root/$policy" 2>/dev/null; then
+                emit "invocation:$rel" 'DIVERGED' 'allow_implicit_invocation: false is missing from agents/openai.yaml' 'Re-run install-invocation-adapters.sh --install to restore the host gate'
+                return 0
+            fi
+            ;;
+    esac
+    if [[ -n "$manifest" ]]; then
+        if ! invocation_user_only_names "$kit_root/$manifest" | grep -qxF -- "$name"; then
+            emit "invocation:$rel" 'DIVERGED' "adapter exists for a workflow that is not user-only: $name" 'Remove the adapter; only user-only workflows may be gated this way'
+            return 0
+        fi
+    fi
+    emit "invocation:$rel" 'OK' 'managed adapter present and gated' '-'
+    return 0
+}
+
+check_invocation_adapters() {
+    local host dir abs rel name manifest found=0
+    manifest="$(invocation_manifest_rel || true)"
+    for host in claude cursor codex; do
+        case "$host" in
+            claude) dir='.claude/skills' ;;
+            cursor) dir='.cursor/skills' ;;
+            codex) dir='.agents/skills' ;;
+        esac
+        # Globbing happens under the project root, so a relative pattern cannot
+        # silently match nothing just because doctor was invoked from elsewhere.
+        for abs in "$kit_root/$dir"/pk-*/SKILL.md; do
+            if [[ ! -e "$abs" && ! -L "$abs" ]]; then
+                # A symlinked skills directory still has to be reported, so probe
+                # the directory itself before treating the glob as empty.
+                if [[ -L "$kit_root/$dir" ]]; then
+                    found=$((found + 1))
+                    rel="$dir"
+                    invocation_adapter_ok "$rel" "$host" '' "$manifest"
+                fi
+                continue
+            fi
+            found=$((found + 1))
+            rel="${abs#"$kit_root"/}"
+            # The directory is pk-<workflow>; the manifest names the workflow.
+            name="$(basename -- "$(dirname -- "$abs")")"
+            name="${name#pk-}"
+            invocation_adapter_ok "$rel" "$host" "$name" "$manifest"
+        done
+    done
+    if [[ "$found" -eq 0 ]]; then
+        emit 'invocation' 'SKIP(opt-in absent)' 'no managed invocation adapters installed; host invocation gating is off' '-'
+    fi
+    return 0
+}
+
+check_invocation_adapters
 
 if [[ "$fail" -ne 0 ]]; then
     exit 1

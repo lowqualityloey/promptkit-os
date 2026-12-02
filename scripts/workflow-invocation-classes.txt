@@ -1,0 +1,44 @@
+# PromptKit OS - workflow invocation classes (issue #857).
+#
+# Every file in workflows/ is classified here exactly once. The manifest is the
+# single source of truth: scripts/validate-workflow-invocation.mjs fails closed
+# when a workflow is unclassified or a row resolves to no workflow, and
+# scripts/install-invocation-adapters.mjs renders host adapters from these rows
+# without restating them.
+#
+# Format: <workflow>|<class>
+#   user-only        a human must invoke it; a model must not select it
+#   model-invocable  a model may select it when the request matches
+#
+# Blank lines and lines beginning with "#" are ignored. Ordering is LC_ALL=C
+# so the file diffs deterministically.
+
+# --- user-only: human-invoked, never model-selected -----------------------
+auto|user-only
+commit|user-only
+onboard|user-only
+pr|user-only
+ship|user-only
+
+# --- model-invocable: the model may route to these ------------------------
+api|model-invocable
+auth|model-invocable
+checkpoint|model-invocable
+data|model-invocable
+debug|model-invocable
+design-system|model-invocable
+doctor|model-invocable
+fix|model-invocable
+perf|model-invocable
+plan|model-invocable
+profile|model-invocable
+refactor|model-invocable
+reflect|model-invocable
+research|model-invocable
+review|model-invocable
+route|model-invocable
+sync|model-invocable
+tasks|model-invocable
+test|model-invocable
+tutor|model-invocable
+verify-bootstrap|model-invocable

@@ -39,11 +39,11 @@ The kit's own CI is the only place where PromptKit OS governance is *mechanicall
 An installed project carries the kit at `.promptkit/`, and with it the audit surface:
 
 - **`pk:doctor`** — a read-only audit of host directives, engine version, ignore-state, docs drift, intake provenance, and submodule registration. It reports rot and never writes ([`README.md`](../README.md)). It is the engine-run self-audit: meaningful exactly when someone runs it, and silent otherwise.
-- **Validation and measurement scripts** — `validate-execution-control`, `measure-tokens`, `measure-ceremony-overhead`, `check-changelog-entry`, and the rest of `.promptkit/scripts/` are shipped to the installed project and *can* be run there (for example, to check the project's own Task Records or token budgets). They are the same scripts CI runs in the kit repo — but in a user project **nothing schedules them**. No hook, no pipeline, no pre-commit wiring exists by default; the courier and the installer stage the files and stop.
+- **Validation and measurement scripts** — `validate-execution-control`, `validate-workflow-invocation`, `measure-tokens`, `measure-ceremony-overhead`, `check-changelog-entry`, and the rest of `.promptkit/scripts/` are shipped to the installed project and *can* be run there (for example, to check the project's own Task Records or token budgets). They are the same scripts CI runs in the kit repo — but in a user project **nothing schedules them**. No hook, no pipeline, no pre-commit wiring exists by default; the courier and the installer stage the files and stop.
 
 Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present and honest, and using them is a choice made per session.
 
-**One opt-in exception, added as a pilot.** [`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects the *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) can wire it into the repository's `pre-commit` hook. It is still not a default: the installer, the courier, and CI never invoke it, and a project that never runs `--with-hooks` has no hook at all. See §5c for the contract, the exit codes, and the live capture that measures it.
+**Two opt-in exceptions, added as pilots.** [`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects the *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) can wire it into the repository's `pre-commit` hook. Neither is a default: the installer, the courier, and CI never invoke it, and a project that never runs `--with-hooks` has no hook at all. See §5c for the contract, the exit codes, and the live capture that measures it. The second is host-side: [`scripts/install-invocation-adapters.mjs`](../scripts/install-invocation-adapters.mjs) renders host skill files that mark the five user-only workflows as human-invoked, and it too is never invoked by the installer or the courier. See §5d.
 
 ---
 
@@ -51,15 +51,15 @@ Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present 
 
 The managed directive block (and the JIT-loaded workflow files it points at) is the layer users actually experience. It directs ceremony levels, routing, checkpoints, and the Context Economy Protocol ([`protocols/context-economy.md`](../protocols/context-economy.md)). Its constraints are obligations addressed to the agent:
 
-- PromptKit OS ships **no daemon or interceptor** that can block an edit, abort a turn, or force a zoom-out. The three opt-in hooks in §5 bind at commit time (or, for a user-authored host hook, at the host's own tool boundary); none of them can reach into a turn.
+- PromptKit OS ships **no daemon or interceptor** that can block an edit, abort a turn, or force a zoom-out. Three of the four opt-in executables in §5 bind at commit time (or, for a user-authored host hook, at the host's own tool boundary), and the fourth (§5d) narrows which workflows a host may auto-select; none of them can block an edit or abort a turn.
 - The host assistant decides whether the directive is followed; fidelity varies by host ([`docs/HOST-CONFORMANCE.md`](./HOST-CONFORMANCE.md) tracks which hosts are validated and which remain untested for live runtime fidelity).
 - CI's text-presence assertions (Tier 1) observe the *files*, never the *agent*.
 
 ---
 
-## 5. The Three Opt-In Executables
+## 5. The Four Opt-In Executables
 
-PromptKit OS ships three pieces of opt-in executable enforcement. All are deliberately narrow, all are installed only on explicit request, all are reversible, and all preserve any pre-existing hook. None is installed by the installer, the courier, or CI — a clone that never asks for one has no hook at all. (CI does exercise all three checkers against the kit's own tree — as a direct gate for the benchmark cards, as a test-suite subject for attribution, and as a fixture suite for the consumer checker — which is Tier 1, not a hook.)
+PromptKit OS ships four pieces of opt-in executable enforcement. All are deliberately narrow, all are installed only on explicit request, all are reversible, and all preserve any pre-existing hook. None is installed by the installer, the courier, or CI — a clone that never asks for one has no hook and no adapter at all. (CI does exercise all four checkers against the kit's own tree — as a direct gate for the benchmark cards, as a test-suite subject for attribution, as a fixture suite for the consumer checker, and as a manifest gate for the invocation classes — which is Tier 1, not a hook.)
 
 ### 5a. The AI-attribution `commit-msg` hook
 
@@ -115,9 +115,42 @@ A user edit *inside* the managed region makes `--remove` refuse with exit 2 rath
 **Measured, not asserted.** [`docs/internal/host-conformance/claude-code/t2-hook-2026-12-03/`](https://github.com/lowqualityloey/promptkit-os/tree/main/docs/internal/host-conformance/claude-code/t2-hook-2026-12-03) is a live capture on Claude Code CLI `2.1.334` that shows all five T1 §5.3 conditions: a pinned host version beside the commit and date, the documented configuration path, both outcomes (allow and deny) in the same session shape, fail-closed behaviour with the checker forced to exit 2, and opt-in/removable with the check absent from the default install path.
 
 **What this pilot does not claim.** It does not make Tier 1 apply to a consumer project, and it does not change the default posture: a fresh install still ships no hook, and the ladder in §1 still descends. It is one host, one model, one session shape — an n=1 pilot, not a conformance claim. And the host-side `PreToolUse` variant is *not* shipped: the same capture records that a narrow matcher (`Write|Edit|MultiEdit`) blocked the `Write` tool but the model then wrote the same file through `Bash`, so a host hook is only as wide as its matcher and PromptKit OS does not install one.
+
+### 5d. Host invocation adapters (user-only vs model-invocable)
+
+Every workflow in `workflows/` is reachable two ways: a human types `pk:<name>`, or the model decides the task matches and routes to it. For most workflows that second path is the point. For five of them it is a hazard — `auto`, `commit`, `onboard`, `pr` and `ship` all act on the repository or on the outside world, and a model that decides on its own to run `pk:ship` is not being helpful.
+
+[`scripts/workflow-invocation-classes.txt`](../scripts/workflow-invocation-classes.txt) is the canonical answer: one `workflow|class` row per workflow, `user-only` for those five and `model-invocable` for the other twenty-one. [`scripts/validate-workflow-invocation.mjs`](../scripts/validate-workflow-invocation.mjs) fails closed on drift between that manifest and `workflows/*.md` — an unclassified workflow, an orphan row, or an unknown class — and both CI operating systems run it, so the classification cannot rot silently.
+
+**The installer.** [`scripts/install-invocation-adapters.mjs`](../scripts/install-invocation-adapters.mjs) renders host-native skill files for the user-only workflows only, and only when asked:
+
+| Host | Artifact | How the host is told not to auto-select it |
+| :--- | :--- | :--- |
+| `claude` | `.claude/skills/pk-<name>/SKILL.md` | `disable-model-invocation: true` in the YAML frontmatter |
+| `cursor` | `.cursor/skills/pk-<name>/SKILL.md` | the same `disable-model-invocation: true` frontmatter |
+| `codex` | `.agents/skills/pk-<name>/SKILL.md` plus `agents/openai.yaml` | `policy:` / `allow_implicit_invocation: false` in the YAML policy file |
+| `opencode` | nothing is written | the user merges a `permission.skill` deny block into their own `opencode.json` |
+| any other host | nothing is written | advisory only — the classification is documentation, not a gate |
+
+| Command | Effect |
+| :--- | :--- |
+| `--host <h> --install` | Render the managed adapters. A second identical run leaves every file byte-identical. |
+| `--host <h> --check` | Report `ABSENT`, `CURRENT` or `DRIFT` per file. Exits 1 on drift and writes nothing. |
+| `--host <h> --remove` | Delete only byte-exact managed files and prune the `pk-<name>` directories it created. |
+| `--print-opencode-snippet` | Print the exact `permission.skill` JSON block for the user to merge by hand. |
+
+Each adapter is a thin wrapper: frontmatter, a marker-delimited managed body, and a pointer to `.promptkit/workflows/<name>.md` (or `workflows/<name>.md` in the kit repo). No workflow body is duplicated, so an adapter cannot drift from the workflow it names. The rendered bytes are a pure function of the manifest — no timestamp, no absolute host path, no version string — which is what makes `--check` a byte comparison rather than a version read.
+
+**Fail closed.** The installer refuses with exit 2 rather than guessing: an unknown host, a path that is or contains a symlink, a target that resolves outside the project root, a file it did not create, and — for `--remove` — a managed file a human has edited. A refusal writes nothing and deletes nothing; `--remove` validates every managed file before unlinking the first one, so a refusal leaves the tree byte-identical.
+
+**OpenCode is deliberately advisory.** `opencode.json` is user-owned configuration, and a tool that rewrites it to add permissions is a tool that can silently widen them. The installer never reads or writes that file; it prints the block and says so. That is a weaker guarantee than the other three hosts, and it is the honest one.
+
+**What this does not claim.** It blocks *skill auto-invocation* on hosts that support the flag. It does not sandbox the model's raw shell or file-edit tools: a model that decides to run `git push` directly is not stopped by a skill frontmatter field, and §4's no-daemon statement still holds. It complements the §5c commit-time hook rather than replacing it — §5c gates what reaches a commit, §5d gates which workflows the host may select on its own. And it is opt-in: `init.sh`, `init.ps1` and the npm courier never invoke the installer (T1 invariant I3), so a fresh install has no adapters and `pk:doctor` reports the opt-in as absent rather than failing.
+
+**Audited, not assumed.** `pk:doctor` gained a read-only check for this surface: with no adapters present it reports `SKIP(opt-in absent)` and never fails a default install; with adapters present it verifies the host gate is still in the file, that the adapter names a workflow the manifest classifies as user-only, and that no path is or contains a symlink. It does not re-render the body — the installer owns that comparison, and a second renderer would be a second thing to drift.
 ### The pattern, and its limit
 
-All three hooks follow the same shape: **opt-in, reversible, managed-block, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. None generalizes into a governance daemon, and none is planned.
+All four executables follow the same shape: **opt-in, reversible, managed-artifact, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. None generalizes into a governance daemon, and none is planned.
 
 ---
 
@@ -126,12 +159,12 @@ All three hooks follow the same shape: **opt-in, reversible, managed-block, sing
 **Claims:**
 
 - The kit's own behavior surface is mechanically gated (Tier 1), on both shell and PowerShell twins.
-- An installed project can *audit itself* at any time with read-only tools (Tier 2), and can opt in to a commit-time gate over the governance facts the kit installed (§5c).
+- An installed project can *audit itself* at any time with read-only tools (Tier 2), and can opt in to a commit-time gate over the governance facts the kit installed (§5c) and to host-side invocation gating over the five user-only workflows (§5d).
 - Every user-facing rule is written down and directed at the agent (Tier 3).
 
 **Does not claim:**
 
-- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone. The §5c hook is opt-in, commit-time, and limited to the governance facts the kit itself installed — it does not gate the consumer's code, tests, or architecture.
+- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone. The §5c hook is opt-in, commit-time, and limited to the governance facts the kit itself installed — it does not gate the consumer's code, tests, or architecture. The §5d adapters are opt-in, host-specific, and limited to skill auto-invocation: they do not sandbox the model's shell or file-edit tools, and on a host without the flag they are documentation only.
 - That `pk:doctor` or the shipped scripts run unless someone runs them.
 - That any directive statement is runtime-enforced. The Context Economy boundary statement in [`protocols/context-economy.md`](../protocols/context-economy.md) applies to the whole product: PromptKit OS contains no mechanism that executes or enforces its `MUST` / `MUST NOT` statements.
 - That untrusted repository content is filtered. The Untrusted Content Boundary in [`protocols/context-sync.md`](../protocols/context-sync.md) §3.3 is Tier 3 advisory text: the kit ships no sanitizer, no content scanner, and no runtime interception, so a prompt-injection attempt reaches the agent unfiltered and the boundary only tells the agent how to treat it.
