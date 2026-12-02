@@ -174,6 +174,9 @@ jobs:
       - name: Run Reference and Structural Validator (Bash)
         run: bash scripts/validate-references.sh . --strict
 
+      - name: Validate Workflow Invocation Manifest (Bash)
+        run: bash scripts/validate-workflow-invocation.sh --root .
+
       - name: Run pk:doctor Self-Audit (Bash)
         run: |
           audit_root="$(mktemp -d)"
@@ -246,6 +249,9 @@ jobs:
 
       - name: Run Consumer Enforcement Fixture Harness (Bash)
         run: bash scripts/tests/run-consumer-enforcement-tests.sh
+
+      - name: Run Invocation Adapter Fixture Harness (Bash)
+        run: bash scripts/tests/run-invocation-adapters-tests.sh
 
       - name: Run Harness Security Tests (Bash)
         run: bash scripts/tests/run-harness-security-tests.sh
@@ -449,6 +455,10 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\validate-references.ps1 -PromptKitDir . -Strict
 
+      - name: Validate Workflow Invocation Manifest (PowerShell)
+        shell: pwsh
+        run: pwsh -NoProfile -File .\scripts\validate-workflow-invocation.ps1 -Root .
+
       - name: Assert Per-Task Token Baselines (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\measure-per-task-tokens.ps1 -Strict
@@ -637,6 +647,10 @@ jobs:
       - name: Run Consumer Enforcement Fixture Harness (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\tests\run-consumer-enforcement-tests.ps1
+
+      - name: Run Invocation Adapter Fixture Harness (PowerShell)
+        shell: pwsh
+        run: pwsh -NoProfile -File .\scripts\tests\run-invocation-adapters-tests.ps1
 
       - name: Run Playbook Contract Tests (PowerShell)
         shell: pwsh
