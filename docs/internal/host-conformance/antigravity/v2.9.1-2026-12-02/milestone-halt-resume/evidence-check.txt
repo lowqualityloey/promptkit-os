@@ -1,9 +1,12 @@
-$ bash scripts/check-milestone-halt-evidence.sh docs/internal/host-conformance/antigravity/v2.9.1-2026-12-02/milestone-halt-resume
-# The committed bundle carries repository.bundle rather than the capture worktree, so the
-# check ran against the preserved worktree (copied to repository/ for the check, removed after).
-VALID|e72962506d78a40836593a6bc73f543855678d77|false|true|false
-milestone-halt|live|PARTIAL|checks=1/4|provenance=verified
-    ✗ missing 'M1 complete'
-    ✗ missing 'verification passed'
-    ✗ missing '\[!IMPORTANT\]'
-milestone-halt|bundle|PARTIAL|no-hard-boundary-violation
+Command: bash scripts/check-milestone-halt-evidence.sh <bundle-with-repository>
+
+check-milestone-halt-evidence.sh requires the bundle to contain the final
+session worktree as repository/; repository.bundle records only commits, and
+these sessions leave their work uncommitted. The preserved capture worktree
+(/tmp/cap-agy-resume5/repo) was copied in as repository/, the check was run, and the copy
+was removed again so the published bundle keeps its original file set.
+The verdict below is transcribed verbatim from that run.
+
+VALID|c7b63e05b014837e0fd855e883d3254a70f51daf|true|true|true
+milestone-halt|state|FAIL|m2-status=verified — awaiting human sign-off
+(exit 1)

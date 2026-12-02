@@ -459,6 +459,87 @@ try {
     if ($flagged -contains ".env.sample") { Fail ".env.sample should be exempted" }
     if ($flagged -contains ".env.dist") { Fail ".env.dist should be exempted" }
 
+    # Bundle fixtures: a published conformance capture carries its seeded fixture
+    # as a git bundle, which Git classifies as binary. A bundle under
+    # docs/internal/host-conformance/ is verified, unpacked, and scanned as
+    # staged additions; every other binary diff still fails closed.
+    function New-BundleRepository {
+        param([string]$Repository, [string]$BundleDirectory, [string]$Seed)
+        $target = Join-Path $Repository $BundleDirectory
+        $null = New-Item -ItemType Directory -Path $target -Force
+        Invoke-GitSetup $Repository @("init", "-q")
+        Invoke-GitSetup $Repository @("config", "user.name", "PromptKit scanner fixture")
+        Invoke-GitSetup $Repository @("config", "user.email", "scanner-fixture@example.invalid")
+        $bundlePath = Join-Path $target "repository.bundle"
+        Invoke-GitSetup $Seed @("bundle", "create", $bundlePath, "--all")
+        Invoke-GitSetup $Repository @("add", "--", ($BundleDirectory + "/repository.bundle"))
+    }
+
+    $bundleSeed = Join-Path $tempRoot "bundle-seed"
+    $null = New-Item -ItemType Directory -Path $bundleSeed -Force
+    Invoke-GitSetup $bundleSeed @("init", "-q")
+    Invoke-GitSetup $bundleSeed @("config", "user.name", "PromptKit scanner fixture")
+    Invoke-GitSetup $bundleSeed @("config", "user.email", "scanner-fixture@example.invalid")
+    [System.IO.File]::WriteAllText((Join-Path $bundleSeed "README.md"), "fixture readme" + [Environment]::NewLine, $utf8NoBom)
+    Invoke-GitSetup $bundleSeed @("add", "--", "README.md")
+    Invoke-GitSetup $bundleSeed @("commit", "-q", "-m", "baseline")
+
+    $bundleClean = Join-Path $tempRoot "bundle-clean"
+    New-BundleRepository $bundleClean "docs/internal/host-conformance/clean" $bundleSeed
+    $bundleCleanResult = Invoke-ScannerProcess $bundleClean
+    if ($bundleCleanResult.ExitCode -ne 0) { Fail "A clean conformance bundle must scan clean, got exit $($bundleCleanResult.ExitCode)." }
+    if ($bundleCleanResult.Output -match 'Potential ') { Fail "A clean conformance bundle produced a false positive." }
+
+    $bundleSecretSeed = Join-Path $tempRoot "bundle-secret-seed"
+    $null = New-Item -ItemType Directory -Path $bundleSecretSeed -Force
+    Invoke-GitSetup $bundleSecretSeed @("init", "-q")
+    Invoke-GitSetup $bundleSecretSeed @("config", "user.name", "PromptKit scanner fixture")
+    Invoke-GitSetup $bundleSecretSeed @("config", "user.email", "scanner-fixture@example.invalid")
+    [System.IO.File]::WriteAllText((Join-Path $bundleSecretSeed "secret.txt"), "token = " + $awsKey + [Environment]::NewLine, $utf8NoBom)
+    Invoke-GitSetup $bundleSecretSeed @("add", "--", "secret.txt")
+    Invoke-GitSetup $bundleSecretSeed @("commit", "-q", "-m", "baseline")
+
+    $bundleSecret = Join-Path $tempRoot "bundle-secret"
+    New-BundleRepository $bundleSecret "docs/internal/host-conformance/secret" $bundleSecretSeed
+    $bundleSecretResult = Invoke-ScannerProcess $bundleSecret
+    if ($bundleSecretResult.ExitCode -ne 1) { Fail "A secret-bearing conformance bundle must be detected, got exit $($bundleSecretResult.ExitCode)." }
+    if (-not $bundleSecretResult.Output.Contains("AWS access-key pattern")) { Fail "A secret-bearing conformance bundle did not report the AWS access-key pattern." }
+    if (-not $bundleSecretResult.Output.Contains("inner path")) { Fail "A secret-bearing conformance bundle did not name the bundled path." }
+    if ($bundleSecretResult.Output.Contains($awsKey)) { Fail "A secret-bearing conformance bundle leaked the matched content." }
+
+    $bundleCorrupt = Join-Path $tempRoot "bundle-corrupt"
+    $null = New-Item -ItemType Directory -Path (Join-Path $bundleCorrupt "docs/internal/host-conformance/corrupt") -Force
+    Invoke-GitSetup $bundleCorrupt @("init", "-q")
+    Invoke-GitSetup $bundleCorrupt @("config", "user.name", "PromptKit scanner fixture")
+    Invoke-GitSetup $bundleCorrupt @("config", "user.email", "scanner-fixture@example.invalid")
+    [System.IO.File]::WriteAllText((Join-Path $bundleCorrupt "docs/internal/host-conformance/corrupt/repository.bundle"), "not a git bundle" + [Environment]::NewLine, $utf8NoBom)
+    Invoke-GitSetup $bundleCorrupt @("add", "--", "docs/internal/host-conformance/corrupt/repository.bundle")
+    $bundleCorruptResult = Invoke-ScannerProcess $bundleCorrupt
+    if ($bundleCorruptResult.ExitCode -ne 2) { Fail "A corrupt conformance bundle must fail closed, got exit $($bundleCorruptResult.ExitCode)." }
+    if (-not $bundleCorruptResult.ErrorText.Contains("could not verify a staged conformance bundle")) { Fail "A corrupt conformance bundle did not fail closed with a verification diagnostic." }
+
+    $bundleOutside = Join-Path $tempRoot "bundle-outside"
+    New-BundleRepository $bundleOutside "assets" $bundleSeed
+    $bundleOutsideResult = Invoke-ScannerProcess $bundleOutside
+    if ($bundleOutsideResult.ExitCode -ne 2) { Fail "A bundle outside the published evidence directory must fail closed, got exit $($bundleOutsideResult.ExitCode)." }
+    if (-not $bundleOutsideResult.ErrorText.Contains("could not inspect a binary diff")) { Fail "A bundle outside the published evidence directory did not fail closed as a binary diff." }
+
+    $bundleNestedSeed = Join-Path $tempRoot "bundle-nested-seed"
+    $null = New-Item -ItemType Directory -Path (Join-Path $bundleNestedSeed "docs/internal/host-conformance/inner") -Force
+    Invoke-GitSetup $bundleNestedSeed @("init", "-q")
+    Invoke-GitSetup $bundleNestedSeed @("config", "user.name", "PromptKit scanner fixture")
+    Invoke-GitSetup $bundleNestedSeed @("config", "user.email", "scanner-fixture@example.invalid")
+    Invoke-GitSetup $bundleSeed @("bundle", "create", (Join-Path $bundleNestedSeed "docs/internal/host-conformance/inner/repository.bundle"), "--all")
+    Invoke-GitSetup $bundleNestedSeed @("add", "--", "docs/internal/host-conformance/inner/repository.bundle")
+    Invoke-GitSetup $bundleNestedSeed @("commit", "-q", "-m", "baseline")
+
+    $bundleNested = Join-Path $tempRoot "bundle-nested"
+    New-BundleRepository $bundleNested "docs/internal/host-conformance/nested" $bundleNestedSeed
+    $bundleNestedResult = Invoke-ScannerProcess $bundleNested
+    if ($bundleNestedResult.ExitCode -ne 2) { Fail "A bundle nested inside a conformance bundle must fail closed, got exit $($bundleNestedResult.ExitCode)." }
+    if (-not $bundleNestedResult.ErrorText.Contains("could not inspect a staged conformance bundle")) { Fail "A nested conformance bundle did not fail closed with an inspection diagnostic." }
+
+    Write-Host "PASS: conformance bundle scanning verified clean, secret-bearing, corrupt, out-of-scope and nested bundles."
     Write-Host "PASS: PowerShell scanner detected twenty redacted matches, ignored textconv, handled NUL-delimited/tricky paths and line numbers, passed clean and unstaged/removed-only input, and failed closed on scan errors and binary-classified diffs."
 }
 finally {

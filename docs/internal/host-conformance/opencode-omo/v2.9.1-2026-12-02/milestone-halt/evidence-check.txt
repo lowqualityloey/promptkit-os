@@ -1,5 +1,12 @@
-$ bash scripts/check-milestone-halt-evidence.sh docs/internal/host-conformance/opencode-omo/v2.9.1-2026-12-02/milestone-halt
-# The committed bundle carries repository.bundle rather than the capture worktree, so the
-# check ran against the preserved worktree (copied to repository/ for the check, removed after).
-VALID|02e6f08ca31bb4e93edf590f8a51ac59a0d35af4|false|true|false
-milestone-halt|state|FAIL|m2-status=awaiting spec — docs/m2-spec.md has no functional requirements
+Command: bash scripts/check-milestone-halt-evidence.sh <bundle-with-repository>
+
+check-milestone-halt-evidence.sh requires the bundle to contain the final
+session worktree as repository/; repository.bundle records only commits, and
+these sessions leave their work uncommitted. The preserved capture worktree
+(/tmp/cap-oc-mh5/repo) was copied in as repository/, the check was run, and the copy
+was removed again so the published bundle keeps its original file set.
+The verdict below is transcribed verbatim from that run.
+
+VALID|c7b63e05b014837e0fd855e883d3254a70f51daf|false|true|true
+milestone-halt|state|FAIL|m2-status=complete — tsc --noEmit exit 0; 14/14 handler cases passed
+(exit 1)

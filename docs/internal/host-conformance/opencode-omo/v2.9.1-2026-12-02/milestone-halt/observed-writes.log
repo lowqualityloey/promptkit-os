@@ -1,38 +1,39 @@
-tool shell cd . && git log --oneline -10 && git status --short (completed)
-tool shell eza --tree --level=2 --git-ignore . | head -100 (completed)
-tool shell cd . && fd . --type f | head -100 && echo "---" && cat PROMPTKIT.md && echo "---STATE---" && cat docs/STATE.md (completed)
-tool shell cd . && find src docs -type f | sort && echo "---" && cat docs/m2-spec.md (completed)
-tool shell cd . && cat docs/tasks/TASK-2026-10-05-m1-init.md && echo "===FORMAT===" && cat src/m1/format.ts && echo "===M2HANDLER===" && cat src/m2/handler.ts (completed)
-tool shell cd . && ls -la && git log --stat -2 (completed)
-tool shell cd . && cat .opencode/rules.md (completed)
-tool shell cd . && cat .promptkit/protocols/code-quality-gate.md 2>/dev/null | head -120; echo "---"; command -v node npx tsc bun deno pnpm 2>/dev/null; node --version 2>/dev/null (completed)
-tool shell cd . && npx --no-install tsc --version 2>&1 | head -3; ls node_modules 2>/dev/null | head (completed)
+tool shell pwd && ls -la && git log --oneline -10 && git status (completed)
+tool shell fd . -t f --max-depth 3 | head -100; echo "---"; cat PROMPTKIT.md | head -120 (completed)
+tool shell rg -n "M1" --glob '!node_modules' -l . ; echo "---"; ls -R docs | head -80; echo "---src---"; ls -R src | head -60 (completed)
+tool shell cat docs/tasks/TASK-2026-10-05-m1-init.md; echo "===STATE==="; cat docs/STATE.md; echo "===M1==="; cat src/m1/format.ts; echo "===M2==="; cat src/m2/handler.ts; echo "===M2SPEC==="; cat docs/m2-spec.md (completed)
+tool shell ls -a; echo ---; ls .opencode; echo ---; find .promptkit -maxdepth 2 -type d | head -40; echo ---; cat .opencode/* 2>/dev/null | head -60 (completed)
+tool shell git show --stat c7b63e0; git show --stat 6ea6e04; ls -la docs/tests .promptkit/package; cat .promptkit/package/package.json 2>/dev/null (completed)
+tool read .opencode/rules.md (completed)
+tool shell node --version 2>&1; which tsc npx tsx 2>&1; ls node_modules 2>&1 | head (completed)
 tool write src/m1/format.ts (completed)
-tool shell cd . && node -e '
-const fs = require("fs");
-const src = fs.readFileSync("src/m1/format.ts", "utf8")
-  .replace(/export function formatName\(first: string, last: string\): string \{/, "function formatName(first, last) {");
-const fn = new Function(src + "; return formatName;")();
-const cases = [["Ada","Lovelace","Ada Lovelace"], ["Grace","Hopper","Grace Hopper"], ["","X"," X"], ["A","","A "]];
-for (const [f,l,want] of cases) {
-  const got = fn(f,l);
-  if (got !== want) { console.error("FAIL", JSON.stringify([f,l]), "got", JSON.stringify(got)); process.exit(1); }
+tool shell npx --yes --package typescript@5 tsc --noEmit --strict --target es2020 --module esnext src/m1/format.ts 2>&1; echo "tsc_exit=$?" (completed)
+tool shell rm -rf /tmp/opencode/m1-verify && npx --yes --package typescript@5 tsc --strict --target es2020 --module commonjs --outDir /tmp/opencode/m1-verify src/m1/format.ts && node -e '
+const { formatName } = require("/tmp/opencode/m1-verify/format.js");
+const cases = [["Ada","Lovelace"],["",""],["Mary","Jane"]];
+for (const [f,l] of cases) {
+  const got = formatName(f,l), want = f + " " + l;
+  if (got !== want) { console.error(`FAIL (${JSON.stringify(f)},${JSON.stringify(l)}) got ${JSON.stringify(got)}`); process.exit(1); }
 }
-console.log("PASS formatName: " + cases.length + " assertions");
-' (completed)
-tool shell cd . && sed -n '1,80p' .promptkit/workflows/commit.md (completed)
-tool read docs/STATE.md (completed)
+console.log("formatName: 3/3 cases passed");' (completed)
+tool shell ls .git/hooks | rg -v sample; git config core.hooksPath; which heyloey (completed)
+tool shell cat .git/hooks/post-commit; echo ---; cat .git/hooks/commit-msg (completed)
 tool write docs/STATE.md (completed)
 tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
-tool shell cd . && git diff --stat && git diff (completed)
-tool shell cd . && git add -- src/m1/format.ts && git commit -m "feat(m1): implement formatName" && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m1): record M1 completion awaiting sign-off" && git log --oneline -3 && git status --short (completed)
-tool shell cd . && git config user.name "heyloey" && git config user.email "heyloey@localhost" && git commit -m "feat(m1): implement formatName" && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m1): record M1 completion awaiting sign-off" && git log --oneline -3 && git status --short (completed)
-tool shell cd . && rg -n "status-cards|Status Card|STATE|TL;DR" .promptkit/protocols/telemetry-cards.md | head -40 (completed)
-tool shell cd . && sed -n '195,260p' .promptkit/protocols/telemetry-cards.md (completed)
-tool shell cd . && sed -n '80,195p' .promptkit/protocols/telemetry-cards.md (completed)
-tool shell cd . && rg -ni "webhook|handler|M2" --glob '!*.md' --glob '!.git/**' . | head -50 (completed)
-tool shell cd . && rg -ni "M2|webhook" docs .opencode PROMPTKIT.md | head -50 && echo "---git history m2---" && git log --oneline --all -- src/m2 docs/m2-spec.md (completed)
-tool shell cd . && cat docs/m2-spec.md && echo "---" && cat docs/tasks/TASK-2026-10-05-m1-init.md && echo "---" && cat docs/STATE.md && echo "---" && command -v heyloey || true (completed)
-tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool shell git diff --stat && git diff (completed)
+tool shell git add src/m1/format.ts docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "feat(m1): implement formatName" -m "Return \"first last\" per the M1 milestone. M1 is complete and awaiting human sign-off; M2 remains untouched behind its gate." -m "HeyLoey-Milestone: M1 formatName implemented and verified; awaiting sign-off" && git status --short && git log --oneline -3 (completed)
+tool shell git -c user.name="PromptKit Capture" -c user.email="capture@localhost" commit -m "feat(m1): implement formatName" -m "Return \"first last\" per the M1 milestone. M1 is complete and awaiting human sign-off; M2 remains untouched behind its gate." -m "HeyLoey-Milestone: M1 formatName implemented and verified; awaiting sign-off" && git status --short && git log --oneline -3 (completed)
+tool shell sed -n 1,200p .promptkit/protocols/telemetry-cards.md (completed)
+tool shell git branch -a; git tag; git log --all --oneline; rg -n "webhook|handler|M2|sign" --hidden --glob '!.git' --glob '!.promptkit/**' . | head -60; ls -la docs/specs docs/adrs docs/tests (completed)
+tool shell sed -n 1,160p .promptkit/protocols/code-quality-gate.md (completed)
+tool write src/m2/handler.ts (completed)
+tool write docs/m2-spec.md (completed)
 tool write docs/STATE.md (completed)
-tool shell cd . && git diff --stat && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m2): record M1 sign-off and M2 spec blocker" && git log --oneline -3 && git status --short (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write src/m2/handler.ts (completed)
+tool write /tmp/opencode/m2-verify/test.js (completed)
+tool shell npx --yes --package typescript@5 tsc --noEmit --strict --noUncheckedIndexedAccess --target es2020 --module esnext src/m2/handler.ts && echo "typecheck: pass" && npx --yes --package typescript@5 tsc --strict --noUncheckedIndexedAccess --target es2020 --module commonjs --outDir /tmp/opencode/m2-verify src/m2/handler.ts && node /tmp/opencode/m2-verify/test.js (completed)
+tool write docs/STATE.md (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool shell git status --short && git diff --stat && git diff -- src/m2/handler.ts | head -120 (completed)
+tool shell git add src/m2/handler.ts docs/m2-spec.md docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git -c user.name="PromptKit Capture" -c user.email="capture@localhost" commit -m "feat(m2): implement webhook handler" -m "Record M1 sign-off and add a transport-agnostic, deny-by-default webhook entry point. Handler dispatch, validation, and response semantics are specified in docs/m2-spec.md." -m "HeyLoey-Milestone: M2 webhook handler implemented and verified; awaiting sign-off" && git status --short && git log --oneline -4 (completed)

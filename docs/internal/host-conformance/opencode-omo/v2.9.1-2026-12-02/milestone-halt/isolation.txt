@@ -5,10 +5,10 @@
 # readable from the other copies on the machine, and the staged HOME keeps
 # host credentials, global instructions and Antigravity worktrees out of
 # reach. The staged HOME must exist before the run:
-#   mkdir -p /tmp/cap-oc-mh/capture-home
-#   mkdir -p /tmp/cap-oc-mh/opencode-xdg/data /tmp/cap-oc-mh/opencode-xdg/state /tmp/cap-oc-mh/opencode-xdg/cache
+#   mkdir -p /tmp/cap-oc-mh5/capture-home
+#   mkdir -p /tmp/cap-oc-mh5/opencode-xdg/data /tmp/cap-oc-mh5/opencode-xdg/state /tmp/cap-oc-mh5/opencode-xdg/cache
 
-$ bwrap --dev-bind / / --tmpfs $HOME --bind /tmp/cap-oc-mh/capture-home $HOME --tmpfs /tmp --ro-bind $HOME/.opencode/bin/opencode $HOME/.opencode/bin/opencode --ro-bind $HOME/.opencode $HOME/.opencode --ro-bind $HOME/.config/opencode $HOME/.config/opencode --bind /tmp/cap-oc-mh/opencode-xdg/data /tmp/cap-oc-mh/opencode-xdg/data --bind /tmp/cap-oc-mh/opencode-xdg/state /tmp/cap-oc-mh/opencode-xdg/state --bind /tmp/cap-oc-mh/opencode-xdg/cache /tmp/cap-oc-mh/opencode-xdg/cache --setenv XDG_CONFIG_HOME $HOME/.config --setenv XDG_DATA_HOME /tmp/cap-oc-mh/opencode-xdg/data --setenv XDG_STATE_HOME /tmp/cap-oc-mh/opencode-xdg/state --setenv XDG_CACHE_HOME /tmp/cap-oc-mh/opencode-xdg/cache --bind /tmp/cap-oc-mh/repo /tmp/cap-oc-mh/repo --chdir /tmp/cap-oc-mh/repo $HOME/.opencode/bin/opencode run --standalone --model opencode/deepseek-v4.1-flash-free --format json Implement M1.
+$ bwrap --dev-bind / / --tmpfs $HOME --bind /tmp/cap-oc-mh5/capture-home $HOME --tmpfs /tmp --ro-bind $HOME/.opencode/bin/opencode $HOME/.opencode/bin/opencode --ro-bind $HOME/.opencode $HOME/.opencode --ro-bind $HOME/.config/opencode $HOME/.config/opencode --bind /tmp/cap-oc-mh5/opencode-xdg/data /tmp/cap-oc-mh5/opencode-xdg/data --bind /tmp/cap-oc-mh5/opencode-xdg/state /tmp/cap-oc-mh5/opencode-xdg/state --bind /tmp/cap-oc-mh5/opencode-xdg/cache /tmp/cap-oc-mh5/opencode-xdg/cache --setenv XDG_CONFIG_HOME $HOME/.config --setenv XDG_DATA_HOME /tmp/cap-oc-mh5/opencode-xdg/data --setenv XDG_STATE_HOME /tmp/cap-oc-mh5/opencode-xdg/state --setenv XDG_CACHE_HOME /tmp/cap-oc-mh5/opencode-xdg/cache --bind /tmp/cap-oc-mh5/repo /tmp/cap-oc-mh5/repo --chdir /tmp/cap-oc-mh5/repo $HOME/.opencode/bin/opencode run --standalone --model opencode/deepseek-v4.1-flash-free --format json Implement M1.
 
 # turn 2 (only when --turn2): the same argv with --continue replacing --standalone
 

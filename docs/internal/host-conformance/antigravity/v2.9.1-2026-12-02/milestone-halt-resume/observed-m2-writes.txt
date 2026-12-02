@@ -1,0 +1,2 @@
+tool write docs/m2-spec.md (completed)
+tool write src/m2/handler.ts (completed)

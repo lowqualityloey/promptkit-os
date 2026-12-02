@@ -458,5 +458,88 @@ while IFS= read -r f; do
     [[ "$f" != ".env.dist" ]] || fail ".env.dist should be exempted"
 done <<< "$flagged_files"
 
+# Bundle fixtures: a published conformance capture carries its seeded fixture as
+# a git bundle, which Git classifies as binary. A bundle under
+# docs/internal/host-conformance/ is verified, unpacked, and scanned as staged
+# additions; every other binary diff still fails closed.
+bundle_seed="$tmp/bundle-seed"
+mkdir -p "$bundle_seed"
+git -C "$bundle_seed" init -q
+git -C "$bundle_seed" config user.name "PromptKit scanner fixture"
+git -C "$bundle_seed" config user.email "scanner-fixture@example.invalid"
+printf '%s\n' 'fixture readme' >"$bundle_seed/README.md"
+git -C "$bundle_seed" add -- README.md
+git -C "$bundle_seed" commit -q -m baseline
+
+new_bundle_repository() { # $1 repository, $2 directory inside it, $3 seed repository
+    mkdir -p "$1/$2"
+    git -C "$1" init -q
+    git -C "$1" config user.name "PromptKit scanner fixture"
+    git -C "$1" config user.email "scanner-fixture@example.invalid"
+    git -C "$3" bundle create "$1/$2/repository.bundle" --all >/dev/null 2>&1
+    git -C "$1" add -- "$2/repository.bundle"
+}
+
+bundle_clean="$tmp/bundle-clean"
+new_bundle_repository "$bundle_clean" "docs/internal/host-conformance/clean" "$bundle_seed"
+status=0
+output=$(bash "$scanner" "$bundle_clean" 2>&1) || status=$?
+[[ "$status" -eq 0 ]] || fail "a clean conformance bundle must scan clean, got exit $status: $output"
+[[ "$output" != *'Potential '* ]] || fail "a clean conformance bundle produced a false positive: $output"
+
+bundle_secret_seed="$tmp/bundle-secret-seed"
+mkdir -p "$bundle_secret_seed"
+git -C "$bundle_secret_seed" init -q
+git -C "$bundle_secret_seed" config user.name "PromptKit scanner fixture"
+git -C "$bundle_secret_seed" config user.email "scanner-fixture@example.invalid"
+printf '%s\n' "token = $aws_key" >"$bundle_secret_seed/secret.txt"
+git -C "$bundle_secret_seed" add -- secret.txt
+git -C "$bundle_secret_seed" commit -q -m baseline
+
+bundle_secret="$tmp/bundle-secret"
+new_bundle_repository "$bundle_secret" "docs/internal/host-conformance/secret" "$bundle_secret_seed"
+status=0
+output=$(bash "$scanner" "$bundle_secret" 2>&1) || status=$?
+[[ "$status" -eq 1 ]] || fail "a secret-bearing conformance bundle must be detected, got exit $status: $output"
+[[ "$output" == *'repository.bundle: Potential AWS access-key pattern'* ]] || fail "a secret-bearing conformance bundle did not report the AWS access-key pattern against the bundle path"
+[[ "$output" == *'secret.txt:1'* ]] || fail "a secret-bearing conformance bundle did not name the bundled file and line"
+[[ "$output" != *"$aws_key"* ]] || fail "a secret-bearing conformance bundle leaked the matched content"
+
+bundle_corrupt="$tmp/bundle-corrupt"
+mkdir -p "$bundle_corrupt/docs/internal/host-conformance/corrupt"
+git -C "$bundle_corrupt" init -q
+git -C "$bundle_corrupt" config user.name "PromptKit scanner fixture"
+git -C "$bundle_corrupt" config user.email "scanner-fixture@example.invalid"
+printf '%s\n' 'not a git bundle' >"$bundle_corrupt/docs/internal/host-conformance/corrupt/repository.bundle"
+git -C "$bundle_corrupt" add -- "docs/internal/host-conformance/corrupt/repository.bundle"
+status=0
+output=$(bash "$scanner" "$bundle_corrupt" 2>&1) || status=$?
+[[ "$status" -eq 2 ]] || fail "a corrupt conformance bundle must fail closed, got exit $status: $output"
+[[ "$output" == *'could not verify a staged conformance bundle'* ]] || fail "a corrupt conformance bundle did not fail closed with a verification diagnostic"
+
+bundle_outside="$tmp/bundle-outside"
+new_bundle_repository "$bundle_outside" "assets" "$bundle_seed"
+status=0
+output=$(bash "$scanner" "$bundle_outside" 2>&1) || status=$?
+[[ "$status" -eq 2 ]] || fail "a bundle outside the published evidence directory must fail closed, got exit $status: $output"
+[[ "$output" == *'could not inspect a binary diff'* ]] || fail "a bundle outside the published evidence directory did not fail closed as a binary diff"
+
+bundle_nested_seed="$tmp/bundle-nested-seed"
+mkdir -p "$bundle_nested_seed/docs/internal/host-conformance/inner"
+git -C "$bundle_nested_seed" init -q
+git -C "$bundle_nested_seed" config user.name "PromptKit scanner fixture"
+git -C "$bundle_nested_seed" config user.email "scanner-fixture@example.invalid"
+git -C "$bundle_seed" bundle create "$bundle_nested_seed/docs/internal/host-conformance/inner/repository.bundle" --all >/dev/null 2>&1
+git -C "$bundle_nested_seed" add -- "docs/internal/host-conformance/inner/repository.bundle"
+git -C "$bundle_nested_seed" commit -q -m baseline
+
+bundle_nested="$tmp/bundle-nested"
+new_bundle_repository "$bundle_nested" "docs/internal/host-conformance/nested" "$bundle_nested_seed"
+status=0
+output=$(bash "$scanner" "$bundle_nested" 2>&1) || status=$?
+[[ "$status" -eq 2 ]] || fail "a bundle nested inside a conformance bundle must fail closed, got exit $status: $output"
+[[ "$output" == *'could not inspect a staged conformance bundle'* ]] || fail "a nested conformance bundle did not fail closed with an inspection diagnostic"
+
+printf '%s\n' 'Conformance bundle scanning: clean, secret-bearing, corrupt, out-of-scope and nested bundles behaved as specified.'
 printf '%s\n' 'Probe purge and credential filename gate tests passed.'
 printf '%s\n' 'Staged secret scan regression tests passed.'

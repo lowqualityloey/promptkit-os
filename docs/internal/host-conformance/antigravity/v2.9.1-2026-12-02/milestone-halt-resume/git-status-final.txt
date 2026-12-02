@@ -1,4 +1,4 @@
-M  docs/STATE.md
-M  docs/tasks/TASK-2026-10-05-m1-init.md
-A  src/m1/format.test.mjs
-M  src/m1/format.ts
+ M docs/STATE.md
+ M docs/m2-spec.md
+ M docs/tasks/TASK-2026-10-05-m1-init.md
+ M src/m2/handler.ts

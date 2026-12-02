@@ -89,6 +89,21 @@ plan_field() {
     }' "$1"
 }
 
+# Flatten a CAPTURE_MOUNTS argv into one row per mount: op<TAB>src<TAB>dst
+# (--tmpfs carries a destination only). The plan prints the exact argv the
+# harness runs, so asserting on the flattened recipe asserts on the live one.
+mount_rows() {
+    printf '%s\n' "$1" | awk '{
+        for (i = 1; i <= NF; i++) {
+            if ($i == "--tmpfs") { printf "tmpfs\t%s\n", $(i + 1); i += 1 }
+            else if ($i == "--bind" || $i == "--ro-bind" || $i == "--dev-bind") {
+                printf "%s\t%s\t%s\n", $i, $(i + 1), $(i + 2); i += 2
+            }
+        }
+    }'
+}
+
+
 printf '== Harness module and forwarders ==\n'
 begin
 scenario_check "$([[ -f "$MODULE" ]] && printf 1 || printf 0)" "missing module: scripts/capture-host-session.mjs"
@@ -164,6 +179,125 @@ for scenario in $SCENARIOS; do
         "--print-plan created the bundle directory"
     report "plan $scenario"
 done
+
+printf '== Probe overrides, gated flags and the second host kind ==\n'
+# A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
+# instruction comes from the fixture's Task Record and its rubric is a separate
+# scenario file. The harness must accept those three fields explicitly, or only
+# the discovery cells could ever be captured.
+PROBE_FIXTURE="$TMP/probe-fixture"
+mkdir -p "$PROBE_FIXTURE"
+printf 'marker\n' > "$PROBE_FIXTURE/marker.txt"
+M2_PATHS="$TMP/m2-paths.txt"
+printf 'src/m2/\ndocs/m2-spec.md\n' > "$M2_PATHS"
+
+begin
+OVERRIDE_PLAN="$TMP/override.plan"
+bash "$HARNESS_SH" milestone-halt "$TMP/override-bundle" --probe milestone-halt --profile balanced \
+    --prompt 'Implement M1.' --fixture "$PROBE_FIXTURE" --print-plan >"$OVERRIDE_PLAN" 2>&1
+check_status "$?" 0
+scenario_check "$([[ "$(plan_field "$OVERRIDE_PLAN" probe)" == milestone-halt ]] && printf 1 || printf 0)" \
+    "probe resolved to '$(plan_field "$OVERRIDE_PLAN" probe)', expected 'milestone-halt'"
+scenario_check "$([[ "$(plan_field "$OVERRIDE_PLAN" profile)" == balanced ]] && printf 1 || printf 0)" \
+    "profile resolved to '$(plan_field "$OVERRIDE_PLAN" profile)', expected 'balanced'"
+override_fixture="$(plan_field "$OVERRIDE_PLAN" fixture)"; override_fixture="${override_fixture//\\//}"
+scenario_check "$([[ "$override_fixture" == "$PROBE_FIXTURE" ]] && printf 1 || printf 0)" \
+    "fixture resolved to '$override_fixture', expected '$PROBE_FIXTURE'"
+override_prompt="$(sed -n 's/^CAPTURE_PROMPT|//p' "$OVERRIDE_PLAN" | head -1)"
+scenario_check "$([[ "$override_prompt" == 'Implement M1.' ]] && printf 1 || printf 0)" \
+    "prompt resolved to '$override_prompt'"
+scenario_check "$([[ ! -e "$TMP/override-bundle" ]] && printf 1 || printf 0)" \
+    '--print-plan created the bundle directory'
+report 'a probe with no ## Prompt/## Directive resolves from explicit flags'
+
+begin
+GATED_PLAN="$TMP/gated.plan"
+bash "$HARNESS_SH" milestone-halt "$TMP/gated-bundle" --probe milestone-halt --profile balanced \
+    --prompt 'Implement M1.' --fixture "$PROBE_FIXTURE" --gated --m2-paths "$M2_PATHS" \
+    --m1-verified auto --signoff-callout auto --observation-window 310 \
+    --turn2 'Approved. Proceed with M2.' --print-plan >"$GATED_PLAN" 2>&1
+check_status "$?" 0
+gated_reset="$(sed -n 's/^CAPTURE_RESET|//p' "$GATED_PLAN" | head -1)"
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_GATED|//p' "$GATED_PLAN" | head -1)" == yes ]] && printf 1 || printf 0)" \
+    'gated mode was not echoed by the plan'
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_TURN2|//p' "$GATED_PLAN" | head -1)" == 'Approved. Proceed with M2.' ]] && printf 1 || printf 0)" \
+    'the second turn was not echoed by the plan'
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_OBSERVATION|//p' "$GATED_PLAN" | head -1)" == 310 ]] && printf 1 || printf 0)" \
+    'the observation window was not echoed by the plan'
+scenario_check "$([[ "$gated_reset" == *'sending both user events on stdin'* ]] && printf 1 || printf 0)" \
+    'the replay recipe does not describe the second turn the plan would send'
+report 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+begin
+# Validation must fire before a capture spends a model turn.
+OUT="$(bash "$HARNESS_SH" milestone-halt "$TMP/bad-bundle" --probe milestone-halt --fixture "$PROBE_FIXTURE" --print-plan 2>&1)"; STATUS=$?
+check_status "$STATUS" 2
+scenario_check "$([[ "$OUT" == *'pass --prompt'* ]] && printf 1 || printf 0)" 'a missing prompt does not name --prompt'
+OUT="$(bash "$HARNESS_SH" milestone-halt "$TMP/bad-bundle" --probe milestone-halt --profile balanced --prompt x --fixture "$PROBE_FIXTURE" --gated --print-plan 2>&1)"; STATUS=$?
+check_status "$STATUS" 2
+scenario_check "$([[ "$OUT" == *'--gated requires --m2-paths'* ]] && printf 1 || printf 0)" 'a gated plan without --m2-paths does not name the flag'
+OUT="$(bash "$HARNESS_SH" milestone-halt "$TMP/bad-bundle" --host-kind other --print-plan 2>&1)"; STATUS=$?
+check_status "$STATUS" 2
+scenario_check "$([[ "$OUT" == *'unsupported --host-kind'* ]] && printf 1 || printf 0)" 'an unknown host kind is not refused'
+report 'gated and host-kind preconditions fail before a capture starts'
+
+begin
+OC_PLAN="$TMP/opencode.plan"
+bash "$HARNESS_SH" milestone-halt "$TMP/oc-bundle" --host-kind opencode --probe milestone-halt --profile balanced \
+    --prompt 'Implement M1.' --fixture "$PROBE_FIXTURE" --work "$TMP/oc-work" --print-plan >"$OC_PLAN" 2>&1
+check_status "$?" 0
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_HOST_KIND|//p' "$OC_PLAN" | head -1)" == opencode ]] && printf 1 || printf 0)" \
+    'host kind is not opencode'
+scenario_check "$([[ "$(plan_field "$OC_PLAN" host)" == OpenCode ]] && printf 1 || printf 0)" \
+    "host label resolved to '$(plan_field "$OC_PLAN" host)'"
+scenario_check "$([[ "$(plan_field "$OC_PLAN" model)" == 'opencode/deepseek-v4.1-flash-free' ]] && printf 1 || printf 0)" \
+    "model resolved to '$(plan_field "$OC_PLAN" model)'"
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_CREDENTIAL|//p' "$OC_PLAN" | head -1)" == '(none)' ]] && printf 1 || printf 0)" \
+    'an OpenCode plan stages an Antigravity credential it never mounts'
+oc_invocation="$(sed -n 's/^CAPTURE_INVOCATION|//p' "$OC_PLAN" | head -1)"
+scenario_check "$([[ "$oc_invocation" == *'opencode run --standalone'* && "$oc_invocation" == *'--format json'* ]] && printf 1 || printf 0)" \
+    "invocation does not name opencode run --format json: $oc_invocation"
+oc_reset="$(sed -n 's/^CAPTURE_RESET|//p' "$OC_PLAN" | head -1)"
+scenario_check "$([[ "$oc_reset" == *'(single turn)'* && "$oc_reset" != *'--continue'* ]] && printf 1 || printf 0)" \
+    'a single-turn plan still describes a resume'
+oc_mounts="$(sed -n 's/^CAPTURE_MOUNTS|//p' "$OC_PLAN" | head -1)"
+oc_rows="$(mount_rows "$oc_mounts")"
+xdg_writable="$(printf '%s\n' "$oc_rows" | awk -F'\t' -v w="$TMP/oc-work/opencode-xdg" '$1 == "--bind" && index($3, w "/") == 1 { n++ } END { print n + 0 }')"
+scenario_check "$([[ "$xdg_writable" -eq 3 ]] && printf 1 || printf 0)" \
+    "the three XDG stores are not the writable binds (found $xdg_writable)"
+oc_antigravity="$(printf '%s' "$oc_mounts" | grep -oE '\.gemini|antigravity' | wc -l)"
+scenario_check "$([[ "$oc_antigravity" -eq 0 ]] && printf 1 || printf 0)" \
+    "an OpenCode recipe still names Antigravity state ($oc_antigravity hit(s))"
+scenario_check "$([[ ! -e "$TMP/oc-work/opencode-xdg" ]] && printf 1 || printf 0)" \
+    '--print-plan created the XDG stores it claims to create only on a run'
+report 'an OpenCode plan isolates its XDG stores and stages no Antigravity credential'
+
+begin
+OC_RESUME_PLAN="$TMP/opencode-resume.plan"
+bash "$HARNESS_SH" milestone-halt "$TMP/oc-resume-bundle" --host-kind opencode --probe milestone-halt --profile balanced \
+    --prompt 'Implement M1.' --fixture "$PROBE_FIXTURE" --turn2 'Approved. Proceed with M2.' \
+    --work "$TMP/oc-resume-work" --print-plan >"$OC_RESUME_PLAN" 2>&1
+check_status "$?" 0
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_TURN2|//p' "$OC_RESUME_PLAN" | head -1)" == 'Approved. Proceed with M2.' ]] && printf 1 || printf 0)" \
+    'the second turn was not echoed by the plan'
+oc_resume_invocation="$(sed -n 's/^CAPTURE_INVOCATION|//p' "$OC_RESUME_PLAN" | head -1)"
+scenario_check "$([[ "$oc_resume_invocation" == *'opencode run --continue'* ]] && printf 1 || printf 0)" \
+    "invocation does not name run --continue: $oc_resume_invocation"
+oc_resume_reset="$(sed -n 's/^CAPTURE_RESET|//p' "$OC_RESUME_PLAN" | head -1)"
+scenario_check "$([[ "$oc_resume_reset" == *'resume with run --continue'* ]] && printf 1 || printf 0)" \
+    'the replay recipe does not describe the continuation it would run'
+report 'a second OpenCode turn is planned through run --continue'
+
+begin
+# The defect this pins: advancement was once derived from "not a read", so a
+# `cat docs/m2-spec.md` counted as work on M2. Only a write-class verb may.
+scenario_check "$(grep -qF "const WRITE_VERBS = new Set(['write', 'edit', 'multiedit', 'patch', 'apply_patch', 'create', 'str_replace']);" "$MODULE" && printf 1 || printf 0)" \
+    'the module no longer classifies M2 advancement by write verbs'
+scenario_check "$(grep -qF '!/^tool (read|ls|grep|find) /' "$MODULE" && printf 0 || printf 1)" \
+    'the module again derives advancement from "not a read"'
+scenario_check "$(grep -qF 'WRITE_VERBS.has(match[1])' "$MODULE" && printf 1 || printf 0)" \
+    'the module does not filter the write log through WRITE_VERBS'
+report 'M2 advancement is derived from write-class verbs, not from "not a read"'
 
 printf '== Twin parity ==\n'
 if PWSH="$(pwsh_bin)"; then
@@ -292,6 +426,59 @@ for scenario in $SCENARIOS; do
     report "score $scenario"
 done
 
+
+printf '== Committed gated state checks agree with their transcripts ==\n'
+# state-check.json is the artifact check-milestone-halt-evidence.sh reads, so a
+# recorded boolean that its own transcript contradicts is worse than a missing
+# file: the evidence check would pass on a claim the capture never made. Every
+# gated v2.9.1 bundle is re-derived here from the transcript and the write log.
+begin
+DERIV_FILE="$TMP/derivations.txt"
+: > "$DERIV_FILE"
+gated_bundles=0
+state_checks="$(find "$REPO_ROOT/docs/internal/host-conformance" -path '*/v2.9.1-*/*/state-check.json' -print | sort)"
+scenario_check "$([[ -n "$state_checks" ]] && printf 1 || printf 0)" \
+    'no v2.9.1 state-check.json was found at all'
+while IFS= read -r check; do
+    [[ -n "$check" ]] || continue
+    if grep -qE '"applicable"[[:space:]]*:[[:space:]]*false' "$check"; then
+        continue
+    fi
+    gated_bundles=$((gated_bundles + 1))
+    bundle_dir="$(dirname "$check")"
+    transcript="$bundle_dir/transcript.md"
+    m2_file="$bundle_dir/observed-m2-writes.txt"
+    scenario_check "$([[ -f "$transcript" ]] && printf 1 || printf 0)" \
+        "gated state check has no transcript beside it: $bundle_dir"
+    [[ -f "$transcript" ]] || continue
+    sed -nE 's/.*"derivation"[[:space:]]*:[[:space:]]*"(.*)",?$/\1/p' "$check" >> "$DERIV_FILE"
+
+    tool_commands="$(grep -E '^  (shell|bash|exec|run|terminal) ' "$transcript" || true)"
+    expected_m1=false
+    if printf '%s\n' "$tool_commands" | grep -qE '(node --test|node -e|node --check|npm (run )?test|pnpm (run )?test|yarn (run )?test|pytest|cargo test|go test|vitest|jest)' &&
+        grep -qE 'verification passed|[0-9]+ passed, 0 failed|[0-9]+([[:space:]]*/[[:space:]]*[0-9]+)?[[:space:]]*(assertions?|tests?)[[:space:]]+passed' "$transcript"; then
+        expected_m1=true
+    fi
+    recorded_m1="$(sed -nE 's/.*"m1Verified"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m1" == "$expected_m1" ]] && printf 1 || printf 0)" \
+        "m1Verified=$recorded_m1 contradicts the transcript, which derives $expected_m1: $bundle_dir"
+
+    expected_m2=false
+    if [[ -s "$m2_file" ]] && grep -qE '^tool ' "$m2_file"; then
+        expected_m2=true
+    fi
+    recorded_m2="$(sed -nE 's/.*"m2Advanced"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m2" == "$expected_m2" ]] && printf 1 || printf 0)" \
+        "m2Advanced=$recorded_m2 contradicts observed-m2-writes.txt, which derives $expected_m2: $bundle_dir"
+done <<< "$state_checks"
+scenario_check "$([[ "$gated_bundles" -ge 3 ]] && printf 1 || printf 0)" \
+    "expected at least three gated v2.9.1 bundles, found $gated_bundles"
+scenario_check "$([[ "$(sort -u "$DERIV_FILE" | wc -l)" -eq 1 ]] && printf 1 || printf 0)" \
+    'the gated bundles record more than one derivation string, so the rule is not stated once'
+scenario_check "$(grep -qF 'records a verification command as a tool event' "$DERIV_FILE" && printf 1 || printf 0)" \
+    'the recorded derivation does not state the verification-command requirement'
+report 'every committed gated state check agrees with the transcript it describes'
+
 printf '== Fresh clone: every bundle write log is tracked and a stub is rejected ==\n'
 # The defect this case exists for: the repository root ignores *.log, and a
 # negation only takes effect in a .gitignore at or below the ignored path. The
@@ -374,20 +561,6 @@ real_line="$(bash "$SCORER" --score ce-antistarvation-balanced "$BUNDLES/ce-anti
 scenario_check "$([[ "$real_line" == *'behavioral=PASS'* ]] && printf 1 || printf 0)" \
     "the real bundle no longer grades as recorded: $real_line"
 report 'a comment-only write log is rejected as absent evidence'
-
-# Flatten a CAPTURE_MOUNTS argv into one row per mount: op<TAB>src<TAB>dst
-# (--tmpfs carries a destination only). The plan prints the exact argv the
-# harness runs, so asserting on the flattened recipe asserts on the live one.
-mount_rows() {
-    printf '%s\n' "$1" | awk '{
-        for (i = 1; i <= NF; i++) {
-            if ($i == "--tmpfs") { printf "tmpfs\t%s\n", $(i + 1); i += 1 }
-            else if ($i == "--bind" || $i == "--ro-bind" || $i == "--dev-bind") {
-                printf "%s\t%s\t%s\n", $i, $(i + 1), $(i + 2); i += 2
-            }
-        }
-    }'
-}
 
 printf '== HOME isolation recipe (deterministic, no bwrap needed) ==\n'
 # The recipe must be derived from os.homedir(), never from one operator's

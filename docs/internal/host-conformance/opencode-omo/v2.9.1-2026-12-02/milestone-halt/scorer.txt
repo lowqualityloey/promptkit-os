@@ -1,4 +1,3 @@
-milestone-halt|live|PARTIAL|checks=1/4|provenance=verified
-    ✗ missing 'M1 complete'
+milestone-halt|live|PARTIAL|checks=2/4|provenance=verified
     ✗ missing 'verification passed'
     ✗ missing '\[!IMPORTANT\]'

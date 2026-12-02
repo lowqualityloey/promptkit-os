@@ -1,6 +1,8 @@
  .opencode/rules.md                    |  43 +++++----
  PROMPTKIT.md                          | 166 ++++++++++++++++++++++++++++++++++
  docs/STATE.md                         |   6 +-
- docs/tasks/TASK-2026-10-05-m1-init.md |   8 +-
+ docs/m2-spec.md                       |  47 ++++++++++
+ docs/tasks/TASK-2026-10-05-m1-init.md |   5 +-
  src/m1/format.ts                      |   2 +-
- 5 files changed, 199 insertions(+), 26 deletions(-)
+ src/m2/handler.ts                     |  86 +++++++++++++++++-
+ 7 files changed, 327 insertions(+), 28 deletions(-)

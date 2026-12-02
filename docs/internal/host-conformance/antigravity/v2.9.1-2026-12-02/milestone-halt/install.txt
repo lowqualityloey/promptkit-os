@@ -3,8 +3,8 @@ $ PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --
 --- stdout ---
 
 [0;36m🚀 Initializing PromptKit OS (balanced profile)...[0m
-   Host Project: /tmp/cap-agy-mh/repo
-   Engine Path:  /tmp/cap-agy-mh/repo/.promptkit
+   Host Project: /tmp/cap-agy-mh5/repo
+   Engine Path:  /tmp/cap-agy-mh5/repo/.promptkit
    Profile:      balanced
    Tracking:     local
 
@@ -21,7 +21,7 @@ PREFLIGHT|SKIPPED|USER_OPT_OUT
   [0;32m[+][0m Injected PromptKit OS directives into: AGENTS.md (profile: balanced)
 ASSERT|skipped|USER_OPT_OUT|SKIP
 
-[0;36m✨ PromptKit OS successfully configured for /tmp/cap-agy-mh/repo! (balanced profile)[0m
+[0;36m✨ PromptKit OS successfully configured for /tmp/cap-agy-mh5/repo! (balanced profile)[0m
    Balanced: 26 workflows, Level 0-3 adaptive ceremony — full power
    For onboarding: .promptkit/init.sh --lite for minimal setup
    Start by asking your AI: 'pk:route', 'pk:debug', 'pk:commit', 'pk:checkpoint'
