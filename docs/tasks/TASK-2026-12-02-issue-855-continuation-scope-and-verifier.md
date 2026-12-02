@@ -130,12 +130,12 @@
 
 - **CI Evidence**: `N/A (local gate table); the staged-secret-scan job shape was reproduced locally.`
 - **Review Evidence**: `Pending independent review.`
-- **Commit Evidence**: `Recorded in the follow-up documentation commit.`
+- **Commit Evidence**: `b52e64f` carries the implementation, the four capture bundles and the conformance documentation (121 files, +3,620/−95); `174bb9c` is the documentation-only commit that restates the `docs/BENCHMARKS.md` measurement anchor to `b52e64f`. Both are local; nothing is pushed.
 - **Pull Request Evidence**: `N/A (not authorized).`
 - **Release Evidence**: `N/A`
 - **Blocker and Resume Condition**: `None`
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 Complete (five surfaces plus both contract suites); AC-2 Complete (shared derivation module, positive and negative cases in both capture suites); AC-3 Complete (two scenarios, --probe on both checkers, 31 Bash and 26 PowerShell fixture cases green); AC-4 Complete (four new bundles, two delivered turns each, zero host-path matches, no historical bundle touched); AC-5 Complete (five strict measurements re-run, BENCHMARKS sections 2/3/9/11 restated, no host promoted: Antigravity stays Tier 2 because its unspec-m2 bundle passes the rubric 5/5 but `check-milestone-halt-evidence.sh` exits 1 on the descriptive halt status, and OpenCode stays Tier 2 on `m1Verified:false` plus a boundary FAIL); AC-6 Complete (every gate above exits 0; nothing pushed).`
-- **Changed-File Summary**: `24 files in the implementation commit plus 13 modified files and 104 new capture files in the capture commit, then a documentation-only commit for the measurement anchor.`
+- **Changed-File Summary**: `121 files in `b52e64f` (24 implementation files, 13 documentation files, 104 new capture files including the four force-added `observed-writes.log`), then one documentation-only file in `174bb9c`.`
 - **Completion Exception**: `None`
 - **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-03 00:20 UTC`
