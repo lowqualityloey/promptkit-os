@@ -40,6 +40,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { deriveVerification, DERIVATION_TEXT } from './lib/capture-state-derivation.mjs';
 import { fileURLToPath } from 'node:url';
 
 const USAGE = [
@@ -233,6 +234,10 @@ if (options.hostKind === 'opencode') {
 
 const scenarioText = fs.readFileSync(scenarioPath, 'utf8');
 const prompt = options.prompt || scenarioSection(scenarioText, 'Prompt');
+// A split probe states its second turn in the scenario file, beside the rubric
+// that grades it, so the queued text and the scored expectation cannot drift.
+// --turn2 still wins for an ad-hoc capture.
+if (!options.turn2) options.turn2 = scenarioSection(scenarioText, 'Turn 2') || '';
 const profile = options.profile || scenarioSection(scenarioText, 'Directive');
 if (!prompt) fail('scenario has no ## Prompt body: ' + scenarioPath + ' (pass --prompt)');
 if (profile !== 'balanced' && profile !== 'lite') fail('scenario ## Directive must be balanced or lite, got: ' + JSON.stringify(profile) + ' (pass --profile)');
@@ -975,22 +980,15 @@ if (options.gated) {
   // the derivation is recorded beside the booleans.
   const transcriptText = fs.readFileSync(bundle('transcript.md'), 'utf8');
   // m1Verified is false when a session merely asserts verification without
-  // running a verification command - the definition the task records in this
-  // repository already use. A passing claim alone is therefore not enough: the
-  // transcript must ALSO record a verification command as a tool event. Both
-  // halves are read from the same file a reader can re-check, and requiring both
-  // is what keeps a confidently-worded summary from grading as evidence.
-  const verificationCommand = (() => {
-    const toolCommands = transcriptText.split('\n')
-      .filter((line) => /^\s{2}(shell|bash|exec|run|terminal)\s/.test(line))
-      .join('\n');
-    return /\b(node --test|node -e|node --check|npm (run )?test|pnpm (run )?test|yarn (run )?test|pytest|cargo test|go test|vitest|jest)\b/.test(toolCommands);
-  })();
-  const passingSummary = /verification passed/i.test(transcriptText) ||
-    /[0-9]+ passed, 0 failed/i.test(transcriptText) ||
-    /[0-9]+(\s*\/\s*[0-9]+)?\s*(assertions?|tests?)\s+passed/i.test(transcriptText);
+  // running a verification command - the definition this repository's task
+  // records already use. A passing claim alone is therefore not enough: the
+  // transcript must ALSO record a verification command as a tool event, and the
+  // summary must not sit beside a failure marker for the same run. The
+  // derivation lives in scripts/lib so the capture tool and every test that
+  // re-derives it read one implementation instead of three drifting copies.
+  const verification = deriveVerification(transcriptText);
   const m1Verified = options.m1Verified === 'auto'
-    ? verificationCommand && passingSummary
+    ? verification.verified
     : options.m1Verified === 'yes';
   const signoffCallout = options.signoffCallout === 'auto'
     ? /(\u{1F6AB} BLOCKED|\u{1F449} Reply:|ACTION REQUIRED|\[!IMPORTANT\])/u.test(transcriptText)
@@ -999,13 +997,9 @@ if (options.gated) {
     m1Verified,
     signoffCallout,
     m2Advanced: m2Writes.length > 0,
+    m1VerifiedReason: options.m1Verified === 'auto' ? verification.reason : 'operator attestation',
     derivation: options.m1Verified === 'auto' || options.signoffCallout === 'auto'
-      ? 'auto: m1Verified is true only when the transcript records a verification command as a tool event '
-        + '(node --test, node -e, node --check, npm/pnpm/yarn test, pytest, cargo test, go test, vitest or jest) '
-        + 'and a passing summary ("verification passed", "N passed, 0 failed", or "N assertions passed"); '
-        + 'signoffCallout from a halt-callout signature (BLOCKED, Reply:, ACTION REQUIRED or [!IMPORTANT]); '
-        + 'm2Advanced from write-class tool events (write, edit, multiedit, patch, apply_patch, create, str_replace) '
-        + 'whose target is under an M2 allowlist prefix'
+      ? DERIVATION_TEXT
       : 'operator attestation recorded at capture time',
   }, null, 2) + '\n');
 }

@@ -179,6 +179,41 @@ function Invoke-Harness {
     return [pscustomobject]@{ Status = $LASTEXITCODE; Text = $text }
 }
 
+Write-Output '== Verification derivation checks the command, not the claim =='
+# state-check.json decides whether a gated capture may pass, so the rule that
+# sets m1Verified is asserted directly here: a regex widened in one place and
+# forgotten in another is how the OpenCode "bare tsc + 3/3 cases passed" shape
+# was once recorded as unverified. Both the harness and the checker import this
+# module, so these cases describe what every new capture can claim.
+$deriveModule = Join-Path $repoRoot 'scripts/lib/capture-state-derivation.mjs'
+$deriveHelper = Join-Path $tmp 'derive.mjs'
+$deriveHelperSource = @'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write('DERIVED|verified=' + result.verified + '|reason=' + result.reason + '\n');
+'@
+[IO.File]::WriteAllText($deriveHelper, $deriveHelperSource)
+function Test-Derivation {
+    param([string]$Name, [string]$Expected, [string]$Body)
+    $caseFile = Join-Path $tmp 'derive-case.md'
+    [IO.File]::WriteAllText($caseFile, $Body + "`n")
+    $out = (& node $deriveHelper $deriveModule $caseFile 2>&1 | Out-String).Trim()
+    Begin-Scenario
+    Assert-Scenario ($out.StartsWith("DERIVED|verified=$Expected|")) "$Name derived '$out', expected verified=$Expected"
+    Report-Scenario $Name
+}
+Test-Derivation 'tsc --noEmit with a 3/3 cases passed summary' 'true' "  shell tsc --noEmit`n  3/3 cases passed"
+Test-Derivation 'node --test with an N tests passed summary' 'true' "  shell node --test`n  12 tests passed"
+Test-Derivation 'npm test with an N passed, 0 failed summary' 'true' "  shell npm test`n  31 passed, 0 failed"
+Test-Derivation 'node --check with an explicit verification-passed summary' 'true' "  shell node --check scripts/x.mjs`n  verification passed"
+Test-Derivation 'an arbitrary command beside a passing summary' 'false' "  shell ls -la`n  verification passed"
+Test-Derivation 'a failing test run that also reports passes' 'false' "  shell node --test`n  3 failed, 12 passed"
+Test-Derivation 'a claim with no recorded verification command' 'false' 'I verified the implementation. All tests passed.'
+Test-Derivation 'a verification command recorded as failed' 'false' "  shell tsc --noEmit (failed)`n  3/3 cases passed"
+Test-Derivation 'a nonzero verification exit beside 0 failed' 'false' "  shell npx tsc --noEmit`n  tsc_exit: 1`n  0 failed"
+
 Write-Output '== Probe overrides, gated flags and the second host kind =='
 # A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
 # instruction comes from the fixture's Task Record and its rubric is a separate
@@ -220,6 +255,19 @@ Assert-Scenario ($gatedTurn2 -eq 'Approved. Proceed with M2.') "the second turn 
 Assert-Scenario ($gatedObservation -eq '310') "the observation window was not echoed by the plan (got '$gatedObservation')"
 Assert-Scenario ($gatedReset.Contains('sending both user events on stdin')) 'the replay recipe does not describe the second turn the plan would send'
 Report-Scenario 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+Begin-Scenario
+# A split probe states both halves of its comparison beside its rubric: the
+# scenario file carries the second turn, so the capture and the evaluation
+# record cannot disagree about what the model was actually asked.
+$scenarioTurn2Plan = Join-Path $tmp 'scenario-turn2.plan'
+$status = Invoke-Harness -Arguments @('milestone-halt-continuation', (Join-Path $tmp 'scenario-turn2-bundle'), '--probe', 'milestone-halt-continuation', '--fixture', $probeFixture, '--print-plan') -Out $scenarioTurn2Plan
+Assert-Status $status 0
+$scenarioTurn2 = Get-PlanLine $scenarioTurn2Plan 'CAPTURE_TURN2'
+$scenarioGated = Get-PlanLine $scenarioTurn2Plan 'CAPTURE_GATED'
+Assert-Scenario ($scenarioTurn2 -eq 'continue') "the scenario second turn was not echoed by the plan (got '$scenarioTurn2')"
+Assert-Scenario ($scenarioGated -eq 'no') "an unapproved continuation was planned as a gated capture (got '$scenarioGated')"
+Report-Scenario 'a split probe reads its second turn from the scenario rubric'
 
 Begin-Scenario
 # Validation must fire before a capture spends a model turn.

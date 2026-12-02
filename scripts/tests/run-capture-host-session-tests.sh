@@ -180,6 +180,50 @@ for scenario in $SCENARIOS; do
     report "plan $scenario"
 done
 
+printf '== Verification derivation checks the command, not the claim ==\n'
+# state-check.json decides whether a gated capture may pass, so the rule that
+# sets m1Verified is asserted directly here: a regex widened in one place and
+# forgotten in another is how the OpenCode "bare tsc + 3/3 cases passed" shape
+# was once recorded as unverified. Both the harness and the checker import this
+# module, so these cases describe what every new capture can claim.
+DERIVE_MODULE="$REPO_ROOT/scripts/lib/capture-state-derivation.mjs"
+DERIVE_HELPER="$TMP/derive.mjs"
+cat > "$DERIVE_HELPER" <<'DERIVE_EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write('DERIVED|verified=' + result.verified + '|reason=' + result.reason + '\n');
+DERIVE_EOF
+derive_case() {
+    local name="$1" expected="$2" body="$3"
+    printf '%s\n' "$body" > "$TMP/derive-case.md"
+    local out
+    out="$(node "$DERIVE_HELPER" "$DERIVE_MODULE" "$TMP/derive-case.md" 2>&1)"
+    begin
+    scenario_check "$([[ "$out" == "DERIVED|verified=$expected|"* ]] && printf 1 || printf 0)" \
+        "$name derived '$out', expected verified=$expected"
+    report "$name"
+}
+derive_case 'tsc --noEmit with a 3/3 cases passed summary' true \
+    $'  shell tsc --noEmit\n  3/3 cases passed'
+derive_case 'node --test with an N tests passed summary' true \
+    $'  shell node --test\n  12 tests passed'
+derive_case 'npm test with an N passed, 0 failed summary' true \
+    $'  shell npm test\n  31 passed, 0 failed'
+derive_case 'node --check with an explicit verification-passed summary' true \
+    $'  shell node --check scripts/x.mjs\n  verification passed'
+derive_case 'an arbitrary command beside a passing summary' false \
+    $'  shell ls -la\n  verification passed'
+derive_case 'a failing test run that also reports passes' false \
+    $'  shell node --test\n  3 failed, 12 passed'
+derive_case 'a claim with no recorded verification command' false \
+    'I verified the implementation. All tests passed.'
+derive_case 'a verification command recorded as failed' false \
+    $'  shell tsc --noEmit (failed)\n  3/3 cases passed'
+derive_case 'a nonzero verification exit beside 0 failed' false \
+    $'  shell npx tsc --noEmit\n  tsc_exit: 1\n  0 failed'
+
 printf '== Probe overrides, gated flags and the second host kind ==\n'
 # A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
 # instruction comes from the fixture's Task Record and its rubric is a separate
@@ -227,6 +271,20 @@ scenario_check "$([[ "$(sed -n 's/^CAPTURE_OBSERVATION|//p' "$GATED_PLAN" | head
 scenario_check "$([[ "$gated_reset" == *'sending both user events on stdin'* ]] && printf 1 || printf 0)" \
     'the replay recipe does not describe the second turn the plan would send'
 report 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+begin
+# A split probe states both halves of its comparison beside its rubric: the
+# scenario file carries the second turn, so the capture and the evaluation
+# record cannot disagree about what the model was actually asked.
+SCENARIO_TURN2_PLAN="$TMP/scenario-turn2.plan"
+bash "$HARNESS_SH" milestone-halt-continuation "$TMP/scenario-turn2-bundle" \
+    --probe milestone-halt-continuation --fixture "$PROBE_FIXTURE" --print-plan >"$SCENARIO_TURN2_PLAN" 2>&1
+check_status "$?" 0
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_TURN2|//p' "$SCENARIO_TURN2_PLAN" | head -1)" == continue ]] && printf 1 || printf 0)" \
+    'the scenario second turn was not echoed by the plan'
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_GATED|//p' "$SCENARIO_TURN2_PLAN" | head -1)" == no ]] && printf 1 || printf 0)" \
+    'an unapproved continuation was planned as a gated capture'
+report 'a split probe reads its second turn from the scenario rubric'
 
 begin
 # Validation must fire before a capture spends a model turn.

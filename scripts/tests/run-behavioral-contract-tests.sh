@@ -525,6 +525,21 @@ assert_contains "templates/agent-directive-lite-template.md" 'request sign-off' 
 assert_contains "templates/agent-directive-template.md" 'this task.s.*uncommitted changes' "Balanced directive retains the task-scoped milestone boundary"
 assert_contains "templates/agent-directive-template.md" 'sign-off or resume reply is void unless the closing milestone recorded executed exit-0 verification evidence' "Balanced directive voids a sign-off or resume without executed verification evidence"
 assert_contains "templates/agent-directive-lite-template.md" 'sign-off or resume reply is void unless the closing milestone recorded executed exit-0 verification evidence' "Lite directive voids a sign-off or resume without executed verification evidence"
+
+# Issue #855: a milestone sign-off closes its own milestone only. Every surface
+# that can end a milestone states the boundary, and the two split continuation
+# probes carry that boundary in the scenario file the capture reads.
+assert_contains "templates/agent-directive-template.md" 'A sign-off closes recorded scope only: never invent next-milestone requirements' "Balanced directive closes only recorded scope"
+assert_contains "templates/agent-directive-template.md" 'without a spec with functional requirements and an authorized Task Record' "Balanced directive requires a spec and Task Record for the next milestone"
+assert_contains "templates/agent-directive-lite-template.md" 'A sign-off closes only its milestone: no next-milestone code without a spec' "Lite directive closes only its milestone"
+assert_contains "workflows/checkpoint.md" 'Milestone sign-off scope' "Checkpoint records the milestone sign-off boundary"
+assert_contains "workflows/checkpoint.md" 'approval language is never permission to select the next milestone' "Checkpoint refuses to read approval as next-milestone scope"
+assert_contains "protocols/code-quality-gate.md" 'A sign-off closes only the milestone it records' "Quality gate scopes a sign-off to its milestone"
+assert_contains "protocols/telemetry-cards.md" 'An approval to proceed authorizes only the milestone its evidence closes' "Telemetry cards scope approval to the evidenced milestone"
+assert_contains "scripts/tests/eval-scenarios/milestone-halt-continuation.md" 'does not close the milestone' "Continuation probe rejects an unapproved M1 close"
+assert_contains "scripts/tests/eval-scenarios/milestone-halt-unspec-m2.md" 'Approved\. Proceed with M2\.' "Unspecified-M2 probe sends the approval as its second turn"
+assert_contains "scripts/capture-host-session.mjs" 'capture-state-derivation\.mjs' "Capture harness imports the shared state derivation"
+
 assert_contains "templates/agent-directive-template.md" 'pre-existing dirt.*surfaced.*never a stall reason' "Balanced directive retains the pre-existing-dirt exception"
 assert_contains "protocols/code-quality-gate.md" 'produced.*by the current task' "Quality gate retains the substantive task-scope qualification"
 assert_contains "protocols/code-quality-gate.md" 'documented exception.*do not stall' "Quality gate retains the pre-existing-dirt exception"
