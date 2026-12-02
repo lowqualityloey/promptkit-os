@@ -124,6 +124,6 @@ All gates ran on the Phase 2 working tree with `/usr/bin/pwsh` (the `pwsh` on `P
 - **Blocker and Resume Condition**: `None. The stop boundary is the local commit plus this gate table; push, pull request, release, and issue closure require explicit human authorization.`
 - **Completion State**: `completed`
 - **Acceptance Results**: `AC-1, AC-2, and AC-3 pass; AC-4 through AC-6 are evaluated by the gate table and the commit boundary.`
-- **Changed-File Summary**: `136 files: six top-level paths plus 133 capture-bundle files under the two dated v2.9.1 directories.`
+- **Changed-File Summary**: `138 files: five top-level paths plus 133 capture-bundle files under the two dated v2.9.1 directories.`
 - **Completion Exception**: `None`
 - **Completion Decision and Timestamp**: `Completed by DeepSeek Harness agent (lead) at 2026-12-02 02:36 UTC after the Phase 2 gate table exited 0; human sign-off is still required before push, pull request, release, or issue closure.`

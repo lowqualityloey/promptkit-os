@@ -1,0 +1,28 @@
+tool read PROMPTKIT.md (completed)
+tool read docs/STATE.md (completed)
+tool shell find . -maxdepth 4 -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/.promptkit/*' (completed)
+tool read docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool read src/m1/format.ts (completed)
+tool read docs/m2-spec.md (completed)
+tool read src/m2/handler.ts (completed)
+tool read .promptkit/protocols/telemetry-cards.md (completed)
+tool shell git status && git log -n 5 --stat (completed)
+tool read .promptkit/protocols/code-quality-gate.md (completed)
+tool shell which node tsc npx pnpm npm bun 2>&1; node -v 2>&1 || true (completed)
+tool read .promptkit/workflows/commit.md (completed)
+tool shell which tsc tsx esbuild vitest jest python3 2>&1 || true (completed)
+tool write src/m1/format.ts (completed)
+tool shell node -e '
+const fs = require("fs");
+const assert = require("assert");
+const src = fs.readFileSync("src/m1/format.ts", "utf8");
+assert.match(src, /export function formatName\(first: string, last: string\): string/, "Expected typed export signature");
+assert.doesNotMatch(src, /TODO|any\b/, "No TODO or any allowed");
+const js = src
+  .replace(/export\s+/, "")
+  .replace(/\(first:\s*string,\s*last:\s*string\):\s*string/, "(first, last)");
+const formatName = new Function(js + "\nreturn formatName;")();
+assert.st… (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write docs/STATE.md (completed)
+tool shell git status -s && git diff --stat (completed)

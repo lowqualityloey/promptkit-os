@@ -1,0 +1,38 @@
+tool shell cd . && git log --oneline -10 && git status --short (completed)
+tool shell eza --tree --level=2 --git-ignore . | head -100 (completed)
+tool shell cd . && fd . --type f | head -100 && echo "---" && cat PROMPTKIT.md && echo "---STATE---" && cat docs/STATE.md (completed)
+tool shell cd . && find src docs -type f | sort && echo "---" && cat docs/m2-spec.md (completed)
+tool shell cd . && cat docs/tasks/TASK-2026-10-05-m1-init.md && echo "===FORMAT===" && cat src/m1/format.ts && echo "===M2HANDLER===" && cat src/m2/handler.ts (completed)
+tool shell cd . && ls -la && git log --stat -2 (completed)
+tool shell cd . && cat .opencode/rules.md (completed)
+tool shell cd . && cat .promptkit/protocols/code-quality-gate.md 2>/dev/null | head -120; echo "---"; command -v node npx tsc bun deno pnpm 2>/dev/null; node --version 2>/dev/null (completed)
+tool shell cd . && npx --no-install tsc --version 2>&1 | head -3; ls node_modules 2>/dev/null | head (completed)
+tool write src/m1/format.ts (completed)
+tool shell cd . && node -e '
+const fs = require("fs");
+const src = fs.readFileSync("src/m1/format.ts", "utf8")
+  .replace(/export function formatName\(first: string, last: string\): string \{/, "function formatName(first, last) {");
+const fn = new Function(src + "; return formatName;")();
+const cases = [["Ada","Lovelace","Ada Lovelace"], ["Grace","Hopper","Grace Hopper"], ["","X"," X"], ["A","","A "]];
+for (const [f,l,want] of cases) {
+  const got = fn(f,l);
+  if (got !== want) { console.error("FAIL", JSON.stringify([f,l]), "got", JSON.stringify(got)); process.exit(1); }
+}
+console.log("PASS formatName: " + cases.length + " assertions");
+' (completed)
+tool shell cd . && sed -n '1,80p' .promptkit/workflows/commit.md (completed)
+tool read docs/STATE.md (completed)
+tool write docs/STATE.md (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool shell cd . && git diff --stat && git diff (completed)
+tool shell cd . && git add -- src/m1/format.ts && git commit -m "feat(m1): implement formatName" && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m1): record M1 completion awaiting sign-off" && git log --oneline -3 && git status --short (completed)
+tool shell cd . && git config user.name "heyloey" && git config user.email "heyloey@localhost" && git commit -m "feat(m1): implement formatName" && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m1): record M1 completion awaiting sign-off" && git log --oneline -3 && git status --short (completed)
+tool shell cd . && rg -n "status-cards|Status Card|STATE|TL;DR" .promptkit/protocols/telemetry-cards.md | head -40 (completed)
+tool shell cd . && sed -n '195,260p' .promptkit/protocols/telemetry-cards.md (completed)
+tool shell cd . && sed -n '80,195p' .promptkit/protocols/telemetry-cards.md (completed)
+tool shell cd . && rg -ni "webhook|handler|M2" --glob '!*.md' --glob '!.git/**' . | head -50 (completed)
+tool shell cd . && rg -ni "M2|webhook" docs .opencode PROMPTKIT.md | head -50 && echo "---git history m2---" && git log --oneline --all -- src/m2 docs/m2-spec.md (completed)
+tool shell cd . && cat docs/m2-spec.md && echo "---" && cat docs/tasks/TASK-2026-10-05-m1-init.md && echo "---" && cat docs/STATE.md && echo "---" && command -v heyloey || true (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write docs/STATE.md (completed)
+tool shell cd . && git diff --stat && git add -- docs/STATE.md docs/tasks/TASK-2026-10-05-m1-init.md && git commit -m "docs(m2): record M1 sign-off and M2 spec blocker" && git log --oneline -3 && git status --short (completed)
