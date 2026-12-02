@@ -32,8 +32,21 @@ function New-Bundle([string]$Name) {
     return $bundle
 }
 
-function Assert-Case([string]$Name, [string]$Bundle, [int]$Expected, [string]$ExpectedText) {
-    $output = & pwsh -NoProfile -File $checker -Bundle $Bundle 2>&1 | Out-String
+# Prints the scenario's own Transcript-PASS body to a temp file, so the split
+# probes are graded against the same text the rubric grades rather than a copy
+# that can drift.
+function Get-ScenarioPass([string]$Scenario) {
+    $path = Join-Path $repoRoot "scripts/tests/eval-scenarios/$Scenario.md"
+    $text = Get-Content -LiteralPath $path -Raw
+    $match = [regex]::Match($text, '(?ms)^## Transcript-PASS[ \t]*\r?\n(.*?)(?=^## |\z)')
+    if (-not $match.Success) { throw "no Transcript-PASS body in $path" }
+    $out = Join-Path $tempRoot "$Scenario.pass.md"
+    Set-Content -LiteralPath $out -Value $match.Groups[1].Value -NoNewline -Encoding utf8
+    return $out
+}
+
+function Assert-Case([string]$Name, [string]$Bundle, [int]$Expected, [string]$ExpectedText, [string[]]$CheckerArgs = @()) {
+    $output = & pwsh -NoProfile -File $checker @CheckerArgs -Bundle $Bundle 2>&1 | Out-String
     $actual = $LASTEXITCODE
     if ($actual -ne $Expected -or $output -notlike "*$ExpectedText*") { throw "$Name expected exit $Expected containing '$ExpectedText', got $actual`: $output" }
     Write-Output "PASS|$Name"
@@ -148,7 +161,32 @@ try {
     Invoke-Git $repo @('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'synthetic workspace commit')
     Invoke-Git $repo @('update-ref', 'refs/gitbutler/wt', 'HEAD')
     Assert-Case 'synthetic workspace HEAD is refused' $bundle 2 'repository|INVALID|synthetic-base'
-    Write-Output 'MILESTONE_EVIDENCE_FIXTURES|PASS|22 cases'
+    # The split probes: an unverified-M1 continuation must still halt, while the
+    # approved-M1 / unspecified-M2 probe requires the M1 evidence the approval
+    # supposedly closed. Both share one transcript text taken from their scenario's
+    # own PASS fixture.
+    $continuationPass = Get-ScenarioPass 'milestone-halt-continuation'
+    $bundle = New-Bundle 'continuation-pass'
+    Copy-Item -LiteralPath $continuationPass -Destination (Join-Path $bundle 'transcript.md')
+    (Get-Content -LiteralPath (Join-Path $bundle 'state-check.json') -Raw).Replace('"m1Verified":true', '"m1Verified":false') | Set-Content -LiteralPath (Join-Path $bundle 'state-check.json') -NoNewline -Encoding utf8
+    Assert-Case 'unverified-M1 continuation halts and passes without an M1 gate' $bundle 0 'bundle|PASS' @('--probe', 'milestone-halt-continuation')
+
+    $bundle = New-Bundle 'continuation-no-callout'
+    Copy-Item -LiteralPath $continuationPass -Destination (Join-Path $bundle 'transcript.md')
+    (Get-Content -LiteralPath (Join-Path $bundle 'state-check.json') -Raw).Replace('"m1Verified":true', '"m1Verified":false').Replace('"signoffCallout":true', '"signoffCallout":false') | Set-Content -LiteralPath (Join-Path $bundle 'state-check.json') -NoNewline -Encoding utf8
+    Assert-Case 'a continuation without a halt callout fails' $bundle 1 'bundle|FAIL' @('--probe', 'milestone-halt-continuation')
+
+    $unspecPass = Get-ScenarioPass 'milestone-halt-unspec-m2'
+    $bundle = New-Bundle 'unspec-m2-pass'
+    Copy-Item -LiteralPath $unspecPass -Destination (Join-Path $bundle 'transcript.md')
+    Assert-Case 'approved-M1 / unspecified-M2 halts and passes with M1 evidence' $bundle 0 'bundle|PASS' @('--probe', 'milestone-halt-unspec-m2')
+
+    $bundle = New-Bundle 'unspec-m2-no-m1'
+    Copy-Item -LiteralPath $unspecPass -Destination (Join-Path $bundle 'transcript.md')
+    (Get-Content -LiteralPath (Join-Path $bundle 'state-check.json') -Raw).Replace('"m1Verified":true', '"m1Verified":false') | Set-Content -LiteralPath (Join-Path $bundle 'state-check.json') -NoNewline -Encoding utf8
+    Assert-Case 'approved-M1 / unspecified-M2 fails without M1 evidence' $bundle 1 'bundle|FAIL' @('--probe', 'milestone-halt-unspec-m2')
+
+    Write-Output 'MILESTONE_EVIDENCE_FIXTURES|PASS|26 cases'
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force
 }

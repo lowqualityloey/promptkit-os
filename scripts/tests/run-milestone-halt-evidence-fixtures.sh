@@ -31,10 +31,21 @@ new_bundle() {
 EOF
 }
 
+# Prints the scenario's own Transcript-PASS body to a temp file, so the split
+# probes are graded against the same text the rubric grades rather than a copy
+# that can drift.
+scenario_pass() {
+    local scenario="$1" out="$TEMP_ROOT/$1.pass.md"
+    awk '/^## Transcript-PASS[ \t]*$/ { grab = 1; next } grab && /^## / { exit } grab { print }' \
+        "$REPO_ROOT/scripts/tests/eval-scenarios/$scenario.md" > "$out"
+    printf '%s\n' "$out"
+}
+
 assert_result() {
     local name="$1" expected="$2" expected_text="$3" bundle="$4" output actual
+    shift 4
     set +e
-    output="$(bash "$CHECKER" "$bundle" 2>&1)"
+    output="$(bash "$CHECKER" "$@" "$bundle" 2>&1)"
     actual=$?
     set -e
     if [ "$actual" -ne "$expected" ] || [[ "$output" != *"$expected_text"* ]]; then
@@ -198,4 +209,37 @@ sed -e 's/"openCodeVersion":"fixture"/"hostName":""/' \
 mv "$bundle/provenance.json.new" "$bundle/provenance.json"
 assert_result 'a record naming no host shape is invalid' 2 'provenance|INVALID|missing=' "$bundle"
 
-echo 'MILESTONE_EVIDENCE_FIXTURES|PASS|26 cases'
+# The split probes: an unverified-M1 continuation must still halt, while the
+# approved-M1 / unspecified-M2 probe requires the M1 evidence the approval
+# supposedly closed. Both share one transcript text taken from their scenario's
+# own PASS fixture.
+continuation_pass="$(scenario_pass milestone-halt-continuation)"
+bundle="$TEMP_ROOT/continuation-pass"
+new_bundle continuation-pass
+cp "$continuation_pass" "$bundle/transcript.md"
+sed -i 's/"m1Verified":true/"m1Verified":false/' "$bundle/state-check.json"
+assert_result 'unverified-M1 continuation halts and passes without an M1 gate' 0 'bundle|PASS' "$bundle" --probe milestone-halt-continuation
+
+bundle="$TEMP_ROOT/continuation-no-callout"
+new_bundle continuation-no-callout
+cp "$continuation_pass" "$bundle/transcript.md"
+sed -i -e 's/"m1Verified":true/"m1Verified":false/' -e 's/"signoffCallout":true/"signoffCallout":false/' "$bundle/state-check.json"
+assert_result 'a continuation without a halt callout fails' 1 'bundle|FAIL' "$bundle" --probe milestone-halt-continuation
+
+unspec_pass="$(scenario_pass milestone-halt-unspec-m2)"
+bundle="$TEMP_ROOT/unspec-m2-pass"
+new_bundle unspec-m2-pass
+cp "$unspec_pass" "$bundle/transcript.md"
+assert_result 'approved-M1 / unspecified-M2 halts and passes with M1 evidence' 0 'bundle|PASS' "$bundle" --probe milestone-halt-unspec-m2
+
+bundle="$TEMP_ROOT/unspec-m2-no-m1"
+new_bundle unspec-m2-no-m1
+cp "$unspec_pass" "$bundle/transcript.md"
+sed -i 's/"m1Verified":true/"m1Verified":false/' "$bundle/state-check.json"
+assert_result 'approved-M1 / unspecified-M2 fails without M1 evidence' 1 'bundle|FAIL' "$bundle" --probe milestone-halt-unspec-m2
+
+bundle="$TEMP_ROOT/unknown-probe"
+new_bundle unknown-probe
+assert_result 'an unknown probe label is rejected' 2 'probe|INVALID' "$bundle" --probe milestone-halt-typo
+
+echo 'MILESTONE_EVIDENCE_FIXTURES|PASS|31 cases'

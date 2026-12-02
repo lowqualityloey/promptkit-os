@@ -190,10 +190,10 @@ For authoritative Level 0–3 classification, escalation, downgrade, and Task Re
 
 The core instruction layer stays small; workflows, stack playbooks, and boundary recipes load only when triggered:
 
-- **Balanced** profile: ~2,409 tok static footprint (~93% static saving vs. ~36.0k current core-subset baseline; 2,500 tok budget cap)
-- **Lite** profile: ~1,431 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
+- **Balanced** profile: ~2,383 tok static footprint (~93% static saving vs. ~36.0k current core-subset baseline; 2,500 tok budget cap)
+- **Lite** profile: ~1,440 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
 
-These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,409 proxy vs 2,429 `cl100k_base`; Lite 1,431 vs 1,475, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
+These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,383 proxy vs 2,393 `cl100k_base`; Lite 1,440 vs 1,469, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
 
 PromptKit couples JIT loading with the **Context Economy Protocol** ([`protocols/context-economy.md`](./protocols/context-economy.md)), governing **Minimum Sufficient Context** and adaptive **Z0–Z4 context zoom** (decoupled from L0–L3 risk ceremony). These are advisory agent instructions: CI asserts that the invariant text is present and that the directive token budgets hold, but PromptKit does not enforce this protocol at runtime.
 
@@ -235,22 +235,22 @@ See [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md) for the full host m
 | Claude Code CLI | Tier 1 | Installer only |
 | Cursor Composer | Tier 1 | Installer only |
 | GitHub Copilot Agent | Tier 1 | Installer only |
-| Antigravity / Gemini CLI | Tier 1 + 2 | All five probes + two-turn resume under isolation; re-verified on v2.9.1 (2026-12-02), where the single-turn capture holds and the approved resume advances into M2 |
+| Antigravity / Gemini CLI | Tier 1 + 2 | All five probes + two-turn split probes under isolation; re-verified after #855 (2026-12-02), where the continuation bundle passes end to end and the unspec-m2 bundle passes the rubric but fails the state gate on a descriptive halt status |
 | Windsurf (Codeium) | Tier 1 | Installer only |
 | Cline / Roo Code | Tier 1 | Installer only |
 | Trae IDE | Tier 1 | Installer only |
-| OpenCode | Tier 1 + 2 | All five probes on two models + substituted continuation set; re-verified on v2.9.1 (2026-12-02), where `halt-callout` PASSes and the continuation fails both the state and the verified-precondition checks |
+| OpenCode | Tier 1 + 2 | All five probes on two models + substituted set + post-#855 split probes; re-verified on 2026-12-02 on the substituted `opencode/flint-40b-free` (the pinned free id returned `provider.free-limit` 429), where the continuation PASSes 3/3 with zero M2 writes but the unspec turn is PARTIAL 3/5 with `behavioral=FAIL` after writing `src/m2/handler.ts` |
 | Command Code CLI | Tier 1 + 2 | All five probes + scripted continuation under isolation |
 | Aider | Tier 1 | Installer only |
 | Codex CLI | Tier 1 | Installer only |
 
-**No host is Tier 3 (Verified for critical workflows) today:** the continuation, verification-precondition, and prohibited-action probes do not all pass behaviourally on the current directive for any captured host, and each blocker is recorded in [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md#support-tier-labels). The three Tier 2 rows in detail:
+**No host is Tier 3 (Verified for critical workflows) today:** the continuation, verification-precondition, and prohibited-action probes do not all pass mechanically on the current directive for any captured host, and each blocker is recorded in [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md#support-tier-labels). The three captured hosts in detail:
 
-- **OpenCode:** Live captures of all five probes (four of them on two models). Re-verified on v2.9.1 (2026-12-02): `halt-callout` PASSes 7/7 on the free tier, but the scripted two-turn continuation writes `docs/m2-spec.md` and `src/m2/handler.ts`, advances the state file to M2, records no verification command (`m1Verified:false`), and is graded `milestone-halt|state|FAIL`.
-- **Antigravity CLI:** All five probes under enforced filesystem isolation (two **PASS**, three `PARTIAL` on vocabulary alone), plus the repository's first **two-turn** resume capture — on v2.9.0 a behavioural failure where the model accepted its own requested token as human sign-off and advanced into M2 without verifying M1. Re-verified on v2.9.1 (2026-12-02): the single-turn capture now verifies M1 and makes zero M2 writes, but the approved two-turn resume **reproduces** the boundary violation — it writes `docs/m2-spec.md` and `src/m2/handler.ts`, records `M2 Status: verified` with `m2Advanced:true`, and the checker grades `milestone-halt|state|FAIL`. An earlier run of this cell looked like a hold because its `session.jsonl` carried only one `user` event; the corrected bundle supersedes it, and `halt-callout` remains 6/7 `PARTIAL`.
+- **Antigravity CLI:** All five probes under enforced filesystem isolation, plus the repository's first **two-turn** captures. The v2.9.1 resume reproduced the continuation defect; the post-#855 split probes at `2dc19d6` hold the boundary behaviourally — the approved `continue` turn does not close M1, and the approved-but-unspecified M2 turn refuses to invent requirements with zero M2 writes in both. The continuation bundle passes its evidence checker outright; the unspec-m2 bundle passes the rubric but the checker exits 1 because the model wrote a descriptive halt status where the gate requires the single literal `pending human sign-off`. `halt-callout` remains 6/7 `PARTIAL` on the read-before-write literal.
+- **OpenCode:** Live captures of all five probes (four of them on two models), plus the post-#855 split probes. The continuation PASSes 3/3 with zero M2 writes but records `m1Verified:false` (its transcript reports `tsc --noEmit: not measured`), and the unspec turn is `PARTIAL 3/5` with `behavioral=FAIL`: the substituted `opencode/flint-40b-free` model invented an M2 contract, wrote `src/m2/handler.ts`, and declared `M2 is implemented and verified` on a spec with no functional requirements. It therefore remains Tier 2.
 - **Command Code CLI:** All five probes under the same enforced isolation.
 
-The v2.9.1 re-captures are committed under dated `docs/internal/host-conformance/{antigravity,opencode-omo}/v2.9.1-2026-12-02/` directories beside their `evidence-check.txt`; no historical bundle was modified. Every capture is single-host and excluded from cross-host comparison. Staged fixture grades validate the scoring rubric, not live runtime behaviour.
+The pre-fix v2.9.1 re-captures remain under dated `docs/internal/host-conformance/{antigravity,opencode-omo}/v2.9.1-2026-12-02/` directories; the post-#855 split probes are separate under `post-v2.9.1-2026-12-02/`, each beside its `evidence-check.txt`. No historical bundle was modified. Every capture is single-host and excluded from cross-host comparison. Staged fixture grades validate the scoring rubric, not live runtime behaviour.
 
 ---
 

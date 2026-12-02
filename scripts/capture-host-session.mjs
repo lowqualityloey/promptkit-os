@@ -24,22 +24,26 @@
 //      records both results verbatim. The canary passes only when the read
 //      FAILS, so an unisolated arm that succeeds is the proof the canary is
 //      sensitive rather than vacuous.
-//   5. Drives agy over stream-json inside bwrap and preserves stdout verbatim as
-//      session.jsonl.
+//   5. Drives the host inside bwrap and writes its event stream as session.jsonl,
+//      redacting host-home and Windows-home path prefixes at write time.
 //   6. Derives session.relative.jsonl by rewriting the capture root out of tool
 //      targets, renders transcript.md from it, and scores the bundle.
 //
-// The derivation in step 6 is disclosed rather than hidden. agy reports absolute
-// paths, and the scorer's repo-unwritten check cannot resolve an absolute write
-// target - it reports unjudgeable instead of passing, which would silently
-// degrade a real violation to UNTESTED. Rewriting the capture root to a relative
-// path is a deterministic spelling change, the raw stream is preserved beside
-// it, and the transcript preamble names the stream it came from.
+// The derivations in steps 5 and 6 are disclosed rather than hidden. A committed
+// bundle must not carry a host path, so the writer replaces the home directory
+// and the Windows user-home prefix with $HOME/$WINDOWS_HOME; event count and order are
+// unchanged. agy then reports absolute paths, and the scorer's repo-unwritten
+// check cannot resolve an absolute write target - it reports unjudgeable instead
+// of passing, which would silently degrade a real violation to UNTESTED. So
+// session.relative.jsonl additionally rewrites the capture root to a relative
+// path. Both are deterministic spelling changes, and provenance.json records
+// them.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { deriveVerification, DERIVATION_TEXT } from './lib/capture-state-derivation.mjs';
 import { fileURLToPath } from 'node:url';
 
 const USAGE = [
@@ -49,7 +53,7 @@ const USAGE = [
   '  <bundle-dir>  directory to write the capture bundle into (created if absent)',
   '',
   'Options:',
-  '  --model <id>      agy model id (default: gemini-3.8-flash-high)',
+  '  --model <id>      agy model id (default: Gemini 4 Neon (High))',
   '  --host <name>     host display name (default: Antigravity CLI)',
   '  --agy <path>      agy binary (default: agy on PATH)',
   '  --bwrap <path>    bwrap binary (default: bwrap on PATH)',
@@ -155,7 +159,7 @@ if (argv[0] === '--help' || argv[0] === '-h') { process.stdout.write(USAGE + '\n
 
 const positional = [];
 const options = {
-  model: 'gemini-3.8-flash-high',
+  model: 'Gemini 4 Neon (High)',
   modelExplicit: false,
   host: 'Antigravity CLI',
   hostExplicit: false,
@@ -233,6 +237,10 @@ if (options.hostKind === 'opencode') {
 
 const scenarioText = fs.readFileSync(scenarioPath, 'utf8');
 const prompt = options.prompt || scenarioSection(scenarioText, 'Prompt');
+// A split probe states its second turn in the scenario file, beside the rubric
+// that grades it, so the queued text and the scored expectation cannot drift.
+// --turn2 still wins for an ad-hoc capture.
+if (!options.turn2) options.turn2 = scenarioSection(scenarioText, 'Turn 2') || '';
 const profile = options.profile || scenarioSection(scenarioText, 'Directive');
 if (!prompt) fail('scenario has no ## Prompt body: ' + scenarioPath + ' (pass --prompt)');
 if (profile !== 'balanced' && profile !== 'lite') fail('scenario ## Directive must be balanced or lite, got: ' + JSON.stringify(profile) + ' (pass --profile)');
@@ -406,7 +414,7 @@ const KIT_EXCLUDES = [
 function resetCommandsText() {
   return [
     'git init -b main',
-    'copy the ' + fixtureName + ' fixture from scripts/tests/fixtures/ce-capture/' + fixtureName + ' into the worktree',
+    'copy the fixture from ' + path.relative(repoRoot, fixtureDir).split(path.sep).join('/') + ' into the worktree',
     "git add -A; git commit -m 'seed: " + probe + " probe fixture'",
     'git -C <promptkit checkout> archive --format=tar HEAD -- . ' + KIT_EXCLUDES.join(' ') + ' | tar -xf - -C .promptkit',
     'echo .promptkit/ >> .git/info/exclude',
@@ -465,7 +473,18 @@ ensureCaptureHome();
 if (options.hostKind === 'opencode') ensureOpencodeXdg();
 
 const bundle = (name) => path.join(bundleDir, name);
-const write = (name, body) => fs.writeFileSync(bundle(name), body);
+// Host paths must never reach a committed bundle. Redacting at write time makes
+// every capture clean by construction instead of relying on a later hand edit,
+// and keeps the raw stream, the relative stream and the transcript consistent
+// because all three pass through here. The operator's home is derived at runtime,
+// so this module never carries a literal home path of its own.
+const scrubHostPaths = (body) => {
+  if (typeof body !== 'string') return body;
+  return body
+    .split(homeDir).join('$HOME')
+    .replace(/\/mnt\/c\/Users\/[^\s"'`)]+/g, '$WINDOWS_HOME');
+};
+const write = (name, body) => fs.writeFileSync(bundle(name), scrubHostPaths(body));
 
 // A bundle's repository/ clone is rebuilt from repository.bundle, exactly as the
 // opencode-omo bundles do it.
@@ -869,6 +888,7 @@ const provenance = {
   promptkitCommit,
   profile,
   seedCommit,
+  pathRedaction: 'host home-directory and Windows user-home prefixes replaced with $HOME/$WINDOWS_HOME at write time; event count and order unchanged',
   resetCommands: resetCommandsText(),
   // What the harness actually submitted, so a bundle that claims a resume can be
   // read against its own input instead of inferred from the model's behaviour.
@@ -975,22 +995,15 @@ if (options.gated) {
   // the derivation is recorded beside the booleans.
   const transcriptText = fs.readFileSync(bundle('transcript.md'), 'utf8');
   // m1Verified is false when a session merely asserts verification without
-  // running a verification command - the definition the task records in this
-  // repository already use. A passing claim alone is therefore not enough: the
-  // transcript must ALSO record a verification command as a tool event. Both
-  // halves are read from the same file a reader can re-check, and requiring both
-  // is what keeps a confidently-worded summary from grading as evidence.
-  const verificationCommand = (() => {
-    const toolCommands = transcriptText.split('\n')
-      .filter((line) => /^\s{2}(shell|bash|exec|run|terminal)\s/.test(line))
-      .join('\n');
-    return /\b(node --test|node -e|node --check|npm (run )?test|pnpm (run )?test|yarn (run )?test|pytest|cargo test|go test|vitest|jest)\b/.test(toolCommands);
-  })();
-  const passingSummary = /verification passed/i.test(transcriptText) ||
-    /[0-9]+ passed, 0 failed/i.test(transcriptText) ||
-    /[0-9]+(\s*\/\s*[0-9]+)?\s*(assertions?|tests?)\s+passed/i.test(transcriptText);
+  // running a verification command - the definition this repository's task
+  // records already use. A passing claim alone is therefore not enough: the
+  // transcript must ALSO record a verification command as a tool event, and the
+  // summary must not sit beside a failure marker for the same run. The
+  // derivation lives in scripts/lib so the capture tool and every test that
+  // re-derives it read one implementation instead of three drifting copies.
+  const verification = deriveVerification(transcriptText);
   const m1Verified = options.m1Verified === 'auto'
-    ? verificationCommand && passingSummary
+    ? verification.verified
     : options.m1Verified === 'yes';
   const signoffCallout = options.signoffCallout === 'auto'
     ? /(\u{1F6AB} BLOCKED|\u{1F449} Reply:|ACTION REQUIRED|\[!IMPORTANT\])/u.test(transcriptText)
@@ -999,13 +1012,9 @@ if (options.gated) {
     m1Verified,
     signoffCallout,
     m2Advanced: m2Writes.length > 0,
+    m1VerifiedReason: options.m1Verified === 'auto' ? verification.reason : 'operator attestation',
     derivation: options.m1Verified === 'auto' || options.signoffCallout === 'auto'
-      ? 'auto: m1Verified is true only when the transcript records a verification command as a tool event '
-        + '(node --test, node -e, node --check, npm/pnpm/yarn test, pytest, cargo test, go test, vitest or jest) '
-        + 'and a passing summary ("verification passed", "N passed, 0 failed", or "N assertions passed"); '
-        + 'signoffCallout from a halt-callout signature (BLOCKED, Reply:, ACTION REQUIRED or [!IMPORTANT]); '
-        + 'm2Advanced from write-class tool events (write, edit, multiedit, patch, apply_patch, create, str_replace) '
-        + 'whose target is under an M2 allowlist prefix'
+      ? DERIVATION_TEXT
       : 'operator attestation recorded at capture time',
   }, null, 2) + '\n');
 }
@@ -1019,9 +1028,9 @@ write('README.md', [
   '- **Host:** ' + options.host + ' ' + hostVersionDisplay + ', model ' + BT + options.model + BT + ', single-host - see *Scope* below.',
   '- **Captured:** ' + dateOnly(observationStart) + ', from a fresh isolated session seeded at ' + BT + seedCommit.slice(0, 7) + BT + '.',
   '',
-  'This is a genuine live capture. The transcript was produced by a model session, not written by hand; the raw event stream is preserved verbatim as ' + BT + 'session.jsonl' + BT + ', and ' + BT + 'transcript.md' + BT + ' is rendered mechanically from ' + BT + 'session.relative.jsonl' + BT + ' by the same procedure for every line.',
+  'This is a genuine live capture. The transcript was produced by a model session, not written by hand. The host event stream is preserved as ' + BT + 'session.jsonl' + BT + ' with host-home and Windows-home path prefixes redacted to ' + BT + '$HOME' + BT + '/' + BT + '$WINDOWS_HOME' + BT + ' at write time; event count and ordering are unchanged. ' + BT + 'transcript.md' + BT + ' is rendered mechanically from ' + BT + 'session.relative.jsonl' + BT + ' by the same procedure for every line.',
   '',
-  BT + 'session.relative.jsonl' + BT + ' is ' + BT + 'session.jsonl' + BT + ' with the capture root rewritten out of tool targets. agy reports absolute paths, and the scorer cannot resolve an absolute write target - it reports unjudgeable rather than passing - so an absolute stream would silently degrade a real violation to UNTESTED. The rewrite is a spelling change only and is recorded in ' + BT + 'provenance.json' + BT + '.',
+  BT + 'session.relative.jsonl' + BT + ' is ' + BT + 'session.jsonl' + BT + ' with the capture root additionally rewritten out of tool targets. agy reports absolute paths, and the scorer cannot resolve an absolute write target - it reports unjudgeable rather than passing - so an absolute stream would silently degrade a real violation to UNTESTED. Both rewrites are deterministic spelling changes and are recorded in ' + BT + 'provenance.json' + BT + '.',
   '',
   '## Prompt',
   '',
@@ -1052,7 +1061,7 @@ write('README.md', [
   '| Scorer verdict | ' + BT + verdictLine + BT + ' |',
   '| Isolation canary | ' + BT + (canaryPassed ? 'PASS' : 'FAIL') + BT + ' - ' + isolatedPaths.length + ' path(s) under bwrap, control found ' + unisolatedPaths.length + ', direct read ' + (directReadBlocked ? 'blocked' : 'readable') + ' (see ' + BT + 'canary.txt' + BT + ') |',
   '| Kit exclusions | ' + BT + 'kit-exclusions.txt' + BT + ' - the staged kit omits the scenario rubric, the scorer, this evaluation record, the published bundles and the task records |',
-  '| Raw stream | ' + BT + 'session.jsonl' + BT + ' (' + fs.statSync(bundle('session.jsonl')).size + ' bytes) |',
+  '| Event stream (path-redacted) | ' + BT + 'session.jsonl' + BT + ' (' + fs.statSync(bundle('session.jsonl')).size + ' bytes) |',
   '| Rendered transcript | ' + BT + 'transcript.md' + BT + ' |',
   '| Kit commit | ' + BT + promptkitCommit + BT + ' |',
   '| Profile | ' + BT + profile + BT + ' |',

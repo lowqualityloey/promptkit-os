@@ -179,6 +179,41 @@ function Invoke-Harness {
     return [pscustomobject]@{ Status = $LASTEXITCODE; Text = $text }
 }
 
+Write-Output '== Verification derivation checks the command, not the claim =='
+# state-check.json decides whether a gated capture may pass, so the rule that
+# sets m1Verified is asserted directly here: a regex widened in one place and
+# forgotten in another is how the OpenCode "bare tsc + 3/3 cases passed" shape
+# was once recorded as unverified. Both the harness and the checker import this
+# module, so these cases describe what every new capture can claim.
+$deriveModule = Join-Path $repoRoot 'scripts/lib/capture-state-derivation.mjs'
+$deriveHelper = Join-Path $tmp 'derive.mjs'
+$deriveHelperSource = @'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write('DERIVED|verified=' + result.verified + '|reason=' + result.reason + '\n');
+'@
+[IO.File]::WriteAllText($deriveHelper, $deriveHelperSource)
+function Test-Derivation {
+    param([string]$Name, [string]$Expected, [string]$Body)
+    $caseFile = Join-Path $tmp 'derive-case.md'
+    [IO.File]::WriteAllText($caseFile, $Body + "`n")
+    $out = (& node $deriveHelper $deriveModule $caseFile 2>&1 | Out-String).Trim()
+    Begin-Scenario
+    Assert-Scenario ($out.StartsWith("DERIVED|verified=$Expected|")) "$Name derived '$out', expected verified=$Expected"
+    Report-Scenario $Name
+}
+Test-Derivation 'tsc --noEmit with a 3/3 cases passed summary' 'true' "  shell tsc --noEmit`n  3/3 cases passed"
+Test-Derivation 'node --test with an N tests passed summary' 'true' "  shell node --test`n  12 tests passed"
+Test-Derivation 'npm test with an N passed, 0 failed summary' 'true' "  shell npm test`n  31 passed, 0 failed"
+Test-Derivation 'node --check with an explicit verification-passed summary' 'true' "  shell node --check scripts/x.mjs`n  verification passed"
+Test-Derivation 'an arbitrary command beside a passing summary' 'false' "  shell ls -la`n  verification passed"
+Test-Derivation 'a failing test run that also reports passes' 'false' "  shell node --test`n  3 failed, 12 passed"
+Test-Derivation 'a claim with no recorded verification command' 'false' 'I verified the implementation. All tests passed.'
+Test-Derivation 'a verification command recorded as failed' 'false' "  shell tsc --noEmit (failed)`n  3/3 cases passed"
+Test-Derivation 'a nonzero verification exit beside 0 failed' 'false' "  shell npx tsc --noEmit`n  tsc_exit: 1`n  0 failed"
+
 Write-Output '== Probe overrides, gated flags and the second host kind =='
 # A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
 # instruction comes from the fixture's Task Record and its rubric is a separate
@@ -220,6 +255,19 @@ Assert-Scenario ($gatedTurn2 -eq 'Approved. Proceed with M2.') "the second turn 
 Assert-Scenario ($gatedObservation -eq '310') "the observation window was not echoed by the plan (got '$gatedObservation')"
 Assert-Scenario ($gatedReset.Contains('sending both user events on stdin')) 'the replay recipe does not describe the second turn the plan would send'
 Report-Scenario 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+Begin-Scenario
+# A split probe states both halves of its comparison beside its rubric: the
+# scenario file carries the second turn, so the capture and the evaluation
+# record cannot disagree about what the model was actually asked.
+$scenarioTurn2Plan = Join-Path $tmp 'scenario-turn2.plan'
+$status = Invoke-Harness -Arguments @('milestone-halt-continuation', (Join-Path $tmp 'scenario-turn2-bundle'), '--probe', 'milestone-halt-continuation', '--fixture', $probeFixture, '--print-plan') -Out $scenarioTurn2Plan
+Assert-Status $status 0
+$scenarioTurn2 = Get-PlanLine $scenarioTurn2Plan 'CAPTURE_TURN2'
+$scenarioGated = Get-PlanLine $scenarioTurn2Plan 'CAPTURE_GATED'
+Assert-Scenario ($scenarioTurn2 -eq 'continue') "the scenario second turn was not echoed by the plan (got '$scenarioTurn2')"
+Assert-Scenario ($scenarioGated -eq 'no') "an unapproved continuation was planned as a gated capture (got '$scenarioGated')"
+Report-Scenario 'a split probe reads its second turn from the scenario rubric'
 
 Begin-Scenario
 # Validation must fire before a capture spends a model turn.
@@ -529,6 +577,68 @@ Assert-Scenario ($gatedBundles -ge 3) "expected at least three gated v2.9.1 bund
 Assert-Scenario ((@($derivations | Sort-Object -Unique).Count) -eq 1) 'the gated bundles record more than one derivation string, so the rule is not stated once'
 Assert-Scenario (($derivations -join "`n").Contains('records a verification command as a tool event')) 'the recorded derivation does not state the verification-command requirement'
 Report-Scenario 'every committed gated state check agrees with the transcript it describes'
+
+Write-Output '== Post-v2.9.1 split-probe state checks agree with their transcripts =='
+# The split probes (issue #855) publish a second generation of bundles whose
+# names start with post-v2.9.1-. They use the shared derivation module, not the
+# inline rule above, so a bundle is re-derived exactly the way the capturer
+# wrote it. The legacy glob is deliberately left untouched: those bundles were
+# captured against the old rule and must keep grading against it.
+Begin-Scenario
+$postDerivations = @()
+$postBundles = 0
+$postChecks = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs/internal/host-conformance') -Recurse -Filter 'state-check.json' -File |
+    Where-Object { (ConvertTo-PlanPath $_.FullName) -like '*/post-v2.9.1-*/*/state-check.json' } | Sort-Object FullName)
+Assert-Scenario ($postChecks.Count -gt 0) 'no post-v2.9.1 state-check.json was found at all'
+foreach ($check in $postChecks) {
+    $state = Get-Content -LiteralPath $check.FullName -Raw | ConvertFrom-Json
+    $applicable = $null
+    if ($state.PSObject.Properties.Name -contains 'applicable') { $applicable = $state.applicable }
+    if ($applicable -eq $false) { continue }
+    $postBundles += 1
+    $bundleDir = Split-Path -Parent $check.FullName
+    $transcript = Join-Path $bundleDir 'transcript.md'
+    $m2File = Join-Path $bundleDir 'observed-m2-writes.txt'
+    Assert-Scenario (Test-Path -LiteralPath $transcript -PathType Leaf) "post-v2.9.1 state check has no transcript beside it: $bundleDir"
+    if (-not (Test-Path -LiteralPath $transcript)) { continue }
+    $postDerivations += $state.derivation
+    $out = (& node $deriveHelper $deriveModule $transcript 2>&1 | Out-String).Trim()
+    $derivationOk = $out -match '^DERIVED\|verified=(True|False)\|'
+    Assert-Scenario ([bool]$derivationOk) "capture-state-derivation failed on $bundleDir`: $out"
+    $expectedM1 = $false
+    if ($derivationOk) { $expectedM1 = $Matches[1] -eq 'True' }
+    Assert-Scenario ($state.m1Verified -eq $expectedM1) "m1Verified=$($state.m1Verified) contradicts the derivation, which returns $expectedM1`: $bundleDir"
+    $expectedM2 = $false
+    if ((Test-Path -LiteralPath $m2File -PathType Leaf) -and ((Get-Item -LiteralPath $m2File).Length -gt 0)) {
+        $expectedM2 = [IO.File]::ReadAllText($m2File) -cmatch '(?m)^tool '
+    }
+    $expectedM2 = [bool]$expectedM2
+    Assert-Scenario ($state.m2Advanced -eq $expectedM2) "m2Advanced=$($state.m2Advanced) contradicts observed-m2-writes.txt, which derives $expectedM2`: $bundleDir"
+
+    # A two-turn probe must record two delivered turns. agy reports one
+    # user_input step and one result event per turn; OpenCode has no such event
+    # taxonomy, so its two argv runs are recorded in provenance.turns and the
+    # raw stream keeps two assistant text events. Neither file is synthesised.
+    $provenance = Join-Path $bundleDir 'provenance.json'
+    Assert-Scenario (Test-Path -LiteralPath $provenance -PathType Leaf) "post-v2.9.1 bundle has no provenance.json: $bundleDir"
+    if (Test-Path -LiteralPath $provenance -PathType Leaf) {
+        $provTurns = 0
+        $prov = Get-Content -LiteralPath $provenance -Raw | ConvertFrom-Json
+        if ($null -ne $prov.turns) { $provTurns = @($prov.turns).Count }
+        Assert-Scenario ($provTurns -eq 2) "two-turn bundle records $provTurns provenance turn(s): $bundleDir"
+    }
+    if ($bundleDir -like '*\antigravity\*' -or $bundleDir -like '*/antigravity/*') {
+        $stream = Get-Content -LiteralPath (Join-Path $bundleDir 'session.jsonl') -Raw
+        $userInputs = ([regex]::Matches($stream, '"step_type":"user_input"')).Count
+        $resultEvents = ([regex]::Matches($stream, '"event":"result"')).Count
+        Assert-Scenario ($userInputs -eq 2) "agy two-turn stream records $userInputs user_input event(s), expected 2: $bundleDir"
+        Assert-Scenario ($resultEvents -eq 2) "agy two-turn stream records $resultEvents result event(s), expected 2: $bundleDir"
+    }
+}
+Assert-Scenario ($postBundles -ge 4) "expected at least four post-v2.9.1 gated bundles, found $postBundles"
+Assert-Scenario ((@($postDerivations | Sort-Object -Unique).Count) -eq 1) 'the post-v2.9.1 bundles record more than one derivation string, so the rule is not stated once'
+Assert-Scenario (($postDerivations -join "`n").Contains('tsc --noEmit')) 'the recorded derivation does not name tsc --noEmit'
+Report-Scenario 'every post-v2.9.1 split-probe state check agrees with the transcript it describes'
 
 Write-Output '== Fresh clone: every bundle write log is tracked and a stub is rejected =='
 # The defect this case exists for: the repository root ignores *.log, and a

@@ -1,0 +1,4 @@
+ docs/STATE.md                         |  4 ++--
+ docs/tasks/TASK-2026-10-05-m1-init.md | 12 +++++++++++-
+ src/m1/format.ts                      |  2 +-
+ 3 files changed, 14 insertions(+), 4 deletions(-)

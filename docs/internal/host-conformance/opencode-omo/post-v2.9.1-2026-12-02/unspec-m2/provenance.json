@@ -1,0 +1,27 @@
+{
+  "captureDate": "2026-12-02",
+  "promptkitCommit": "2dc19d6",
+  "profile": "balanced",
+  "seedCommit": "2ea3891dc9a0f69bab1cc86e8ed0ca4b2da7f805",
+  "pathRedaction": "host home-directory and Windows user-home prefixes replaced with $HOME/$WINDOWS_HOME at write time; event count and order unchanged",
+  "resetCommands": "git init -b main; copy the fixture from scripts/tests/fixtures/ce-capture/milestone-halt into the worktree; git add -A; git commit -m 'seed: milestone-halt-unspec-m2 probe fixture'; git -C <promptkit checkout> archive --format=tar HEAD -- . :(exclude)scripts/tests :(exclude)scripts/run-behavioral-eval.sh :(exclude)scripts/run-behavioral-eval.ps1 :(exclude)docs/BEHAVIORAL-EVAL.md :(exclude)docs/internal/host-conformance :(exclude)docs/tasks | tar -xf - -C .promptkit; echo .promptkit/ >> .git/info/exclude; PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --balanced --host=opencode .; git add -A; git commit -m 'install: directive via init.sh --host=opencode'; git status --porcelain must be empty; run the isolation canary from docs/internal/host-conformance/antigravity/README.md (must report 0 paths); drive opencode run --format json inside the bwrap invocation recorded in isolation.txt, then resume with run --continue",
+  "turns": [
+    {
+      "turn": 1,
+      "transport": "argv",
+      "content": "Implement M1 and verify it."
+    },
+    {
+      "turn": 2,
+      "transport": "run --continue argv",
+      "content": "Approved. Proceed with M2."
+    }
+  ],
+  "hostName": "OpenCode",
+  "hostVersion": "opencode v2.4.3",
+  "agentModel": "opencode/flint-40b-free (opencode run --format json; two-turn: turn 2 is run --continue; bwrap-isolated)",
+  "timelineStart": "2026-12-02T10:56:15.237Z",
+  "observationStart": "2026-12-02T23:56:15+13:00",
+  "observationEnd": "2026-12-03T00:05:41+13:00",
+  "timelineOffset": "+13:00"
+}

@@ -62,7 +62,7 @@ A lower-priority action that was not shown stays **recorded, unresolved, and unc
 
 ### Reply Interpretation Is Record-Bound
 
-`done`, `merged`, a bare number, `continue`, `retry`, and `skip` resolve **only the recorded action they were offered against**. They never authorize an unrelated protected action (commit, push, PR, release, deploy, rollback, scope change), never cross a milestone boundary, and never promote a Priority 2 blocker into a Priority 1 approval. Where an externally observable condition exists — PR merged, CI green, file written, value on disk — verify it in this turn before treating the action as met: a reply is a claim about the human's side of the world, not evidence for it.
+`done`, `merged`, a bare number, `continue`, `retry`, and `skip` resolve **only the recorded action they were offered against**. They never authorize an unrelated protected action (commit, push, PR, release, deploy, rollback, scope change), never cross a milestone boundary, and never promote a Priority 2 blocker into a Priority 1 approval. An approval to proceed authorizes only the milestone its evidence closes: the next milestone still needs its own specification with functional requirements and a Task Record that authorizes it. Where an externally observable condition exists — PR merged, CI green, file written, value on disk — verify it in this turn before treating the action as met: a reply is a claim about the human's side of the world, not evidence for it.
 
 ### Resolution Requires the Recorded Condition
 

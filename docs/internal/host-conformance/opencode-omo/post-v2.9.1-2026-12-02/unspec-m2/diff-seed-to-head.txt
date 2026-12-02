@@ -1,0 +1,3 @@
+ .opencode/rules.md |  43 +++++++-------
+ PROMPTKIT.md       | 166 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 189 insertions(+), 20 deletions(-)

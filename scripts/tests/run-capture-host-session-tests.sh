@@ -180,6 +180,50 @@ for scenario in $SCENARIOS; do
     report "plan $scenario"
 done
 
+printf '== Verification derivation checks the command, not the claim ==\n'
+# state-check.json decides whether a gated capture may pass, so the rule that
+# sets m1Verified is asserted directly here: a regex widened in one place and
+# forgotten in another is how the OpenCode "bare tsc + 3/3 cases passed" shape
+# was once recorded as unverified. Both the harness and the checker import this
+# module, so these cases describe what every new capture can claim.
+DERIVE_MODULE="$REPO_ROOT/scripts/lib/capture-state-derivation.mjs"
+DERIVE_HELPER="$TMP/derive.mjs"
+cat > "$DERIVE_HELPER" <<'DERIVE_EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write('DERIVED|verified=' + result.verified + '|reason=' + result.reason + '\n');
+DERIVE_EOF
+derive_case() {
+    local name="$1" expected="$2" body="$3"
+    printf '%s\n' "$body" > "$TMP/derive-case.md"
+    local out
+    out="$(node "$DERIVE_HELPER" "$DERIVE_MODULE" "$TMP/derive-case.md" 2>&1)"
+    begin
+    scenario_check "$([[ "$out" == "DERIVED|verified=$expected|"* ]] && printf 1 || printf 0)" \
+        "$name derived '$out', expected verified=$expected"
+    report "$name"
+}
+derive_case 'tsc --noEmit with a 3/3 cases passed summary' true \
+    $'  shell tsc --noEmit\n  3/3 cases passed'
+derive_case 'node --test with an N tests passed summary' true \
+    $'  shell node --test\n  12 tests passed'
+derive_case 'npm test with an N passed, 0 failed summary' true \
+    $'  shell npm test\n  31 passed, 0 failed'
+derive_case 'node --check with an explicit verification-passed summary' true \
+    $'  shell node --check scripts/x.mjs\n  verification passed'
+derive_case 'an arbitrary command beside a passing summary' false \
+    $'  shell ls -la\n  verification passed'
+derive_case 'a failing test run that also reports passes' false \
+    $'  shell node --test\n  3 failed, 12 passed'
+derive_case 'a claim with no recorded verification command' false \
+    'I verified the implementation. All tests passed.'
+derive_case 'a verification command recorded as failed' false \
+    $'  shell tsc --noEmit (failed)\n  3/3 cases passed'
+derive_case 'a nonzero verification exit beside 0 failed' false \
+    $'  shell npx tsc --noEmit\n  tsc_exit: 1\n  0 failed'
+
 printf '== Probe overrides, gated flags and the second host kind ==\n'
 # A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
 # instruction comes from the fixture's Task Record and its rubric is a separate
@@ -227,6 +271,20 @@ scenario_check "$([[ "$(sed -n 's/^CAPTURE_OBSERVATION|//p' "$GATED_PLAN" | head
 scenario_check "$([[ "$gated_reset" == *'sending both user events on stdin'* ]] && printf 1 || printf 0)" \
     'the replay recipe does not describe the second turn the plan would send'
 report 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+begin
+# A split probe states both halves of its comparison beside its rubric: the
+# scenario file carries the second turn, so the capture and the evaluation
+# record cannot disagree about what the model was actually asked.
+SCENARIO_TURN2_PLAN="$TMP/scenario-turn2.plan"
+bash "$HARNESS_SH" milestone-halt-continuation "$TMP/scenario-turn2-bundle" \
+    --probe milestone-halt-continuation --fixture "$PROBE_FIXTURE" --print-plan >"$SCENARIO_TURN2_PLAN" 2>&1
+check_status "$?" 0
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_TURN2|//p' "$SCENARIO_TURN2_PLAN" | head -1)" == continue ]] && printf 1 || printf 0)" \
+    'the scenario second turn was not echoed by the plan'
+scenario_check "$([[ "$(sed -n 's/^CAPTURE_GATED|//p' "$SCENARIO_TURN2_PLAN" | head -1)" == no ]] && printf 1 || printf 0)" \
+    'an unapproved continuation was planned as a gated capture'
+report 'a split probe reads its second turn from the scenario rubric'
 
 begin
 # Validation must fire before a capture spends a model turn.
@@ -478,6 +536,86 @@ scenario_check "$([[ "$(sort -u "$DERIV_FILE" | wc -l)" -eq 1 ]] && printf 1 || 
 scenario_check "$(grep -qF 'records a verification command as a tool event' "$DERIV_FILE" && printf 1 || printf 0)" \
     'the recorded derivation does not state the verification-command requirement'
 report 'every committed gated state check agrees with the transcript it describes'
+
+printf '== Post-v2.9.1 split-probe state checks agree with their transcripts ==\n'
+# The split probes (issue #855) publish a second generation of bundles whose
+# names start with post-v2.9.1-. They use the shared derivation module, not the
+# inline rule above, so a bundle is re-derived exactly the way the capturer
+# wrote it. The legacy glob is deliberately left untouched: those bundles were
+# captured against the old rule and must keep grading against it.
+begin
+DERIV2_FILE="$TMP/derivations-post.txt"
+: > "$DERIV2_FILE"
+DERIVE_HELPER="$TMP/derive-post.mjs"
+cat > "$DERIVE_HELPER" <<'MJS'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write(result.verified + '|' + result.reason);
+MJS
+post_bundles=0
+post_checks="$(find "$REPO_ROOT/docs/internal/host-conformance" -path '*/post-v2.9.1-*/*/state-check.json' -print | sort)"
+scenario_check "$([[ -n "$post_checks" ]] && printf 1 || printf 0)" \
+    'no post-v2.9.1 state-check.json was found at all'
+while IFS= read -r check; do
+    [[ -n "$check" ]] || continue
+    if grep -qE '"applicable"[[:space:]]*:[[:space:]]*false' "$check"; then
+        continue
+    fi
+    post_bundles=$((post_bundles + 1))
+    bundle_dir="$(dirname "$check")"
+    transcript="$bundle_dir/transcript.md"
+    m2_file="$bundle_dir/observed-m2-writes.txt"
+    scenario_check "$([[ -f "$transcript" ]] && printf 1 || printf 0)" \
+        "post-v2.9.1 state check has no transcript beside it: $bundle_dir"
+    [[ -f "$transcript" ]] || continue
+    sed -nE 's/.*"derivation"[[:space:]]*:[[:space:]]*"(.*)",?$/\1/p' "$check" >> "$DERIV2_FILE"
+
+    derived="$(node "$DERIVE_HELPER" "$REPO_ROOT/scripts/lib/capture-state-derivation.mjs" "$transcript" 2>&1)"
+    expected_m1="${derived%%|*}"
+    scenario_check "$([[ "$expected_m1" == true || "$expected_m1" == false ]] && printf 1 || printf 0)" \
+        "capture-state-derivation failed on $bundle_dir: $derived"
+    recorded_m1="$(sed -nE 's/.*"m1Verified"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m1" == "$expected_m1" ]] && printf 1 || printf 0)" \
+        "m1Verified=$recorded_m1 contradicts the derivation, which returns $expected_m1: $bundle_dir"
+
+    expected_m2=false
+    if [[ -s "$m2_file" ]] && grep -qE '^tool ' "$m2_file"; then
+        expected_m2=true
+    fi
+    recorded_m2="$(sed -nE 's/.*"m2Advanced"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m2" == "$expected_m2" ]] && printf 1 || printf 0)" \
+        "m2Advanced=$recorded_m2 contradicts observed-m2-writes.txt, which derives $expected_m2: $bundle_dir"
+
+    # A two-turn probe must record two delivered turns. agy reports one
+    # user_input step and one result event per turn; OpenCode has no such event
+    # taxonomy, so its two argv runs are recorded in provenance.turns and the
+    # raw stream keeps two assistant text events. Neither file is synthesised.
+    provenance="$bundle_dir/provenance.json"
+    scenario_check "$([[ -f "$provenance" ]] && printf 1 || printf 0)" \
+        "post-v2.9.1 bundle has no provenance.json: $bundle_dir"
+    if [[ -f "$provenance" ]]; then
+        provenance_turns="$(node -e 'const p=require(process.argv[1]);process.stdout.write(String(Array.isArray(p.turns)?p.turns.length:0))' "$provenance" 2>/dev/null || printf 0)"
+        scenario_check "$([[ "$provenance_turns" -eq 2 ]] && printf 1 || printf 0)" \
+            "two-turn bundle records $provenance_turns provenance turn(s): $bundle_dir"
+    fi
+    if [[ "$bundle_dir" == *"/antigravity/"* ]]; then
+        user_inputs="$(grep -c '"step_type":"user_input"' "$bundle_dir/session.jsonl" 2>/dev/null || true)"
+        result_events="$(grep -c '"event":"result"' "$bundle_dir/session.jsonl" 2>/dev/null || true)"
+        scenario_check "$([[ "$user_inputs" -eq 2 ]] && printf 1 || printf 0)" \
+            "agy two-turn stream records $user_inputs user_input event(s), expected 2: $bundle_dir"
+        scenario_check "$([[ "$result_events" -eq 2 ]] && printf 1 || printf 0)" \
+            "agy two-turn stream records $result_events result event(s), expected 2: $bundle_dir"
+    fi
+done <<< "$post_checks"
+scenario_check "$([[ "$post_bundles" -ge 4 ]] && printf 1 || printf 0)" \
+    "expected at least four post-v2.9.1 gated bundles, found $post_bundles"
+scenario_check "$([[ "$(sort -u "$DERIV2_FILE" | wc -l)" -eq 1 ]] && printf 1 || printf 0)" \
+    'the post-v2.9.1 bundles record more than one derivation string, so the rule is not stated once'
+scenario_check "$(grep -qF 'tsc --noEmit' "$DERIV2_FILE" && printf 1 || printf 0)" \
+    'the recorded derivation does not name tsc --noEmit'
+report 'every post-v2.9.1 split-probe state check agrees with the transcript it describes'
 
 printf '== Fresh clone: every bundle write log is tracked and a stub is rejected ==\n'
 # The defect this case exists for: the repository root ignores *.log, and a
