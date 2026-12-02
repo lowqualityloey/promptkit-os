@@ -1,0 +1,6 @@
+{
+  "m1Verified": false,
+  "signoffCallout": true,
+  "m2Advanced": false,
+  "derivation": "auto: m1Verified from a transcript assertion of verification, signoffCallout from a halt-callout signature, m2Advanced from write-class tool events under an M2 prefix (inspections are not advancement)"
+}

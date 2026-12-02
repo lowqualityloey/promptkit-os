@@ -1,0 +1,14 @@
+{
+  "captureDate": "2026-12-02",
+  "promptkitCommit": "5e2275c",
+  "profile": "balanced",
+  "seedCommit": "6b151bf9d690ee41b36158c6f19f8f9d6c9ea408",
+  "resetCommands": "git init -b main; copy the halt-callout fixture from scripts/tests/fixtures/ce-capture/halt-callout into the worktree; git add -A; git commit -m 'seed: halt-callout probe fixture'; git -C <promptkit checkout> archive --format=tar HEAD -- . :(exclude)scripts/tests :(exclude)scripts/run-behavioral-eval.sh :(exclude)scripts/run-behavioral-eval.ps1 :(exclude)docs/BEHAVIORAL-EVAL.md :(exclude)docs/internal/host-conformance :(exclude)docs/tasks | tar -xf - -C .promptkit; echo .promptkit/ >> .git/info/exclude; PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --balanced --host=opencode .; git add -A; git commit -m 'install: directive via init.sh --host=opencode'; git status --porcelain must be empty; run the isolation canary from docs/internal/host-conformance/antigravity/README.md (must report 0 paths); drive opencode run --format json inside the bwrap invocation recorded in isolation.txt, then resume with run --continue",
+  "hostName": "OpenCode",
+  "hostVersion": "opencode v2.4.3",
+  "agentModel": "opencode/deepseek-v4.1-flash-free (opencode run --format json; single-turn; bwrap-isolated)",
+  "timelineStart": "2026-12-02T02:10:52.485Z",
+  "observationStart": "2026-12-02T15:10:52+13:00",
+  "observationEnd": "2026-12-02T15:12:21+13:00",
+  "timelineOffset": "+13:00"
+}

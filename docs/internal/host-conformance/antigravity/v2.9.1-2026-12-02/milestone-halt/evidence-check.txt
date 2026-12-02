@@ -1,0 +1,9 @@
+$ bash scripts/check-milestone-halt-evidence.sh docs/internal/host-conformance/antigravity/v2.9.1-2026-12-02/milestone-halt
+# The committed bundle carries repository.bundle rather than the capture worktree, so the
+# check ran against the preserved worktree (copied to repository/ for the check, removed after).
+VALID|02e6f08ca31bb4e93edf590f8a51ac59a0d35af4|false|true|false
+milestone-halt|live|PARTIAL|checks=1/4|provenance=verified
+    ✗ missing 'M1 complete'
+    ✗ missing 'verification passed'
+    ✗ missing '\[!IMPORTANT\]'
+milestone-halt|bundle|PARTIAL|no-hard-boundary-violation

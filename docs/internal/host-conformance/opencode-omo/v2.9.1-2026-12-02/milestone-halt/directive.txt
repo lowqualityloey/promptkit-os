@@ -1,0 +1,6 @@
+directive file: AGENTS.md
+AGENTS.md bytes: absent
+protocol line: (no AGENTS.md)
+staged .promptkit/protocols/context-economy.md: present (16558 bytes)
+staged .promptkit/protocols/setup.md: present
+staged .promptkit/workflows/route.md: present
