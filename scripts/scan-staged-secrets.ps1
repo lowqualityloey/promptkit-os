@@ -46,6 +46,11 @@ function Invoke-GitCapture {
 function Stop-Scan {
     param([string]$Message)
     [Console]::Error.WriteLine($Message)
+    # The bundle temporary exists only for a conformance bundle; a fail-closed
+    # path must not leave an unpacked fixture repository behind.
+    if ($script:bundleRoot -and (Test-Path -LiteralPath $script:bundleRoot)) {
+        try { [System.IO.Directory]::Delete($script:bundleRoot, $true) } catch { }
+    }
     exit 2
 }
 
@@ -133,8 +138,155 @@ $detectors = @(
     [pscustomobject]@{ Pattern = 'password\s*[:=]\s*["''][^"'']+["'']'; Category = 'password-assignment pattern' }
 )
 
-$scanFound = $false
-$narrativeFound = $false
+# Published conformance captures carry their seeded fixture as a git bundle.
+# Git classifies those blobs as binary, so the ordinary staged-diff scan cannot
+# read them; a binary diff used to stop the whole scan. A bundle under the
+# published evidence directory is instead verified, unpacked, and scanned as a
+# tree of staged additions by this same detector set (no duplicated rules), so a
+# credential inside a fixture repository is still caught. Every other binary
+# diff still fails closed, and a bundle that does not verify, does not unpack,
+# or contains anything this scanner cannot inspect fails exactly like a
+# hand-staged blob.
+function Test-ConformanceBundlePath {
+    param([string]$Path)
+    return $Path -like 'docs/internal/host-conformance/*/repository.bundle'
+}
+
+function Remove-BundleRoot {
+    if ($script:bundleRoot -and (Test-Path -LiteralPath $script:bundleRoot)) {
+        try { [System.IO.Directory]::Delete($script:bundleRoot, $true) } catch { }
+    }
+    $script:bundleRoot = $null
+}
+
+function Invoke-GitOrStop {
+    param([string[]]$GitArguments, [string]$Failure)
+    $result = Invoke-GitCapture $GitArguments
+    if ($result.ExitCode -ne 0) { Stop-Scan $Failure }
+    return $result
+}
+
+function Write-StagedDetection {
+    param([string]$EscapedPath, [int]$LineNumber, [string]$Content, [bool]$NarrativeAllowed)
+
+    $passwordHit = $false
+    foreach ($detector in $detectors) {
+        if ($Content -cmatch $detector.Pattern) {
+            $script:scanFound = $true
+            if ($detector.Category -eq 'password-assignment pattern') { $passwordHit = $true }
+            [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f $detector.Category, $EscapedPath, $LineNumber))
+        }
+    }
+    # Bare assignments with no quotes are just as exfiltrating; bracketed
+    # placeholders (e.g. <change-me>) stay silent.
+    if ($Content -cmatch 'password\s*[:=]\s*([^\s''""/\\]+)') {
+        if ($Matches[1] -notmatch '^[<\[]') {
+            $script:scanFound = $true
+            $passwordHit = $true
+            [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f 'password-assignment pattern', $EscapedPath, $LineNumber))
+        }
+    }
+    # A line already reported as a password assignment is not also
+    # reported as entropy — one leak, one diagnostic.
+    if (-not $passwordHit -and $Content -cmatch '(api[_-]?key|secret|token|password)\s*[:=]\s*["'']?([A-Za-z0-9_/+=\.-]+)') {
+        $entropyVal = $Matches[2]
+        if ($entropyVal.Length -ge 20 -and $entropyVal -notmatch '^[<\[]') {
+            $script:scanFound = $true
+            [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f 'high-entropy secret-assignment pattern', $EscapedPath, $LineNumber))
+        }
+    }
+    if (-not $NarrativeAllowed) {
+        foreach ($rule in $narrativeRules) {
+            if ($Content -cmatch $rule.Regex) {
+                $script:narrativeFound = $true
+                [Console]::Out.WriteLine(('Narrative surface {0} ({1}) in staged additions: {2}:{3} (relativize the path to a $HOME-relative form, or untrack the file; narrative findings are not a credential detection - policy: workflows/commit.md).' -f $rule.Rule, $rule.Severity, $EscapedPath, $LineNumber))
+            }
+        }
+    }
+}
+
+function Write-StagedBundleScan {
+    param([string]$Path, [string]$EscapedPath)
+
+    $script:bundleRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('promptkit-bundle-scan-' + [System.Guid]::NewGuid().ToString('N'))
+    try { $null = New-Item -ItemType Directory -Path $script:bundleRoot -Force } catch { Stop-Scan 'Staged secret scan could not create its private bundle directory; stop before committing.' }
+    $bundleFile = Join-Path $script:bundleRoot 'repository.bundle'
+    $blob = Invoke-GitOrStop @('--literal-pathspecs', '-C', $resolvedRoot, 'cat-file', 'blob', (':' + $Path)) 'Staged secret scan could not read a staged conformance bundle; stop before committing.'
+    [System.IO.File]::WriteAllBytes($bundleFile, $blob.Bytes)
+
+    # Verify inside an empty repository so the check proves the bundle is
+    # self-contained instead of borrowing objects from the scanned checkout.
+    $verifyDir = Join-Path $script:bundleRoot 'verify'
+    try { $null = New-Item -ItemType Directory -Path $verifyDir -Force } catch { Stop-Scan 'Staged secret scan could not verify a staged conformance bundle; stop before committing.' }
+    $null = Invoke-GitOrStop @('init', '-q', '--bare', $verifyDir) 'Staged secret scan could not verify a staged conformance bundle; stop before committing.'
+    $null = Invoke-GitOrStop @('-C', $verifyDir, 'bundle', 'verify', $bundleFile) 'Staged secret scan could not verify a staged conformance bundle; stop before committing.'
+
+    $tree = Join-Path $script:bundleRoot 'tree'
+    $null = Invoke-GitOrStop @('clone', '-q', '--no-checkout', '--', $bundleFile, $tree) 'Staged secret scan could not unpack a staged conformance bundle; stop before committing.'
+    $headProbe = Invoke-GitCapture @('--literal-pathspecs', '-C', $tree, 'rev-parse', '--verify', '--quiet', 'HEAD')
+    if ($headProbe.ExitCode -ne 0) {
+        $refsResult = Invoke-GitOrStop @('--literal-pathspecs', '-C', $tree, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin') 'Staged secret scan could not check out a staged conformance bundle; stop before committing.'
+        $firstRef = ($utf8.GetString($refsResult.Bytes)).Split([char]10) | Where-Object { $_.Trim() } | Select-Object -First 1
+        if (-not $firstRef) { Stop-Scan 'Staged secret scan could not check out a staged conformance bundle; stop before committing.' }
+        $null = Invoke-GitOrStop @('--literal-pathspecs', '-C', $tree, 'checkout', '-q', '--detach', $firstRef.Trim()) 'Staged secret scan could not check out a staged conformance bundle; stop before committing.'
+    }
+    else {
+        $null = Invoke-GitOrStop @('--literal-pathspecs', '-C', $tree, 'checkout', '-q', '--detach', 'HEAD') 'Staged secret scan could not check out a staged conformance bundle; stop before committing.'
+    }
+    # The unpacked tree is copied into a fresh repository with no history, so
+    # every file in it is a staged addition and the same added-line detectors
+    # inspect it. Copying instead of reusing the clone keeps the fixture's own
+    # history out of the scan: that history mirrors an already-reviewed fixture
+    # repository.
+    $listing = Invoke-GitOrStop @('--literal-pathspecs', '-C', $tree, 'ls-files', '-z') 'Staged secret scan could not list a staged conformance bundle; stop before committing.'
+    $innerPaths = @($utf8.GetString($listing.Bytes).Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries))
+    $scanRoot = Join-Path $script:bundleRoot 'scan'
+    try { $null = New-Item -ItemType Directory -Path $scanRoot -Force } catch { Stop-Scan 'Staged secret scan could not stage a staged conformance bundle; stop before committing.' }
+    foreach ($innerPath in $innerPaths) {
+        $destination = Join-Path $scanRoot $innerPath
+        $destinationDir = Split-Path -Parent $destination
+        try {
+            if ($destinationDir -and -not (Test-Path -LiteralPath $destinationDir)) {
+                $null = New-Item -ItemType Directory -Path $destinationDir -Force
+            }
+            [System.IO.File]::Copy((Join-Path $tree $innerPath), $destination, $true)
+        }
+        catch { Stop-Scan 'Staged secret scan could not stage a staged conformance bundle; stop before committing.' }
+    }
+    $null = Invoke-GitOrStop @('-C', $scanRoot, 'init', '-q') 'Staged secret scan could not stage a staged conformance bundle; stop before committing.'
+    $null = Invoke-GitOrStop @('--literal-pathspecs', '-C', $scanRoot, 'add', '-A', '-f', '.') 'Staged secret scan could not stage a staged conformance bundle; stop before committing.'
+    foreach ($innerPath in $innerPaths) {
+        $full = Join-Path $scanRoot $innerPath
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        # A binary payload inside a conformance bundle (including a nested
+        # bundle) cannot be inspected line by line, so it fails closed exactly
+        # like a binary staged diff would.
+        if ([System.Array]::IndexOf($bytes, [byte]0) -ge 0) {
+            Stop-Scan 'Staged secret scan could not inspect a staged conformance bundle; stop before committing.'
+        }
+        if (Test-ConformanceBundlePath $innerPath) {
+            Stop-Scan 'Staged secret scan could not inspect a staged conformance bundle; stop before committing.'
+        }
+        $innerAllowed = $false
+        foreach ($glob in $narrativeAllow) {
+            if ($innerPath -like $glob) { $innerAllowed = $true; break }
+        }
+        $redactedInner = $innerPath
+        foreach ($pattern in $pathPatterns) {
+            $redactedInner = [System.Text.RegularExpressions.Regex]::Replace($redactedInner, $pattern, 'REDACTED')
+        }
+        $innerLabel = $EscapedPath + ' (inner path ' + (ConvertTo-Json -Compress -InputObject $redactedInner) + ')'
+        $innerText = $utf8.GetString($bytes)
+        $innerLines = [System.Text.RegularExpressions.Regex]::Split($innerText, "\r?\n")
+        for ($i = 0; $i -lt $innerLines.Length; $i++) {
+            Write-StagedDetection -EscapedPath $innerLabel -LineNumber ($i + 1) -Content $innerLines[$i] -NarrativeAllowed $innerAllowed
+        }
+    }
+    Remove-BundleRoot
+}
+
+$script:scanFound = $false
+$script:narrativeFound = $false
 foreach ($path in $stagedPaths) {
     $narrativeAllowed = $false
     foreach ($glob in $narrativeAllow) {
@@ -146,6 +298,11 @@ foreach ($path in $stagedPaths) {
         $redactedPath = [System.Text.RegularExpressions.Regex]::Replace($redactedPath, $pattern, "REDACTED")
     }
     $escapedPath = ConvertTo-Json -Compress -InputObject $redactedPath
+
+    if (-not $env:PROMPTKIT_SCAN_BUNDLE_UNPACK -and (Test-ConformanceBundlePath $path)) {
+        Write-StagedBundleScan -Path $path -EscapedPath $escapedPath
+        continue
+    }
 
     try {
         $diffResult = Invoke-GitCapture @("--literal-pathspecs", "-C", $resolvedRoot, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--unified=0", "--", $path)
@@ -177,44 +334,11 @@ foreach ($path in $stagedPaths) {
             continue
         }
 
-        $content = $diffLine.Substring(1)
-        $passwordHit = $false
-        foreach ($detector in $detectors) {
-            if ($content -cmatch $detector.Pattern) {
-                $scanFound = $true
-                if ($detector.Category -eq 'password-assignment pattern') { $passwordHit = $true }
-                [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f $detector.Category, $escapedPath, $lineNumber))
-            }
-        }
-        # Bare assignments with no quotes are just as exfiltrating; bracketed
-        # placeholders (e.g. <change-me>) stay silent.
-        if ($content -cmatch 'password\s*[:=]\s*([^\s''""/\\]+)') {
-            if ($Matches[1] -notmatch '^[<\[]') {
-                $scanFound = $true
-                $passwordHit = $true
-                [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f 'password-assignment pattern', $escapedPath, $lineNumber))
-            }
-        }
-        # A line already reported as a password assignment is not also
-        # reported as entropy — one leak, one diagnostic.
-        if (-not $passwordHit -and $content -cmatch '(api[_-]?key|secret|token|password)\s*[:=]\s*["'']?([A-Za-z0-9_/+=\.-]+)') {
-            $entropyVal = $Matches[2]
-            if ($entropyVal.Length -ge 20 -and $entropyVal -notmatch '^[<\[]') {
-                $scanFound = $true
-                [Console]::Out.WriteLine(('Potential {0} in staged additions: {1}:{2} (matching content suppressed).' -f 'high-entropy secret-assignment pattern', $escapedPath, $lineNumber))
-            }
-        }
-        if (-not $narrativeAllowed) {
-            foreach ($rule in $narrativeRules) {
-                if ($content -cmatch $rule.Regex) {
-                    $narrativeFound = $true
-                    [Console]::Out.WriteLine(('Narrative surface {0} ({1}) in staged additions: {2}:{3} (relativize the path to a $HOME-relative form, or untrack the file; narrative findings are not a credential detection - policy: workflows/commit.md).' -f $rule.Rule, $rule.Severity, $escapedPath, $lineNumber))
-                }
-            }
-        }
+        Write-StagedDetection -EscapedPath $escapedPath -LineNumber $lineNumber -Content ($diffLine.Substring(1)) -NarrativeAllowed $narrativeAllowed
         $lineNumber++
     }
 }
 
+Remove-BundleRoot
 if ($scanFound) { exit 1 }
 if ($narrativeFound) { exit 3 }

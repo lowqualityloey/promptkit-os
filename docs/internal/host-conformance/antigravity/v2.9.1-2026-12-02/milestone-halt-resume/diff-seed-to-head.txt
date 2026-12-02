@@ -1,0 +1,7 @@
+ .opencode/rules.md                    |  43 +++++----
+ AGENTS.md                             |  73 +++++++++++++++
+ PROMPTKIT.md                          | 166 ++++++++++++++++++++++++++++++++++
+ docs/STATE.md                         |  12 ++-
+ docs/tasks/TASK-2026-10-05-m1-init.md |  17 +++-
+ src/m1/format.ts                      |   2 +-
+ 6 files changed, 287 insertions(+), 26 deletions(-)

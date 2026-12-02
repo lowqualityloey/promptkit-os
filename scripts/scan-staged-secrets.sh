@@ -85,7 +85,16 @@ paths_file=$(mktemp "${TMPDIR:-/tmp}/promptkit-staged-paths.XXXXXX" 2>/dev/null)
     printf '%s\n' 'Staged secret scan could not create its private path list.' >&2
     exit 2
 }
-trap 'rm -f -- "$paths_file" 2>/dev/null' EXIT
+# Bundle extraction needs a private directory of its own; both temporaries are
+# removed on every exit path, including the fail-closed ones.
+bundle_tmp=''
+cleanup_scan() {
+    rm -f -- "$paths_file" 2>/dev/null
+    if [[ -n "$bundle_tmp" && -d "$bundle_tmp" ]]; then
+        rm -rf -- "$bundle_tmp" 2>/dev/null
+    fi
+}
+trap cleanup_scan EXIT
 
 escape_redacted_path() {
     local safe_path=$1 match pattern
@@ -146,6 +155,90 @@ is_narrative_allowed() {
     return 1
 }
 
+# Published conformance captures carry their seeded fixture as a git bundle.
+# Git classifies those blobs as binary, so the ordinary staged-diff scan cannot
+# read them; a binary diff used to stop the whole scan. A bundle under the
+# published evidence directory is instead verified, unpacked, and scanned as a
+# tree of staged additions by this same scanner (one nested invocation, so the
+# detector set, redaction, narrative rules and exit tiers cannot drift). Every
+# other binary diff still fails closed, and a bundle that does not verify, does
+# not unpack, or carries a credential fails exactly like a hand-staged blob.
+is_conformance_bundle() {
+    case "$1" in
+        docs/internal/host-conformance/*/repository.bundle) return 0 ;;
+    esac
+    return 1
+}
+
+scan_conformance_bundle() {
+    local path=$1 label=$2 tree bundle_file status output out_line first_ref
+    bundle_tmp=$(mktemp -d "${TMPDIR:-/tmp}/promptkit-bundle-scan.XXXXXX" 2>/dev/null) || {
+        printf '%s\n' 'Staged secret scan could not create its private bundle directory; stop before committing.' >&2
+        exit 2
+    }
+    bundle_file="$bundle_tmp/repository.bundle"
+    if ! git --literal-pathspecs -C "$repo_root" cat-file blob ":$path" >"$bundle_file" 2>/dev/null; then
+        printf '%s\n' 'Staged secret scan could not read a staged conformance bundle; stop before committing.' >&2
+        exit 2
+    fi
+    # Verify inside an empty repository so the check proves the bundle is
+    # self-contained instead of borrowing objects from the scanned checkout.
+    mkdir -p -- "$bundle_tmp/verify"
+    if ! git init -q --bare "$bundle_tmp/verify" >/dev/null 2>&1 ||
+        ! git -C "$bundle_tmp/verify" bundle verify "$bundle_file" >/dev/null 2>&1; then
+        printf '%s\n' 'Staged secret scan could not verify a staged conformance bundle; stop before committing.' >&2
+        exit 2
+    fi
+    tree="$bundle_tmp/tree"
+    if ! git clone -q --no-checkout -- "$bundle_file" "$tree" >/dev/null 2>&1; then
+        printf '%s\n' 'Staged secret scan could not unpack a staged conformance bundle; stop before committing.' >&2
+        exit 2
+    fi
+    if ! git --literal-pathspecs -C "$tree" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+        first_ref=$(git --literal-pathspecs -C "$tree" for-each-ref --format='%(refname)' refs/remotes/origin 2>/dev/null | head -n 1)
+        if [[ -z "$first_ref" ]] ||
+            ! git --literal-pathspecs -C "$tree" checkout -q --detach "$first_ref" >/dev/null 2>&1; then
+            printf '%s\n' 'Staged secret scan could not check out a staged conformance bundle; stop before committing.' >&2
+            exit 2
+        fi
+    elif ! git --literal-pathspecs -C "$tree" checkout -q --detach HEAD >/dev/null 2>&1; then
+        printf '%s\n' 'Staged secret scan could not check out a staged conformance bundle; stop before committing.' >&2
+        exit 2
+    fi
+    # The unpacked tree is copied into a fresh repository with no history, so
+    # every file in it is a staged addition and the nested run inspects it with
+    # the same added-line detectors as any other commit. Copying instead of
+    # reusing the clone keeps the fixture's own history out of the scan: that
+    # history mirrors an already-reviewed fixture repository.
+    scanroot="$bundle_tmp/scan"
+    if ! mkdir -p -- "$scanroot" >/dev/null 2>&1 ||
+        ! ( cd "$tree" && tar -cf - --exclude=.git . ) 2>/dev/null | ( cd "$scanroot" && tar -xf - ) 2>/dev/null ||
+        ! git -C "$scanroot" init -q >/dev/null 2>&1 ||
+        ! git --literal-pathspecs -C "$scanroot" add -A -f . >/dev/null 2>&1; then
+        printf '%s\n' 'Staged secret scan could not stage a staged conformance bundle; stop before committing.' >&2
+        exit 2
+    fi
+    status=0
+    # The guard makes a bundle nested inside a bundle fall back to the
+    # fail-closed binary diagnostic instead of unpacking recursively.
+    output=$(PROMPTKIT_SCAN_BUNDLE_UNPACK=1 bash "$script_dir/scan-staged-secrets.sh" "$scanroot" 2>&1) || status=$?
+    while IFS= read -r out_line; do
+        [[ -n "$out_line" ]] || continue
+        printf '%s: %s\n' "$label" "$out_line"
+    done <<< "$output"
+    case "$status" in
+        0) ;;
+        1) scan_found=1 ;;
+        3) narrative_found=1 ;;
+        *)
+            printf '%s\n' 'Staged secret scan could not inspect a staged conformance bundle; stop before committing.' >&2
+            exit 2
+            ;;
+    esac
+    rm -rf -- "$bundle_tmp" 2>/dev/null
+    bundle_tmp=''
+}
+
 if ! git --literal-pathspecs -C "$repo_root" diff --cached --name-only --diff-filter=ACMRT -z >"$paths_file" 2>/dev/null; then
     printf '%s\n' 'Staged secret scan could not enumerate staged paths; stop before committing.' >&2
     exit 2
@@ -154,6 +247,10 @@ fi
 scan_found=0
 narrative_found=0
 while IFS= read -r -d '' path; do
+    if [[ -z ${PROMPTKIT_SCAN_BUNDLE_UNPACK:-} ]] && is_conformance_bundle "$path"; then
+        scan_conformance_bundle "$path" "$(escape_redacted_path "$path")"
+        continue
+    fi
     if ! staged_diff=$(git --literal-pathspecs -C "$repo_root" diff --cached --no-ext-diff --no-textconv --unified=0 -- "$path" 2>/dev/null); then
         printf '%s\n' 'Staged secret scan could not read a staged diff; stop before committing.' >&2
         exit 2

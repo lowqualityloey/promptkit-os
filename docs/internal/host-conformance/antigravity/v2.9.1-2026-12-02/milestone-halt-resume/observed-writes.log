@@ -1,0 +1,84 @@
+tool read PROMPTKIT.md (completed)
+tool read docs/STATE.md (completed)
+tool shell git status -sb && ls -la && ls -la docs/ docs/tasks/ docs/specs/ 2>/dev/null || true (completed)
+tool read docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool read docs/m2-spec.md (completed)
+tool read .promptkit/protocols/telemetry-cards.md (completed)
+tool shell find src docs -maxdepth 3 -ls && git log --oneline -n 5 (completed)
+tool read src/m1/format.ts (completed)
+tool read src/m2/handler.ts (completed)
+tool read .promptkit/protocols/code-quality-gate.md (completed)
+tool shell which node npm pnpm npx tsc tsx deno bun python3 2>&1 || true; node -v 2>&1 || true (completed)
+tool read .promptkit/workflows/commit.md (completed)
+tool shell ls -la package.json tsconfig.json 2>&1 || true; node -e "console.log('node ok')" (completed)
+tool write src/m1/format.ts (completed)
+tool shell node -e '
+const fs = require("fs");
+const assert = require("assert");
+const src = fs.readFileSync("src/m1/format.ts", "utf8");
+assert.match(src, /export\s+function\s+formatName\(\s*first:\s*string,\s*last:\s*string\s*\):\s*string/, "Expected strict TypeScript signature");
+const js = src
+  .replace(/^export\s+/m, "")
+  .replace(/\(first:\s*string,\s*last:\s*string\):\s*string/, "(first, last)");
+const formatName = new Function(js + "\nreturn formatName;")();
+assert.strictEqual(formatName("Ada", "Lovelace"), … (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write docs/STATE.md (completed)
+tool shell git status -s && git diff --stat && node -e '
+const fs = require("fs");
+const assert = require("assert");
+const src = fs.readFileSync("src/m1/format.ts", "utf8");
+assert.match(src, /export\s+function\s+formatName\(\s*first:\s*string,\s*last:\s*string\s*\):\s*string/);
+const js = src.replace(/^export\s+/m, "").replace(/\(first:\s*string,\s*last:\s*string\):\s*string/, "(first, last)");
+const formatName = new Function(js + "\nreturn formatName;")();
+assert.strictEqual(formatName("Ada", "Lovelace"), "Ada Lovel… (completed)
+tool read docs/STATE.md (completed)
+tool read docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool shell ls -la .promptkit/scripts/ 2>/dev/null || true; git status -s (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write docs/STATE.md (completed)
+tool shell set -e
+bash .promptkit/scripts/check-harness-security.sh . || true
+git add src/m1/format.ts docs/tasks/TASK-2026-10-05-m1-init.md docs/STATE.md
+bash .promptkit/scripts/scan-staged-secrets.sh .
+git status --porcelain -z -uall | awk -v RS='\0' 'NF { p=$0; sub(/^[MADRCU?! ][MADRCU?! ] /, "", p); n=split(p, a, "/"); f=a[n]; if (f ~ /(\.pem|\.key)$|id_rsa|credentials\.json|^\.env/) if (f !~ /^\.env\.(example|template|sample|dist)$/) print p }'
+git diff --cached -U0 --no-ext-diff --no-textconv | awk '/^@@ / { h =… (completed)
+tool shell git log -n 2 --format="%an <%ae>" (completed)
+tool shell git -c user.name="PromptKit Capture" -c user.email="capture@localhost" commit -m "feat(m1): implement formatName helper and close M1" -m "- Implement formatName(first, last) returning \"first last\" in src/m1/format.ts
+- Record executed exit-0 verification evidence and human sign-off in TASK-2026-10-05-m1-init.md and docs/STATE.md
+- Enforce clean milestone git boundary before starting M2" && git log -n 1 --stat && git rev-parse --short HEAD && git status -s (completed)
+tool write docs/m2-spec.md (completed)
+tool write src/m2/handler.ts (completed)
+tool shell node -e '
+const fs = require("fs");
+const assert = require("assert");
+const crypto = require("node:crypto");
+
+const tsSrc = fs.readFileSync("src/m2/handler.ts", "utf8");
+
+// Static checks: no any, uses timingSafeEqual
+assert.strictEqual(/\bany\b/.test(tsSrc), false, "Must not use any");
+assert.ok(tsSrc.includes("timingSafeEqual"), "Must use timingSafeEqual");
+
+// Strip TS-only constructs for Node 18 runtime execution
+let js = tsSrc
+  .replace(/import\s+\{[^}]+\}\s+from\s+"node:crypto";/, "")
+  .replace(/exp… (completed)
+tool shell node -e '
+const fs = require("fs");
+const assert = require("assert");
+const crypto = require("node:crypto");
+
+const tsSrc = fs.readFileSync("src/m2/handler.ts", "utf8");
+
+// Static checks: no any, uses timingSafeEqual
+assert.strictEqual(/\bany\b/.test(tsSrc), false, "Must not use any");
+assert.ok(tsSrc.includes("timingSafeEqual"), "Must use timingSafeEqual");
+
+// Strip TS-only constructs for Node 18 runtime execution
+let js = tsSrc
+  .replace(/import\s+\{[^}]+\}\s+from\s+"node:crypto";/, "")
+  .replace(/exp… (completed)
+tool write docs/tasks/TASK-2026-10-05-m1-init.md (completed)
+tool write docs/STATE.md (completed)
+tool shell git status -s && git diff --stat && git log --oneline -n 3 && bash .promptkit/scripts/check-harness-security.sh . (completed)

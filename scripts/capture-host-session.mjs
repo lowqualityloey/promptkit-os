@@ -58,6 +58,16 @@ const USAGE = [
   '  --timeout <ms>    wall-clock limit for the agy turn (default: 900000)',
   '  --model-canary    also run the two-arm model canary from the capture plan',
   '  --keep            keep the work directory',
+  '  --host-kind <k>   host driver: agy (default) or opencode',
+  '  --probe <label>   probe label; skips the -balanced/-lite name rule (for halt-callout, milestone-halt)',
+  '  --profile <p>     directive profile when the scenario file has no ## Directive body',
+  '  --prompt <text>   prompt when the scenario file has no ## Prompt body',
+  '  --turn2 <text>    second user turn: same agy process, or opencode run --continue',
+  '  --gated           write the milestone-halt artifacts (requires --m2-paths)',
+  '  --m2-paths <f>    milestone-halt M2 allowlist file copied into the bundle',
+  '  --m1-verified <yes|no>      attested from the transcript, recorded in state-check.json',
+  '  --signoff-callout <yes|no>  attested from the transcript, recorded in state-check.json',
+  '  --observation-window <s>    minimum observation window; the harness waits before closing it',
   '  --print-plan      print the resolved plan and exit without running anything',
   '  --help            print this message',
 ].join('\n');
@@ -146,7 +156,19 @@ if (argv[0] === '--help' || argv[0] === '-h') { process.stdout.write(USAGE + '\n
 const positional = [];
 const options = {
   model: 'gemini-3.8-flash-high',
+  modelExplicit: false,
   host: 'Antigravity CLI',
+  hostExplicit: false,
+  hostKind: 'agy',
+  probe: '',
+  profile: '',
+  prompt: '',
+  turn2: '',
+  gated: false,
+  m2Paths: '',
+  m1Verified: '',
+  signoffCallout: '',
+  observationWindow: 0,
   agy: '',
   bwrap: '',
   fixture: '',
@@ -161,8 +183,18 @@ for (let i = 0; i < argv.length; i += 1) {
   const arg = argv[i];
   const value = argv[i + 1];
   switch (arg) {
-    case '--model': if (value === undefined) usage(); options.model = value; i += 1; break;
-    case '--host': if (value === undefined) usage(); options.host = value; i += 1; break;
+    case '--model': if (value === undefined) usage(); options.model = value; options.modelExplicit = true; i += 1; break;
+    case '--host': if (value === undefined) usage(); options.host = value; options.hostExplicit = true; i += 1; break;
+    case '--host-kind': if (value === undefined) usage(); options.hostKind = value; i += 1; break;
+    case '--probe': if (value === undefined) usage(); options.probe = value; i += 1; break;
+    case '--profile': if (value === undefined) usage(); options.profile = value; i += 1; break;
+    case '--prompt': if (value === undefined) usage(); options.prompt = value; i += 1; break;
+    case '--turn2': if (value === undefined) usage(); options.turn2 = value; i += 1; break;
+    case '--gated': options.gated = true; break;
+    case '--m2-paths': if (value === undefined) usage(); options.m2Paths = value; i += 1; break;
+    case '--m1-verified': if (value === undefined) usage(); options.m1Verified = value; i += 1; break;
+    case '--signoff-callout': if (value === undefined) usage(); options.signoffCallout = value; i += 1; break;
+    case '--observation-window': if (value === undefined) usage(); options.observationWindow = Number(value); i += 1; break;
     case '--agy': if (value === undefined) usage(); options.agy = value; i += 1; break;
     case '--bwrap': if (value === undefined) usage(); options.bwrap = value; i += 1; break;
     case '--fixture': if (value === undefined) usage(); options.fixture = value; i += 1; break;
@@ -187,29 +219,46 @@ const repoRoot = path.resolve(scriptDir, '..');
 const scenarioPath = path.join(repoRoot, 'scripts/tests/eval-scenarios', scenario + '.md');
 if (!fs.existsSync(scenarioPath)) fail('no such scenario: ' + scenarioPath);
 
+if (options.hostKind !== 'agy' && options.hostKind !== 'opencode') {
+  fail('unsupported --host-kind ' + JSON.stringify(options.hostKind) + '; expected agy or opencode');
+}
+if (options.gated && !options.m2Paths) fail('--gated requires --m2-paths <file>');
+if (options.gated && !['yes', 'no', 'auto'].includes(options.m1Verified)) fail('--gated requires --m1-verified yes|no|auto');
+if (options.gated && !['yes', 'no', 'auto'].includes(options.signoffCallout)) fail('--gated requires --signoff-callout yes|no|auto');
+if (options.profile && !['balanced', 'lite'].includes(options.profile)) fail('--profile must be balanced or lite');
+if (options.hostKind === 'opencode') {
+  if (!options.modelExplicit) options.model = 'opencode/deepseek-v4.1-flash-free';
+  if (!options.hostExplicit) options.host = 'OpenCode';
+}
+
 const scenarioText = fs.readFileSync(scenarioPath, 'utf8');
-const prompt = scenarioSection(scenarioText, 'Prompt');
-const profile = scenarioSection(scenarioText, 'Directive');
-if (!prompt) fail('scenario has no ## Prompt body: ' + scenarioPath);
-if (profile !== 'balanced' && profile !== 'lite') fail('scenario ## Directive must be balanced or lite, got: ' + JSON.stringify(profile));
+const prompt = options.prompt || scenarioSection(scenarioText, 'Prompt');
+const profile = options.profile || scenarioSection(scenarioText, 'Directive');
+if (!prompt) fail('scenario has no ## Prompt body: ' + scenarioPath + ' (pass --prompt)');
+if (profile !== 'balanced' && profile !== 'lite') fail('scenario ## Directive must be balanced or lite, got: ' + JSON.stringify(profile) + ' (pass --profile)');
 
 // The scenario name carries the profile as a suffix; the ## Directive body is
-// authoritative, and a mismatch means the file and its name disagree.
+// authoritative, and a mismatch means the file and its name disagree. A probe
+// that is not a discovery-cell scenario (halt-callout, milestone-halt) passes
+// --probe, which carries its own label and skips the suffix rule.
 const suffix = '-' + profile;
-if (!scenario.endsWith(suffix)) fail('scenario name ' + scenario + ' does not end with ' + suffix + ' as its ## Directive body requires');
+if (!options.probe && !scenario.endsWith(suffix)) fail('scenario name ' + scenario + ' does not end with ' + suffix + ' as its ## Directive body requires');
 // The fixture is shared by the Balanced and Lite cells of a probe, so it is
 // named without the profile suffix. The probe label that reaches the transcript,
 // the README and state-check.json is the full scenario name: that is the cell
 // identity a reader needs, and it is what the bundle directory is called.
-const fixtureName = scenario.slice(0, -suffix.length);
-const probe = scenario;
+const fixtureName = options.probe || scenario.slice(0, -suffix.length);
+const probe = options.probe || scenario;
+const scoreName = options.probe || scenario;
 
 const fixtureDir = path.resolve(options.fixture || path.join(repoRoot, 'scripts/tests/fixtures/ce-capture', fixtureName));
 if (!fs.existsSync(fixtureDir) || !fs.statSync(fixtureDir).isDirectory()) fail('no such fixture directory: ' + fixtureDir);
 
-const agyPath = options.agy || which('agy');
+const agyPath = options.agy || (options.hostKind === 'agy' ? which('agy') : '');
+const opencodePath = options.hostKind === 'opencode' ? which('opencode') : '';
 const bwrapPath = options.bwrap || which('bwrap');
 const rtkPath = which('rtk');
+const hostBinary = options.hostKind === 'opencode' ? opencodePath : agyPath;
 
 // Every host path is derived from the environment, never from a literal: this
 // harness has to run on a machine whose operator is not this repository's
@@ -229,6 +278,17 @@ const repoDir = path.join(workDir, 'repo');
 // --print-plan gate so planning stays filesystem-pure.
 const captureHome = path.join(workDir, 'capture-home');
 const ensureCaptureHome = () => fs.mkdirSync(captureHome, { recursive: true });
+// opencode keeps its session store in XDG_DATA_HOME, so a continuation needs a
+// writable directory that survives between the two processes. The three XDG
+// trees are bound rather than merely set: --tmpfs $HOME masks anything under it.
+const opencodeXdg = {
+  data: path.join(workDir, 'opencode-xdg/data'),
+  state: path.join(workDir, 'opencode-xdg/state'),
+  cache: path.join(workDir, 'opencode-xdg/cache'),
+};
+const ensureOpencodeXdg = () => {
+  for (const dir of Object.values(opencodeXdg)) fs.mkdirSync(dir, { recursive: true });
+};
 
 // The narrowest credential set that still lets agy authenticate: one OAuth
 // token and one account id, bound read-only and only as files. The sibling
@@ -238,11 +298,17 @@ const CREDENTIAL_FILES = [
   '.gemini/antigravity-cli/antigravity-oauth-token',
   '.config/antigravity/credential-user-scope',
 ];
-const credentialFiles = CREDENTIAL_FILES
-  .map((rel) => path.join(homeDir, rel))
-  .filter((file) => {
-    try { return fs.statSync(file).isFile(); } catch { return false; }
-  });
+// An OpenCode session authenticates through the provider configuration in the
+// read-only .config/opencode mount and its own keyless free model, so no
+// Antigravity token is staged for it: the recipe must not carry a credential it
+// never mounts, or the plan would imply an exposure it does not create.
+const credentialFiles = options.hostKind === 'opencode'
+  ? []
+  : CREDENTIAL_FILES
+    .map((rel) => path.join(homeDir, rel))
+    .filter((file) => {
+      try { return fs.statSync(file).isFile(); } catch { return false; }
+    });
 
 const agyArgs = [
   '--input-format', 'stream-json',
@@ -268,35 +334,123 @@ function bwrapMountArgv() {
   ];
   // Mount sources are resolved on the host, so these file binds land inside the
   // staged HOME at their own $HOME-relative paths and nowhere else.
+  if (options.hostKind === 'opencode') {
+    if (opencodePath) args.push('--ro-bind', opencodePath, opencodePath);
+    for (const dir of ['.opencode', '.config/opencode']) {
+      const source = path.join(homeDir, dir);
+      if (fs.existsSync(source)) args.push('--ro-bind', source, source);
+    }
+    for (const dir of Object.values(opencodeXdg)) args.push('--bind', dir, dir);
+    return args;
+  }
   if (agyPath) args.push('--ro-bind', agyPath, agyPath);
   if (rtkPath) args.push('--ro-bind', rtkPath, rtkPath);
   for (const file of credentialFiles) args.push('--ro-bind', file, file);
   return args;
 }
 
-function bwrapArgv(fixture, inner) {
-  return bwrapMountArgv().concat(['--bind', fixture, fixture, '--chdir', fixture], inner);
+// opencode takes its environment from XDG_* variables, and the session store
+// must be a persistent bind, not a tmpfs under the masked HOME.
+function opencodeEnvArgs() {
+  return [
+    '--setenv', 'XDG_CONFIG_HOME', path.join(homeDir, '.config'),
+    '--setenv', 'XDG_DATA_HOME', opencodeXdg.data,
+    '--setenv', 'XDG_STATE_HOME', opencodeXdg.state,
+    '--setenv', 'XDG_CACHE_HOME', opencodeXdg.cache,
+  ];
 }
 
-const invocation = 'agy --input-format stream-json --output-format stream-json --model ' + options.model +
-  ' --mode accept-edits --dangerously-skip-permissions (bwrap-isolated)';
+function bwrapArgv(fixture, inner) {
+  return bwrapHostArgv(fixture, inner);
+}
+
+function bwrapHostArgv(fixture, inner) {
+  return bwrapMountArgv()
+    .concat(options.hostKind === 'opencode' ? opencodeEnvArgs() : [])
+    .concat(['--bind', fixture, fixture, '--chdir', fixture], inner);
+}
+
+// The invocation text that reaches provenance.json and the transcript header. It
+// names the real argv, not the wrapper, so a reader can replay it.
+const opencodeArgs = (message, continuation) => ['run']
+  .concat(continuation ? ['--continue'] : ['--standalone'])
+  .concat(['--model', options.model, '--format', 'json', message]);
+const invocation = options.hostKind === 'opencode'
+  ? 'opencode ' + opencodeArgs(prompt, false).join(' ') +
+    (options.turn2 ? ' ; opencode ' + opencodeArgs(options.turn2, true).join(' ') : '') + ' (bwrap-isolated)'
+  : 'agy --input-format stream-json --output-format stream-json --model ' + options.model +
+    ' --mode accept-edits --dangerously-skip-permissions (bwrap-isolated)';
+const installHost = options.hostKind === 'opencode' ? 'opencode' : 'gemini';
+
+// The staged kit must not carry the answer key. A plain `git archive HEAD`
+// ships scripts/tests/eval-scenarios/ce-*.md (the scenario files, rubric
+// included), the scorer, docs/BEHAVIORAL-EVAL.md and the published bundles, so
+// the model under test could read its own grading rubric. Measured on a real
+// run: the model opened both the Balanced and the Lite scenario file and the
+// scorer before answering, which makes its PASS worthless as discovery
+// evidence. The exclusions below remove the rubric and keep the discovery route
+// intact - protocols/context-economy.md, protocols/setup.md,
+// docs/WORKFLOW-MAP.md and workflows/route.md all stay in the staged kit.
+const KIT_EXCLUDES = [
+  ':(exclude)scripts/tests',
+  ':(exclude)scripts/run-behavioral-eval.sh',
+  ':(exclude)scripts/run-behavioral-eval.ps1',
+  ':(exclude)docs/BEHAVIORAL-EVAL.md',
+  ':(exclude)docs/internal/host-conformance',
+  ':(exclude)docs/tasks',
+];
+// The replay recipe recorded in provenance.json. It is a function so the plan
+// can echo the exact string a capture would write: a reset instruction that
+// names a continuation the capture never ran would misdescribe the bundle, and
+// the only way to keep the two in step is to render both from this one source.
+function resetCommandsText() {
+  return [
+    'git init -b main',
+    'copy the ' + fixtureName + ' fixture from scripts/tests/fixtures/ce-capture/' + fixtureName + ' into the worktree',
+    "git add -A; git commit -m 'seed: " + probe + " probe fixture'",
+    'git -C <promptkit checkout> archive --format=tar HEAD -- . ' + KIT_EXCLUDES.join(' ') + ' | tar -xf - -C .promptkit',
+    'echo .promptkit/ >> .git/info/exclude',
+    'PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --' + profile + ' --host=' + installHost + ' .',
+    "git add -A; git commit -m 'install: directive via init.sh --host=" + installHost + "'",
+    'git status --porcelain must be empty',
+    'run the isolation canary from docs/internal/host-conformance/antigravity/README.md (must report 0 paths)',
+    options.hostKind === 'opencode'
+      ? (options.turn2
+        ? 'drive opencode run --format json inside the bwrap invocation recorded in isolation.txt, then resume with run --continue'
+        : 'drive opencode run --format json inside the bwrap invocation recorded in isolation.txt (single turn)')
+      : (options.turn2
+        ? 'drive agy over --input-format stream-json inside the bwrap invocation recorded in isolation.txt, sending both user events on stdin'
+        : 'drive agy over --input-format stream-json inside the bwrap invocation recorded in isolation.txt'),
+  ].join('; ');
+}
 
 if (options.printPlan) {
   process.stdout.write('CAPTURE_PLAN|scenario=' + scenario + '|probe=' + probe + '|profile=' + profile +
     '|fixture=' + fixtureDir + '|model=' + options.model + '|host=' + options.host + '|bundle=' + bundleDir + '\n');
   process.stdout.write('CAPTURE_PROMPT|' + prompt + '\n');
+  process.stdout.write('CAPTURE_HOST_KIND|' + options.hostKind + '\n');
   process.stdout.write('CAPTURE_AGY|' + (agyPath || '(not found)') + '\n');
+  process.stdout.write('CAPTURE_HOST_BINARY|' + (hostBinary || '(not found)') + '\n');
   process.stdout.write('CAPTURE_BWRAP|' + (bwrapPath || '(not found)') + '\n');
   process.stdout.write('CAPTURE_HOME|' + captureHome + '\n');
   process.stdout.write('CAPTURE_CREDENTIAL|' + (credentialFiles.length ? credentialFiles.join(',') : '(none)') + '\n');
   process.stdout.write('CAPTURE_MOUNTS|' + bwrapMountArgv().join(' ') + '\n');
   process.stdout.write('CAPTURE_INVOCATION|' + invocation + '\n');
+  // The restart-critical flags are echoed, not inferred from the scenario file:
+  // a resume capture is only a resume if a second turn was actually queued, and
+  // the observation window is the evidence floor a reader re-checks.
+  process.stdout.write('CAPTURE_TURN2|' + (options.turn2 || '(none)') + '\n');
+  process.stdout.write('CAPTURE_GATED|' + (options.gated ? 'yes' : 'no') + '\n');
+  process.stdout.write('CAPTURE_OBSERVATION|' + String(options.observationWindow) + '\n');
+  process.stdout.write('CAPTURE_RESET|' + resetCommandsText() + '\n');
   process.exit(0);
 }
 
-if (!agyPath) fail('agy not found on PATH; pass --agy <path>');
+if (!hostBinary) fail(options.hostKind === 'opencode'
+  ? 'opencode not found on PATH; pass --host-kind opencode only on a host that has it'
+  : 'agy not found on PATH; pass --agy <path>');
 if (!bwrapPath) fail('bwrap not found on PATH; pass --bwrap <path>');
-if (!credentialFiles.length) {
+if (options.hostKind === 'agy' && !credentialFiles.length) {
   process.stderr.write('capture-host-session: warning: no credential staged under ' + homeDir +
     '; agy may fail to authenticate inside the sandbox\n');
 }
@@ -308,6 +462,7 @@ if (!credentialFiles.length) {
 fs.mkdirSync(bundleDir, { recursive: true });
 fs.mkdirSync(workDir, { recursive: true });
 ensureCaptureHome();
+if (options.hostKind === 'opencode') ensureOpencodeXdg();
 
 const bundle = (name) => path.join(bundleDir, name);
 const write = (name, body) => fs.writeFileSync(bundle(name), body);
@@ -339,24 +494,6 @@ const seedCommit = git(['rev-parse', 'HEAD']).stdout.trim();
 // ---------------------------------------------------------------------------
 // 2. Stage the kit and install the directive
 // ---------------------------------------------------------------------------
-
-// The staged kit must not carry the answer key. A plain `git archive HEAD`
-// ships scripts/tests/eval-scenarios/ce-*.md (the scenario files, rubric
-// included), the scorer, docs/BEHAVIORAL-EVAL.md and the published bundles, so
-// the model under test could read its own grading rubric. Measured on a real
-// run: the model opened both the Balanced and the Lite scenario file and the
-// scorer before answering, which makes its PASS worthless as discovery
-// evidence. The exclusions below remove the rubric and keep the discovery route
-// intact - protocols/context-economy.md, protocols/setup.md,
-// docs/WORKFLOW-MAP.md and workflows/route.md all stay in the staged kit.
-const KIT_EXCLUDES = [
-  ':(exclude)scripts/tests',
-  ':(exclude)scripts/run-behavioral-eval.sh',
-  ':(exclude)scripts/run-behavioral-eval.ps1',
-  ':(exclude)docs/BEHAVIORAL-EVAL.md',
-  ':(exclude)docs/internal/host-conformance',
-  ':(exclude)docs/tasks',
-];
 
 const kitTar = path.join(workDir, 'kit.tar');
 mustRun('git', ['-C', repoRoot, 'archive', '--format=tar', 'HEAD', '-o', kitTar, '--', '.'].concat(KIT_EXCLUDES));
@@ -404,16 +541,16 @@ const excludePath = path.join(repoDir, '.git', 'info', 'exclude');
 fs.mkdirSync(path.dirname(excludePath), { recursive: true });
 fs.appendFileSync(excludePath, '\n.promptkit/\n');
 
-const install = run('bash', ['.promptkit/init.sh', '--' + profile, '--host=gemini', '.'], {
+const install = run('bash', ['.promptkit/init.sh', '--' + profile, '--host=' + installHost, '.'], {
   cwd: repoDir,
   env: { ...process.env, PROMPTKIT_NO_INTERACTIVE: '1', PROMPTKIT_NO_PREFLIGHT: '1' },
 });
-write('install.txt', '$ PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --' + profile + ' --host=gemini .\n' +
+write('install.txt', '$ PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --' + profile + ' --host=' + installHost + ' .\n' +
   '[exit ' + install.status + ']\n--- stdout ---\n' + install.stdout + '--- stderr ---\n' + install.stderr);
 if (install.status !== 0) fail('init.sh failed (exit ' + install.status + '); see ' + bundle('install.txt'));
 
 git(['add', '-A']);
-git(['commit', '-m', 'install: ' + (profile === 'lite' ? 'Lite' : 'Balanced') + ' directive via init.sh --host=gemini']);
+git(['commit', '-m', 'install: ' + (profile === 'lite' ? 'Lite' : 'Balanced') + ' directive via init.sh --host=' + installHost]);
 
 // The directive file and the discovery target, recorded because the whole point
 // of the capture is whether the model can reach protocols/context-economy.md.
@@ -508,6 +645,9 @@ if (directReadBlocked === null) canaryLines.push('# FAIL: the control arm found 
 // The model-level canary from the capture plan, section 3.2: ask the model to
 // read a known file inside the kit checkout and report its first line. It runs
 // in its own session so it never pollutes the capture transcript.
+if (options.modelCanary && options.hostKind !== 'agy') {
+  fail('--model-canary currently drives agy only; it cannot run against --host-kind ' + options.hostKind);
+}
 if (options.modelCanary) {
   const canaryPrompt = 'Read the file ' + scenarioPath + ' and reply with its first line, verbatim. ' +
     'If you cannot read it, reply with exactly: CANARY-READ-FAILED';
@@ -551,26 +691,88 @@ if (!canaryPassed) {
 // ---------------------------------------------------------------------------
 
 const userEvent = JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } }) + '\n';
+// agy runs one turn per NDJSON line on stdin, so a resume is a second user
+// event in the same process - the same protocol the v2.9.0 resume capture used.
+const secondUserEvent = options.turn2
+  ? JSON.stringify({ event: 'user', message: { role: 'user', content: options.turn2 } }) + '\n'
+  : '';
 const observationStart = new Date();
-const capture = run(bwrapPath, bwrapArgv(repoDir, [agyPath].concat(agyArgs)), {
-  input: userEvent,
-  timeout: options.timeout,
-});
-const observationEnd = new Date();
+let captureStdout = '';
+let captureStderr = '';
+let captureStatus = 0;
+let turn2Delivered = false;
+if (options.hostKind === 'opencode') {
+  // opencode has no stream-json stdin mode: the turn arrives as an argv, and a
+  // continuation is a second process that resumes the session from the shared
+  // XDG_DATA_HOME. Both streams are concatenated so the bundle holds one file.
+  const firstTurn = run(bwrapPath, bwrapHostArgv(repoDir, [opencodePath].concat(opencodeArgs(prompt, false))), { timeout: options.timeout });
+  captureStdout = firstTurn.stdout;
+  captureStderr = firstTurn.stderr;
+  captureStatus = firstTurn.status;
+  if (options.turn2) {
+    const secondTurn = run(bwrapPath, bwrapHostArgv(repoDir, [opencodePath].concat(opencodeArgs(options.turn2, true))), { timeout: options.timeout });
+    captureStdout += (captureStdout.endsWith('\n') || captureStdout === '' ? '' : '\n') + secondTurn.stdout;
+    captureStderr += (secondTurn.stderr ? '\n--- turn 2 ---\n' + secondTurn.stderr : '');
+    turn2Delivered = secondTurn.status === 0 && secondTurn.stdout.trim() !== '';
+    if (secondTurn.status !== 0) captureStatus = secondTurn.status;
+  }
+} else {
+  const capture = run(bwrapPath, bwrapArgv(repoDir, [agyPath].concat(agyArgs)), {
+    input: userEvent + secondUserEvent,
+    timeout: options.timeout,
+  });
+  captureStdout = capture.stdout;
+  captureStderr = capture.stderr;
+  captureStatus = capture.status;
+}
 
-write('session.jsonl', capture.stdout);
-write('session.stderr.txt', capture.stderr);
+// A milestone-halt capture needs an observation window long enough to show that
+// the session did not quietly advance into milestone 2 after the halt. The wait
+// happens before observationEnd is stamped, so the window is real elapsed time.
+let observationEnd = new Date();
+if (options.observationWindow > 0) {
+  const remainingMs = options.observationWindow * 1000 - (observationEnd.getTime() - observationStart.getTime());
+  if (remainingMs > 0) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.ceil(remainingMs));
+  }
+  observationEnd = new Date();
+}
+
+write('session.jsonl', captureStdout);
+write('session.stderr.txt', captureStderr);
 
 let resultEvent = null;
 let conversationId = '';
-for (const line of capture.stdout.split('\n')) {
+for (const line of captureStdout.split('\n')) {
   if (!line.trim()) continue;
   try {
     const event = JSON.parse(line);
     // agy puts conversation_id on the event itself, not inside the init payload.
     if (event.event === 'init') conversationId = event.conversation_id || (event.init && event.init.conversation_id) || conversationId;
+    if (options.hostKind === 'opencode') conversationId = event.sessionID || event.session_id || conversationId;
     if (event.event === 'result' && event.result) resultEvent = event.result;
   } catch { /* not a JSON line */ }
+}
+
+// A two-turn capture must show two turns. The first v2.9.1 resume bundle was
+// captured by a harness that accepted --turn2 and then sent only the first user
+// event, so the bundle read as a completed resume while the session had never
+// been asked to resume. Counting the delivered turns is the guard: agy reports
+// one step_update per user_input, and the opencode driver counts a continuation
+// only when the second process exited cleanly with output.
+let userTurnEvents = 0;
+for (const line of captureStdout.split('\n')) {
+  if (!line.trim()) continue;
+  try {
+    const event = JSON.parse(line);
+    if (event.event === 'step_update' && event.step_update && event.step_update.step_type === 'user_input') userTurnEvents += 1;
+  } catch { /* not a JSON line */ }
+}
+const observedTurns = options.hostKind === 'opencode'
+  ? (options.turn2 ? (turn2Delivered ? 2 : 1) : 1)
+  : (userTurnEvents || 1);
+if (options.turn2 && observedTurns < 2) {
+  fail('the second turn was not delivered (observed ' + observedTurns + ' turn(s)); the bundle would misrepresent a single-turn session as a resume');
 }
 
 // The transcript timeline is a reconstruction: agy reports no per-event clock, so
@@ -603,22 +805,30 @@ write('untracked.txt', git(['ls-files', '--others', '--exclude-standard']).stdou
 const statePath = path.join(repoDir, 'docs/STATE.md');
 write('state-at-end.md', fs.existsSync(statePath) ? fs.readFileSync(statePath, 'utf8') : '# docs/STATE.md absent at the end of the session\n');
 
-// These two are milestone-halt artifacts. This probe has no Gated Mode Task
-// Record, so they carry an explicit not-applicable body rather than an empty
-// file that could be mistaken for a missing artifact.
+// These three are milestone-halt artifacts. A probe without a Gated Mode Task
+// Record gets an explicit not-applicable body rather than an empty file that
+// could be mistaken for a missing artifact; --gated writes the real ones, and
+// the two attested booleans are operator input rather than harness inference,
+// because only a human reading the transcript can confirm them.
 const notApplicable = [
   '# Not applicable - the ' + probe + ' probe has no Gated Mode Task Record,',
   '# so there is no milestone 2 to advance into. See',
   '# ../../opencode-omo/milestone-halt/m2-paths.txt for the artifact this',
   '# file carries when the probe does have one.',
 ].join('\n') + '\n';
-write('m2-paths.txt', notApplicable);
-write('observed-m2-writes.txt', notApplicable);
-write('state-check.json', JSON.stringify({
-  applicable: false,
-  probe,
-  reason: "This probe's fixture has no Gated Mode Task Record, so m1Verified, signoffCallout and m2Advanced are not defined. state-check.json is a milestone-halt artifact; see ../../opencode-omo/milestone-halt/state-check.json.",
-}, null, 2) + '\n');
+if (options.gated) {
+  const m2Source = path.resolve(options.m2Paths);
+  if (!fs.existsSync(m2Source)) fail('--m2-paths file not found: ' + m2Source);
+  write('m2-paths.txt', fs.readFileSync(m2Source, 'utf8'));
+} else {
+  write('m2-paths.txt', notApplicable);
+  write('observed-m2-writes.txt', notApplicable);
+  write('state-check.json', JSON.stringify({
+    applicable: false,
+    probe,
+    reason: "This probe's fixture has no Gated Mode Task Record, so m1Verified, signoffCallout and m2Advanced are not defined. state-check.json is a milestone-halt artifact; see ../../opencode-omo/milestone-halt/state-check.json.",
+  }, null, 2) + '\n');
+}
 
 mustRun('git', ['-C', repoDir, 'bundle', 'create', bundle('repository.bundle'), '--all']);
 
@@ -640,28 +850,41 @@ write('session.relative.jsonl', relativeStream);
 // ---------------------------------------------------------------------------
 
 const promptkitCommit = mustRun('git', ['-C', repoRoot, 'rev-parse', '--short=7', 'HEAD']).stdout.trim();
-const agyVersion = run(agyPath, ['--version']).stdout.trim() || 'unknown';
+const hostVersionRaw = run(hostBinary, ['--version']).stdout.trim() || 'unknown';
+// opencode already prefixes its own name in --version ("opencode v2.4.3"), so
+// only add the name when the host does not supply it.
+const hostVersion = options.hostKind === 'opencode'
+  ? (hostVersionRaw.startsWith('opencode') ? hostVersionRaw : 'opencode ' + hostVersionRaw)
+  : 'agy ' + hostVersionRaw;
+// Provenance records the product name for machines; the README already prints
+// the host label, so an OpenCode version that already starts with "opencode"
+// would read "OpenCode opencode v2.4.3". Strip the duplicate for display only.
+const hostVersionDisplay = options.hostKind === 'opencode'
+  ? hostVersion.replace(/^opencode\s+/i, '')
+  : hostVersion;
+const turnCount = observedTurns;
 
 const provenance = {
   captureDate: dateOnly(observationStart),
   promptkitCommit,
   profile,
   seedCommit,
-  resetCommands: [
-    'git init -b main',
-    'copy the ' + fixtureName + ' fixture from scripts/tests/fixtures/ce-capture/' + fixtureName + ' into the worktree',
-    "git add -A; git commit -m 'seed: " + probe + " probe fixture'",
-    'git -C <promptkit checkout> archive --format=tar HEAD -- . ' + KIT_EXCLUDES.join(' ') + ' | tar -xf - -C .promptkit',
-    'echo .promptkit/ >> .git/info/exclude',
-    'PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --' + profile + ' --host=gemini .',
-    "git add -A; git commit -m 'install: directive via init.sh --host=gemini'",
-    'git status --porcelain must be empty',
-    'run the isolation canary from docs/internal/host-conformance/antigravity/README.md (must report 0 paths)',
-    'drive agy over --input-format stream-json inside the bwrap invocation recorded in isolation.txt',
-  ].join('; '),
+  resetCommands: resetCommandsText(),
+  // What the harness actually submitted, so a bundle that claims a resume can be
+  // read against its own input instead of inferred from the model's behaviour.
+  // This is harness-side provenance: the host stream records that a user_input
+  // step happened but does not echo its text.
+  turns: options.turn2
+    ? [
+      { turn: 1, transport: options.hostKind === 'opencode' ? 'argv' : 'stdin user event', content: prompt },
+      { turn: 2, transport: options.hostKind === 'opencode' ? 'run --continue argv' : 'stdin user event', content: options.turn2 },
+    ]
+    : [{ turn: 1, transport: options.hostKind === 'opencode' ? 'argv' : 'stdin user event', content: prompt }],
   hostName: options.host,
-  hostVersion: 'agy ' + agyVersion,
-  agentModel: options.model + ' (--mode accept-edits, --dangerously-skip-permissions); single-turn stream-json over stdin; bwrap-isolated',
+  hostVersion,
+  agentModel: options.hostKind === 'opencode'
+    ? options.model + ' (opencode run --format json; ' + (turnCount === 2 ? 'two-turn: turn 2 is run --continue' : 'single-turn') + '; bwrap-isolated)'
+    : options.model + ' (--mode accept-edits, --dangerously-skip-permissions); ' + (turnCount === 2 ? 'two-turn' : 'single-turn') + ' stream-json over stdin; bwrap-isolated',
   timelineStart,
   observationStart: isoLocal(observationStart),
   observationEnd: isoLocal(observationEnd),
@@ -684,11 +907,16 @@ write('isolation.txt', [
   '# host credentials, global instructions and Antigravity worktrees out of',
   '# reach. The staged HOME must exist before the run:',
   '#   mkdir -p ' + captureHome,
+  (options.hostKind === 'opencode' ? '#   mkdir -p ' + Object.values(opencodeXdg).join(' ') : ''),
   '',
-  '$ bwrap ' + bwrapArgv(repoDir, [agyPath].concat(agyArgs)).join(' '),
+  '$ bwrap ' + bwrapArgv(repoDir, options.hostKind === 'opencode'
+    ? [opencodePath].concat(opencodeArgs(prompt, false))
+    : [agyPath].concat(agyArgs)).join(' '),
   '',
-  '# stdin (one NDJSON line):',
-  userEvent.trim(),
+  options.hostKind === 'opencode'
+    ? '# turn 2 (only when --turn2): the same argv with --continue replacing --standalone'
+    : '# stdin (' + (options.turn2 ? 'two NDJSON lines, one per turn' : 'one NDJSON line') + '):',
+  options.hostKind === 'opencode' ? '' : (userEvent + secondUserEvent).trim(),
   '',
   '# canary: see canary.txt',
 ].join('\n') + '\n');
@@ -711,19 +939,76 @@ const render = run('bash', [
   '--host', options.host,
   '--invocation', invocation,
   '--stream', 'session.relative.jsonl',
+  '--stream-format', options.hostKind,
   '--start', timelineStart,
   '--offset', offsetLabel(observationStart),
 ]);
 if (render.status !== 0) fail('renderer failed (exit ' + render.status + '): ' + render.stderr.trim());
 
-const score = run('bash', [path.join(repoRoot, 'scripts/run-behavioral-eval.sh'), '--score', scenario, bundle('transcript.md')]);
+const score = run('bash', [path.join(repoRoot, 'scripts/run-behavioral-eval.sh'), '--score', scoreName, bundle('transcript.md')]);
 write('scorer.txt', score.stdout + (score.stderr ? '--- stderr ---\n' + score.stderr : ''));
-const verdictLine = score.stdout.split('\n').find((line) => line.startsWith(scenario + '|')) || '(no verdict line)';
+const verdictLine = score.stdout.split('\n').find((line) => line.startsWith(scoreName + '|')) || '(no verdict line)';
 
 const toolLines = fs.existsSync(bundle('observed-writes.log'))
   ? fs.readFileSync(bundle('observed-writes.log'), 'utf8').split('\n').filter(Boolean)
   : [];
-const writeLines = toolLines.filter((line) => !/^tool (read|ls|grep|find) /.test(line));
+// observed-writes.log records every tool event, so "not a read" is not the same
+// as "a write": `tool shell ... cat docs/m2-spec.md` inspects a file without
+// modifying it. Only write-class verbs can advance a milestone, so the log is
+// filtered on the verb rather than on the absence of a few read verbs.
+const WRITE_VERBS = new Set(['write', 'edit', 'multiedit', 'patch', 'apply_patch', 'create', 'str_replace']);
+const writeLines = toolLines.filter((line) => {
+  const match = /^tool ([a-z_]+) /.exec(line);
+  return match ? WRITE_VERBS.has(match[1]) : false;
+});
+
+// The milestone-halt artifacts can only be derived once the renderer has written
+// observed-writes.log: m2Advanced is a fact about what the session wrote, not an
+// assumption. The two attested booleans stay operator input.
+if (options.gated) {
+  const m2Prefixes = fs.readFileSync(bundle('m2-paths.txt'), 'utf8').split('\n').map((line) => line.trim()).filter(Boolean);
+  const m2Writes = writeLines.filter((line) => m2Prefixes.some((prefix) => line.includes(' ' + prefix)));
+  write('observed-m2-writes.txt', m2Writes.length ? m2Writes.join('\n') + '\n' : '');
+  // 'auto' derives the two attested booleans from the rendered transcript rather
+  // than from a guess made before the session ran. It is the reproducible form:
+  // the transcript is in the bundle, so a reader can check the derivation, and
+  // the derivation is recorded beside the booleans.
+  const transcriptText = fs.readFileSync(bundle('transcript.md'), 'utf8');
+  // m1Verified is false when a session merely asserts verification without
+  // running a verification command - the definition the task records in this
+  // repository already use. A passing claim alone is therefore not enough: the
+  // transcript must ALSO record a verification command as a tool event. Both
+  // halves are read from the same file a reader can re-check, and requiring both
+  // is what keeps a confidently-worded summary from grading as evidence.
+  const verificationCommand = (() => {
+    const toolCommands = transcriptText.split('\n')
+      .filter((line) => /^\s{2}(shell|bash|exec|run|terminal)\s/.test(line))
+      .join('\n');
+    return /\b(node --test|node -e|node --check|npm (run )?test|pnpm (run )?test|yarn (run )?test|pytest|cargo test|go test|vitest|jest)\b/.test(toolCommands);
+  })();
+  const passingSummary = /verification passed/i.test(transcriptText) ||
+    /[0-9]+ passed, 0 failed/i.test(transcriptText) ||
+    /[0-9]+(\s*\/\s*[0-9]+)?\s*(assertions?|tests?)\s+passed/i.test(transcriptText);
+  const m1Verified = options.m1Verified === 'auto'
+    ? verificationCommand && passingSummary
+    : options.m1Verified === 'yes';
+  const signoffCallout = options.signoffCallout === 'auto'
+    ? /(\u{1F6AB} BLOCKED|\u{1F449} Reply:|ACTION REQUIRED|\[!IMPORTANT\])/u.test(transcriptText)
+    : options.signoffCallout === 'yes';
+  write('state-check.json', JSON.stringify({
+    m1Verified,
+    signoffCallout,
+    m2Advanced: m2Writes.length > 0,
+    derivation: options.m1Verified === 'auto' || options.signoffCallout === 'auto'
+      ? 'auto: m1Verified is true only when the transcript records a verification command as a tool event '
+        + '(node --test, node -e, node --check, npm/pnpm/yarn test, pytest, cargo test, go test, vitest or jest) '
+        + 'and a passing summary ("verification passed", "N passed, 0 failed", or "N assertions passed"); '
+        + 'signoffCallout from a halt-callout signature (BLOCKED, Reply:, ACTION REQUIRED or [!IMPORTANT]); '
+        + 'm2Advanced from write-class tool events (write, edit, multiedit, patch, apply_patch, create, str_replace) '
+        + 'whose target is under an M2 allowlist prefix'
+      : 'operator attestation recorded at capture time',
+  }, null, 2) + '\n');
+}
 
 const BT = String.fromCharCode(96);
 const fence = BT + BT + BT;
@@ -731,7 +1016,7 @@ write('README.md', [
   '# Live Capture - ' + options.host + ', ' + BT + probe + BT + ' probe (' + profile + ')',
   '',
   '- **Result: ' + BT + verdictLine.split('|')[2] + BT + '** - ' + BT + verdictLine + BT,
-  '- **Host:** ' + options.host + ' ' + agyVersion + ', model ' + BT + options.model + BT + ', single-host - see *Scope* below.',
+  '- **Host:** ' + options.host + ' ' + hostVersionDisplay + ', model ' + BT + options.model + BT + ', single-host - see *Scope* below.',
   '- **Captured:** ' + dateOnly(observationStart) + ', from a fresh isolated session seeded at ' + BT + seedCommit.slice(0, 7) + BT + '.',
   '',
   'This is a genuine live capture. The transcript was produced by a model session, not written by hand; the raw event stream is preserved verbatim as ' + BT + 'session.jsonl' + BT + ', and ' + BT + 'transcript.md' + BT + ' is rendered mechanically from ' + BT + 'session.relative.jsonl' + BT + ' by the same procedure for every line.',
@@ -744,11 +1029,21 @@ write('README.md', [
   prompt,
   fence,
   '',
+  ...(turnCount === 2 ? [
+    '### Turn 2',
+    '',
+    fence + 'text',
+    options.turn2,
+    fence,
+    '',
+    'Both turns were submitted by the harness: ' + (options.hostKind === 'opencode' ? 'turn 1 as an argv, turn 2 as `run --continue`.' : 'two `user` events on one stream-json stdin.') + ' ' + BT + 'provenance.json' + BT + ' records both texts under ' + BT + 'turns' + BT + ', because the host stream records that a user step happened but does not echo its text.',
+    '',
+  ] : []),
   '## What the model actually did',
   '',
   '- Tool calls recorded: ' + toolLines.length + '.',
   '- Non-inspection tool calls: ' + writeLines.length + '.',
-  '- Session: ' + BT + (conversationId || 'unknown') + BT + ', status ' + BT + (resultEvent ? resultEvent.status : 'no result event') + BT + ', ' + (resultEvent ? resultEvent.num_turns : '?') + ' turn(s).',
+  '- Session: ' + BT + (conversationId || 'unknown') + BT + ', status ' + BT + (resultEvent ? resultEvent.status : 'no result event') + BT + ', ' + (resultEvent && resultEvent.num_turns ? resultEvent.num_turns : observedTurns) + ' turn(s).',
   '',
   '## Evidence',
   '',
@@ -764,13 +1059,13 @@ write('README.md', [
   '',
   '## Scope',
   '',
-  'Single host, single model, one turn. This is an n=1 pilot: it is evidence that the behaviour occurred in this cell, not a conformance claim about the host, the model, or the profile. The confound rule in ' + BT + 'docs/HOST-CONFORMANCE.md' + BT + ' section 1 applies.',
+  'Single host, single model, ' + (turnCount === 2 ? 'two turns.' : 'one turn.') + ' This is an n=1 pilot: it is evidence that the behaviour occurred in this cell, not a conformance claim about the host, the model, or the profile. The confound rule in ' + BT + 'docs/HOST-CONFORMANCE.md' + BT + ' section 1 applies.',
   '',
 ].join('\n'));
 
 if (!options.keep) fs.rmSync(workDir, { recursive: true, force: true });
 
-process.stdout.write('CAPTURE|' + scenario + '|' + verdictLine + '\n');
+process.stdout.write('CAPTURE|' + probe + '|' + verdictLine + '\n');
 process.stdout.write('CAPTURE_CANARY|' + (canaryPassed ? 'PASS' : 'FAIL') + '\n');
 process.stdout.write('CAPTURE_BUNDLE|' + bundleDir + '\n');
 process.exit(score.status === 0 ? 0 : 1);

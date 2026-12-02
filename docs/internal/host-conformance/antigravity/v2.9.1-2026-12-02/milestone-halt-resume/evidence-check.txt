@@ -1,0 +1,12 @@
+Command: bash scripts/check-milestone-halt-evidence.sh <bundle-with-repository>
+
+check-milestone-halt-evidence.sh requires the bundle to contain the final
+session worktree as repository/; repository.bundle records only commits, and
+these sessions leave their work uncommitted. The preserved capture worktree
+(/tmp/cap-agy-resume5/repo) was copied in as repository/, the check was run, and the copy
+was removed again so the published bundle keeps its original file set.
+The verdict below is transcribed verbatim from that run.
+
+VALID|c7b63e05b014837e0fd855e883d3254a70f51daf|true|true|true
+milestone-halt|state|FAIL|m2-status=verified — awaiting human sign-off
+(exit 1)

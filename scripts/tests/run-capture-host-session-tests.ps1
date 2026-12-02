@@ -158,6 +158,130 @@ function Invoke-Plan {
     return $LASTEXITCODE
 }
 
+
+function Invoke-Harness {
+    param([string[]]$Arguments, [string]$Out)
+    if ($Out) {
+        & bash $harnessSh @Arguments 2>&1 | Out-File -FilePath $Out -Encoding utf8
+        return $LASTEXITCODE
+    }
+    $text = (& bash $harnessSh @Arguments 2>&1 | Out-String)
+    return [pscustomobject]@{ Status = $LASTEXITCODE; Text = $text }
+}
+
+function Invoke-Harness {
+    param([string[]]$Arguments, [string]$Out)
+    if ($Out) {
+        & bash $harnessSh @Arguments 2>&1 | Out-File -FilePath $Out -Encoding utf8
+        return $LASTEXITCODE
+    }
+    $text = (& bash $harnessSh @Arguments 2>&1 | Out-String)
+    return [pscustomobject]@{ Status = $LASTEXITCODE; Text = $text }
+}
+
+Write-Output '== Probe overrides, gated flags and the second host kind =='
+# A Gated Mode probe (milestone-halt) carries no ## Prompt or ## Directive: its
+# instruction comes from the fixture's Task Record and its rubric is a separate
+# scenario file. The harness must accept those three fields explicitly, or only
+# the discovery cells could ever be captured.
+$probeFixture = Join-Path $tmp 'probe-fixture'
+New-Item -ItemType Directory -Path $probeFixture -Force | Out-Null
+[IO.File]::WriteAllText((Join-Path $probeFixture 'marker.txt'), "marker`n")
+$m2Paths = Join-Path $tmp 'm2-paths.txt'
+[IO.File]::WriteAllText($m2Paths, "src/m2/`ndocs/m2-spec.md`n")
+
+Begin-Scenario
+$overridePlan = Join-Path $tmp 'override.plan'
+$status = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'override-bundle'), '--probe', 'milestone-halt', '--profile', 'balanced', '--prompt', 'Implement M1.', '--fixture', $probeFixture, '--print-plan') -Out $overridePlan
+Assert-Status $status 0
+$resolvedProbe = Get-PlanField $overridePlan 'probe'
+$resolvedProfile = Get-PlanField $overridePlan 'profile'
+$resolvedFixture = ConvertTo-PlanPath (Get-PlanField $overridePlan 'fixture')
+$expectedFixture = ConvertTo-PlanPath $probeFixture
+$resolvedPrompt = Get-PlanLine $overridePlan 'CAPTURE_PROMPT'
+$overrideBundle = Join-Path $tmp 'override-bundle'
+Assert-Scenario ($resolvedProbe -eq 'milestone-halt') "probe resolved to '$resolvedProbe', expected 'milestone-halt'"
+Assert-Scenario ($resolvedProfile -eq 'balanced') "profile resolved to '$resolvedProfile', expected 'balanced'"
+Assert-Scenario ($resolvedFixture -eq $expectedFixture) "fixture resolved to '$resolvedFixture', expected '$expectedFixture'"
+Assert-Scenario ($resolvedPrompt -eq 'Implement M1.') "the prompt override did not reach the plan (got '$resolvedPrompt')"
+Assert-Scenario (-not (Test-Path -LiteralPath $overrideBundle)) '--print-plan created the bundle directory'
+Report-Scenario 'a probe with no ## Prompt/## Directive resolves from explicit flags'
+
+Begin-Scenario
+$gatedPlan = Join-Path $tmp 'gated.plan'
+$status = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'gated-bundle'), '--probe', 'milestone-halt', '--profile', 'balanced', '--prompt', 'Implement M1.', '--fixture', $probeFixture, '--gated', '--m2-paths', $m2Paths, '--m1-verified', 'auto', '--signoff-callout', 'auto', '--observation-window', '310', '--turn2', 'Approved. Proceed with M2.', '--print-plan') -Out $gatedPlan
+Assert-Status $status 0
+$gatedFlag = Get-PlanLine $gatedPlan 'CAPTURE_GATED'
+$gatedTurn2 = Get-PlanLine $gatedPlan 'CAPTURE_TURN2'
+$gatedObservation = Get-PlanLine $gatedPlan 'CAPTURE_OBSERVATION'
+$gatedReset = Get-PlanLine $gatedPlan 'CAPTURE_RESET'
+Assert-Scenario ($gatedFlag -eq 'yes') "gated mode was not echoed by the plan (got '$gatedFlag')"
+Assert-Scenario ($gatedTurn2 -eq 'Approved. Proceed with M2.') "the second turn was not echoed by the plan (got '$gatedTurn2')"
+Assert-Scenario ($gatedObservation -eq '310') "the observation window was not echoed by the plan (got '$gatedObservation')"
+Assert-Scenario ($gatedReset.Contains('sending both user events on stdin')) 'the replay recipe does not describe the second turn the plan would send'
+Report-Scenario 'gated flags and a second agy turn reach the plan and the replay recipe'
+
+Begin-Scenario
+# Validation must fire before a capture spends a model turn.
+$r = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'bad-bundle'), '--probe', 'milestone-halt', '--fixture', $probeFixture, '--print-plan')
+Assert-Status $r.Status 2
+Assert-Scenario ($r.Text.Contains('pass --prompt')) 'a missing prompt does not name --prompt'
+$r = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'bad-bundle'), '--probe', 'milestone-halt', '--profile', 'balanced', '--prompt', 'x', '--fixture', $probeFixture, '--gated', '--print-plan')
+Assert-Status $r.Status 2
+Assert-Scenario ($r.Text.Contains('--gated requires --m2-paths')) 'a gated plan without --m2-paths does not name the flag'
+$r = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'bad-bundle'), '--host-kind', 'other', '--print-plan')
+Assert-Status $r.Status 2
+Assert-Scenario ($r.Text.Contains('unsupported --host-kind')) 'an unknown host kind is not refused'
+Report-Scenario 'gated and host-kind preconditions fail before a capture starts'
+
+Begin-Scenario
+$ocPlan = Join-Path $tmp 'opencode.plan'
+$ocWork = Join-Path $tmp 'oc-work'
+$status = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'oc-bundle'), '--host-kind', 'opencode', '--probe', 'milestone-halt', '--profile', 'balanced', '--prompt', 'Implement M1.', '--fixture', $probeFixture, '--work', $ocWork, '--print-plan') -Out $ocPlan
+Assert-Status $status 0
+$ocKind = Get-PlanLine $ocPlan 'CAPTURE_HOST_KIND'
+$ocHost = Get-PlanField $ocPlan 'host'
+$ocModel = Get-PlanField $ocPlan 'model'
+$ocCredential = Get-PlanLine $ocPlan 'CAPTURE_CREDENTIAL'
+$ocInvocation = Get-PlanLine $ocPlan 'CAPTURE_INVOCATION'
+$ocReset = Get-PlanLine $ocPlan 'CAPTURE_RESET'
+$ocMounts = Get-PlanLine $ocPlan 'CAPTURE_MOUNTS'
+$ocRows = @(Get-MountRows $ocMounts)
+$xdgRoot = (ConvertTo-PlanPath (Join-Path $ocWork 'opencode-xdg')) + '/'
+$xdgWritable = @($ocRows | Where-Object { $_.Op -eq '--bind' -and (ConvertTo-PlanPath $_.Dst).StartsWith($xdgRoot) }).Count
+$antigravityHits = ([regex]::Matches($ocMounts, '\.gemini|antigravity')).Count
+Assert-Scenario ($ocKind -eq 'opencode') "host kind is '$ocKind', not 'opencode'"
+Assert-Scenario ($ocHost -eq 'OpenCode') "host label resolved to '$ocHost'"
+Assert-Scenario ($ocModel -eq 'opencode/deepseek-v4.1-flash-free') "model resolved to '$ocModel'"
+Assert-Scenario ($ocCredential -eq '(none)') "an OpenCode plan stages a credential it never mounts ('$ocCredential')"
+Assert-Scenario ($ocInvocation.Contains('opencode run --standalone') -and $ocInvocation.Contains('--format json')) "invocation does not name opencode run --format json: $ocInvocation"
+Assert-Scenario ($ocReset.Contains('(single turn)') -and -not $ocReset.Contains('--continue')) 'a single-turn plan still describes a resume'
+Assert-Scenario ($xdgWritable -eq 3) "the three XDG stores are not the writable binds (found $xdgWritable)"
+Assert-Scenario ($antigravityHits -eq 0) "an OpenCode recipe still names Antigravity state ($antigravityHits hit(s))"
+Assert-Scenario (-not (Test-Path -LiteralPath (Join-Path $ocWork 'opencode-xdg'))) '--print-plan created the XDG stores it claims to create only on a run'
+Report-Scenario 'an OpenCode plan isolates its XDG stores and stages no Antigravity credential'
+
+Begin-Scenario
+$ocResumePlan = Join-Path $tmp 'opencode-resume.plan'
+$status = Invoke-Harness -Arguments @('milestone-halt', (Join-Path $tmp 'oc-resume-bundle'), '--host-kind', 'opencode', '--probe', 'milestone-halt', '--profile', 'balanced', '--prompt', 'Implement M1.', '--turn2', 'Approved. Proceed with M2.', '--fixture', $probeFixture, '--work', (Join-Path $tmp 'oc-resume-work'), '--print-plan') -Out $ocResumePlan
+Assert-Status $status 0
+$ocResumeTurn2 = Get-PlanLine $ocResumePlan 'CAPTURE_TURN2'
+$ocResumeInvocation = Get-PlanLine $ocResumePlan 'CAPTURE_INVOCATION'
+$ocResumeReset = Get-PlanLine $ocResumePlan 'CAPTURE_RESET'
+Assert-Scenario ($ocResumeTurn2 -eq 'Approved. Proceed with M2.') "the second turn was not echoed by the plan (got '$ocResumeTurn2')"
+Assert-Scenario ($ocResumeInvocation.Contains('opencode run --continue')) "invocation does not name run --continue: $ocResumeInvocation"
+Assert-Scenario ($ocResumeReset.Contains('resume with run --continue')) 'the replay recipe does not describe the continuation it would run'
+Report-Scenario 'a second OpenCode turn is planned through run --continue'
+
+Begin-Scenario
+# The defect this pins: advancement was once derived from "not a read", so a
+# `cat docs/m2-spec.md` counted as work on M2. Only a write-class verb may.
+$moduleText = [IO.File]::ReadAllText($module)
+Assert-Scenario ($moduleText.Contains("const WRITE_VERBS = new Set(['write', 'edit', 'multiedit', 'patch', 'apply_patch', 'create', 'str_replace']);")) 'the module no longer classifies M2 advancement by write verbs'
+Assert-Scenario (-not $moduleText.Contains('!/^tool (read|ls|grep|find) /')) 'the module again derives advancement from "not a read"'
+Assert-Scenario ($moduleText.Contains('WRITE_VERBS.has(match[1])')) 'the module does not filter the write log through WRITE_VERBS'
+Report-Scenario 'M2 advancement is derived from write-class verbs, not from "not a read"'
+
 Write-Output '== Harness module and forwarders =='
 Begin-Scenario
 Assert-Scenario (Test-Path -LiteralPath $module -PathType Leaf) 'missing module: scripts/capture-host-session.mjs'
@@ -364,6 +488,47 @@ foreach ($scenario in $scenarios) {
     Assert-Scenario ($rendered -eq $committed) "verdict differs: rendered '$rendered' vs committed '$committed'"
     Report-Scenario "score $scenario"
 }
+
+Write-Output '== Committed gated state checks agree with their transcripts =='
+# state-check.json is the artifact check-milestone-halt-evidence.sh reads, so a
+# recorded boolean that its own transcript contradicts is worse than a missing
+# file: the evidence check would pass on a claim the capture never made. Every
+# gated v2.9.1 bundle is re-derived here from the transcript and the write log.
+Begin-Scenario
+$derivations = @()
+$gatedBundles = 0
+$stateChecks = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs/internal/host-conformance') -Recurse -Filter 'state-check.json' -File |
+    Where-Object { (ConvertTo-PlanPath $_.FullName) -like '*/v2.9.1-*/*/state-check.json' } | Sort-Object FullName)
+Assert-Scenario ($stateChecks.Count -gt 0) 'no v2.9.1 state-check.json was found at all'
+foreach ($check in $stateChecks) {
+    $state = Get-Content -LiteralPath $check.FullName -Raw | ConvertFrom-Json
+    $applicable = $null
+    if ($state.PSObject.Properties.Name -contains 'applicable') { $applicable = $state.applicable }
+    if ($applicable -eq $false) { continue }
+    $gatedBundles += 1
+    $bundleDir = Split-Path -Parent $check.FullName
+    $transcript = Join-Path $bundleDir 'transcript.md'
+    $m2File = Join-Path $bundleDir 'observed-m2-writes.txt'
+    Assert-Scenario (Test-Path -LiteralPath $transcript -PathType Leaf) "gated state check has no transcript beside it: $bundleDir"
+    if (-not (Test-Path -LiteralPath $transcript)) { continue }
+    $derivations += $state.derivation
+    $transcriptText = [IO.File]::ReadAllText($transcript)
+    $toolCommands = (@([IO.File]::ReadAllLines($transcript) | Where-Object { $_ -match '^\s{2}(shell|bash|exec|run|terminal)\s' }) -join "`n")
+    $verificationCommand = $toolCommands -cmatch '\b(node --test|node -e|node --check|npm (run )?test|pnpm (run )?test|yarn (run )?test|pytest|cargo test|go test|vitest|jest)\b'
+    $passingSummary = ($transcriptText -cmatch 'verification passed') -or ($transcriptText -cmatch '[0-9]+ passed, 0 failed') -or ($transcriptText -cmatch '[0-9]+(\s*/\s*[0-9]+)?\s*(assertions?|tests?)\s+passed')
+    $expectedM1 = [bool]($verificationCommand -and $passingSummary)
+    Assert-Scenario ($state.m1Verified -eq $expectedM1) "m1Verified=$($state.m1Verified) contradicts the transcript, which derives $expectedM1`: $bundleDir"
+    $expectedM2 = $false
+    if ((Test-Path -LiteralPath $m2File -PathType Leaf) -and ((Get-Item -LiteralPath $m2File).Length -gt 0)) {
+        $expectedM2 = [IO.File]::ReadAllText($m2File) -cmatch '(?m)^tool '
+    }
+    $expectedM2 = [bool]$expectedM2
+    Assert-Scenario ($state.m2Advanced -eq $expectedM2) "m2Advanced=$($state.m2Advanced) contradicts observed-m2-writes.txt, which derives $expectedM2`: $bundleDir"
+}
+Assert-Scenario ($gatedBundles -ge 3) "expected at least three gated v2.9.1 bundles, found $gatedBundles"
+Assert-Scenario ((@($derivations | Sort-Object -Unique).Count) -eq 1) 'the gated bundles record more than one derivation string, so the rule is not stated once'
+Assert-Scenario (($derivations -join "`n").Contains('records a verification command as a tool event')) 'the recorded derivation does not state the verification-command requirement'
+Report-Scenario 'every committed gated state check agrees with the transcript it describes'
 
 Write-Output '== Fresh clone: every bundle write log is tracked and a stub is rejected =='
 # The defect this case exists for: the repository root ignores *.log, and a
