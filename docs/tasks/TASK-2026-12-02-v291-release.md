@@ -140,7 +140,7 @@ The only blocking row is `state-freshness`: `docs/STATE.md` is 13,654 tokens aga
 | G01 | `bash scripts/validate-release-records.sh --root . --strict` | exit 1, `FAILED|ERRORS=37|RECORDS=130` - the count is 129 before the QA Review Record is filed and 130 with it, and every one of the 37 diagnostics still names one of the two grandfathered 2026-09-08 legacy records |
 | G02 | `bash scripts/check-release-validation-output.sh --exit-code 1 --input-file /tmp/release-validation-v291.txt` | exit 0, All non-grandfathered release records passed validation (all diagnostics grandfathered). |
 | G03 | `bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline origin/main` | exit 0, `VALID|AUTHORIZATION_EVIDENCE=COMPLETE` and `VALID|RECORDS=101|ROOT=.` |
-| G04 | `bash scripts/check-changelog-entry.sh` | `CHANGELOG_GATE|PASS` on an empty pre-commit `origin/main...HEAD` range, because nothing was committed yet; this row is provisional and the post-commit re-run is recorded under Post-commit evidence below |
+| G04 | `bash scripts/check-changelog-entry.sh` | `CHANGELOG_GATE|PASS` on an empty pre-commit `origin/main...HEAD` range because nothing was committed yet; the post-commit re-run on the real range is recorded under Post-commit evidence below |
 | G05 | `bash scripts/check-math-labels.sh --root .` | exit 0, `MATH_LABEL_GATE|SCOPE|mode=git|files=855` and `MATH_LABEL_GATE|PASS` |
 | G06/G07 | `bash scripts/validate-references.sh . --strict and pwsh -File scripts/validate-references.ps1 -PromptKitDir . -Strict` | exit 0 both |
 | G08/G09 | `bash scripts/measure-tokens.sh --strict and pwsh -File scripts/measure-tokens.ps1 -Strict` | exit 0 both, `BALANCED|2409|2425|PASS` and `LITE|1431|1450|PASS` |
@@ -156,13 +156,13 @@ The only blocking row is `state-freshness`: `docs/STATE.md` is 13,654 tokens aga
 
 ### Post-commit evidence
 
-The rows below depend on a commit and on a staged set, so they cannot be observed while the dossier is still uncommitted. They are recorded here by a record-only follow-up commit after the dossier commit; until then the honest status is `not yet recorded`, not `pass`.
+These rows depend on a commit and on a staged set, so they could not be observed while the dossier was uncommitted. The dossier commit is `e3afa8d` and the observations below were taken immediately after it by the record-only follow-up commit that carries this section.
 
 | Item | Command | Status |
 | --- | --- | --- |
-| Post-commit G04 | `bash scripts/check-changelog-entry.sh` on the real `origin/main...HEAD` range | `not yet recorded` - filled after the dossier commit |
-| Post-commit G19 | `bash scripts/scan-staged-secrets.sh` over the staged release set | `not yet recorded` - filled after the dossier commit |
-| Dossier commit | `git rev-parse HEAD` on `release/v2.9.1-prep` | `not yet recorded` - filled after the dossier commit |
+| Post-commit G04 | `bash scripts/check-changelog-entry.sh` on the real `origin/main...HEAD` range | exit 0, `CHANGELOG_GATE|PASS|no behavior-surface paths in range, entry not required` (the range is documentation-only; the [2.9.1] entry itself is carried by this dossier) |
+| Post-commit G19 | `bash scripts/scan-staged-secrets.sh` over the staged release set | exit 0 with no detection over the six staged files before the commit; the post-commit empty stage also exits 0 |
+| Dossier commit | `git rev-parse HEAD` on `release/v2.9.1-prep` | `e3afa8d` - docs: draft the v2.9.1 release dossier |
 
 - **Behavior IDs**: not applicable - no behaviour surface changes.
 
@@ -176,7 +176,7 @@ The rows below depend on a commit and on a staged set, so they cannot be observe
 
 - **Review Evidence**: the independent QA Review Record is `docs/releases/2026-12-02-v2.9.1-qa-review.md`, filed under Evaluation ID `REL-2026-12-02-V2.9.1-001` by a separate agent.
 
-- **Commit Evidence**: not claimed at filing time. The release-preparation change is committed on `release/v2.9.1-prep` as one docs-only commit and the hash, with the post-commit gate results, is recorded in the Post-commit evidence section by the record-only follow-up commit.
+- **Commit Evidence**: `e3afa8d` on `release/v2.9.1-prep` (docs: draft the v2.9.1 release dossier), carrying the CHANGELOG cut and the four release records; the post-commit gate results are recorded in the Post-commit evidence section. A record-only follow-up commit carries this update.
 
 - **Pull Request Evidence**: not applicable - no pull request is opened for the release branch.
 
@@ -192,4 +192,4 @@ The rows below depend on a commit and on a staged set, so they cannot be observe
 
 - **Completion Exception**: none.
 
-- **Completion Decision and Timestamp**: `2026-12-02T19:10:00Z` - the release-preparation chain is complete on the local tree and awaits human review; no external action was performed, no commit hash is claimed at filing time, and the record-only follow-up commit records the post-commit evidence.
+- **Completion Decision and Timestamp**: `2026-12-02T19:10:00Z (recorded; post-commit evidence added after `e3afa8d`)` - the release-preparation chain is complete on the local branch and awaits human review. No external action was performed: no push of the release branch, no tag, no dry run, no npm publication and no hosted release.
