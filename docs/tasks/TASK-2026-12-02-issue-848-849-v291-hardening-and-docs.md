@@ -80,7 +80,7 @@
   - **Evidence**: ``.github/workflows/ci.yml` shellcheck step (47 scripts, 0 findings) and PSScriptAnalyzer 1.23.0 step (0 findings across 76 tracked scripts); both contract twins report Passed 1034 | Failed 0.`
 - [x] **AC-6** (#848 AC-6): `Every affected suite, token gate, and the CHANGELOG gate exits 0 on the branch.`
   - **Result**: `pass`
-  - **Evidence**: `Full Phase 1 gate table recorded in the follow-up commit; `bash scripts/check-changelog-entry.sh` passes for the committed range.`
+  - **Evidence**: `All 26 gates exited 0 at 250fb25 (table above); `bash scripts/check-changelog-entry.sh` reports `CHANGELOG_GATE|PASS` for the committed range.`
 - [x] **AC-7** (#849 AC-1): `Every §9 row in `docs/BENCHMARKS.md` matches the strict tokenizer measurer, the pre-#788 headroom figures are labelled historical, and the `ship.md` count is live.`
   - **Result**: `pass`
   - **Evidence**: ``fix.md 3,751 | 3,205 | 3,194 | 0.854` and `ship.md 6,730 | 5,353 | 5,362 | 0.795`; banner restates 128,075 full-set / 36,080 core-six.`
@@ -98,7 +98,7 @@
   - **Evidence**: `New `## Solo vs. Team: GitHub Rulesets & Defense-in-Depth` section; no `gh api` call against the repository ruleset.`
 - [x] **AC-12** (#849 AC-6): `Consolidated `## [Unreleased]` entries are committed with the implementation, followed by a docs-only commit restating the BENCHMARKS anchor to the implementation SHA.`
   - **Result**: `pass`
-  - **Evidence**: `Implementation commit plus docs-only follow-up commit recorded in the Evidence section after commit.`
+  - **Evidence**: `Implementation commit 250fb25; this docs-only follow-up commit carries the anchor restatement and completion evidence.`
 
 ## Execution Policy
 
@@ -112,12 +112,12 @@
 
 ## State and Ownership
 
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-02 00:56 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Commit the implementation atomically, then land the docs-only follow-up commit that restates the BENCHMARKS anchor to the implementation SHA and flips this record to completed.`
+- **Next Action**: `Stop at the documented boundary and await explicit human sign-off for push, pull request, release, or issue closure.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -125,6 +125,40 @@
 | `N/A` | `planned` | `2026-12-02 00:55 UTC` | `DeepSeek Harness agent (lead)` | `Created from the batched human authorization for #848 and #849` | `N/A` |
 | `planned` | `in_progress` | `2026-12-02 00:56 UTC` | `DeepSeek Harness agent (lead)` | `Implementation started on fix/848-849-v291-hardening-and-docs` | `67d83e2` |
 | `in_progress` | `awaiting_review` | `2026-12-02 01:42 UTC` | `DeepSeek Harness agent (lead)` | `All scoped edits and local verification complete; awaiting commit and human review` | `worktree` |
+| `awaiting_review` | `completed` | `2026-12-02 01:57 UTC` | `DeepSeek Harness agent (lead)` | `Implementation and docs-only follow-up committed; the full Phase 1 gate table exited 0` | `250fb25` |
+
+## Verification Evidence
+
+All gates ran at implementation commit `250fb25` with `/usr/bin/pwsh` (the `pwsh` on `PATH` is a broken shim).
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| G01 | `shellcheck -S warning` over 47 tracked non-test scripts + `scripts/pk` | exit 0, no findings |
+| G02 | `bash scripts/measure-tokens.sh --strict` | exit 0, `BALANCED|2409|2425|PASS`, `LITE|1431|1450|PASS` |
+| G03 | `/usr/bin/pwsh -NoProfile -File scripts/measure-tokens.ps1 -Strict` | exit 0, Balanced ≤ 2,425, Lite ≤ 1,450 |
+| G04 | `bash scripts/measure-tokenizer-delta.sh --strict` | exit 0, cl100k 2,424 / o200k 2,413 Balanced, 1,475 / 1,474 Lite |
+| G05 | `/usr/bin/pwsh -NoProfile -File scripts/measure-tokenizer-delta.ps1 -Strict` | exit 0, identical four PASS rows |
+| G06 | `bash scripts/measure-per-task-tokens.sh --strict` | exit 0, six BASELINE rows PASS |
+| G07 | `/usr/bin/pwsh -NoProfile -File scripts/measure-per-task-tokens.ps1` | exit 0 |
+| G08 | `bash scripts/measure-ceremony-overhead.sh --strict` | exit 0, `CEREMONY_GATE|PASS` |
+| G09 | `/usr/bin/pwsh -NoProfile -File scripts/measure-ceremony-overhead.ps1 -Strict` | exit 0, `CEREMONY_GATE|PASS` |
+| G10 | `bash scripts/measure-turbo-overhead.sh --strict` | exit 0, `STRICT|plan|2.01|…|PASS`, `STRICT|ship|2.01|…|PASS` |
+| G11 | `/usr/bin/pwsh -NoProfile -File scripts/measure-turbo-overhead.ps1` | exit 0 (twin has no `-Strict` switch), AC-3 invariant OK |
+| G12 | `bash scripts/validate-references.sh . --strict` | exit 0, all references valid |
+| G13 | `/usr/bin/pwsh -NoProfile -File scripts/validate-references.ps1 -PromptKitDir . -Strict` | exit 0, ready |
+| G14 | `bash scripts/check-math-labels.sh --root .` | exit 0, `MATH_LABEL_GATE|PASS` |
+| G15 | `/usr/bin/pwsh -NoProfile -File scripts/check-math-labels.ps1 -Root .` | exit 0, 835 files, PASS |
+| G16 | `bash scripts/tests/run-doctor-tests.sh` | exit 0, 68 passed / 0 failed, H1–H5 PASS |
+| G17 | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1` | exit 0, 68 passed / 0 failed |
+| G18 | `bash scripts/run-behavioral-eval.sh --self-test` | exit 0, 130 passed / 0 failed |
+| G19 | `/usr/bin/pwsh -NoProfile -File scripts/run-behavioral-eval.ps1 -SelfTest` | exit 0, 130 passed / 0 failed |
+| G20 | `bash scripts/tests/run-worktree-isolation-tests.sh` | exit 0, Tests 1–12 PASS |
+| G21 | `PATH=/usr/bin:$PATH /usr/bin/pwsh … run-worktree-isolation-tests.ps1` | exit 0, Tests 1–12 PASS |
+| G22 | `bash scripts/tests/run-courier-integrity-pin-fixtures.sh` | exit 0, 27/27 fixtures PASS |
+| G23 | `bash scripts/tests/run-behavioral-contract-tests.sh` | exit 0, Passed 1,034 | Failed 0 |
+| G24 | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-behavioral-contract-tests.ps1` | exit 0, Passed 1,034 | Failed 0 |
+| G25 | `bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline origin/main` | exit 0, `VALID|AUTHORIZATION_EVIDENCE=COMPLETE`, `RECORDS=99` |
+| G26 | `bash scripts/check-changelog-entry.sh` | exit 0, `CHANGELOG_GATE|PASS` |
 
 ## Evidence and Completion
 
@@ -165,15 +199,15 @@
 - **Scope Change Records**: `None`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
-- **Verification Evidence**: `Bash and PowerShell contract twins 1034/0, doctor and worktree suites green, courier fixtures 27/27, measure-tokens strict PASS at 2,409/2,425 Balanced and 1,431/1,450 Lite; the full Phase 1 gate table is recorded in the follow-up commit.`
-- **CI Evidence**: `N/A before push; the shellcheck and PSScriptAnalyzer steps were reproduced locally with 0 findings.`
-- **Review Evidence**: `N/A; awaiting human review of the committed branch.`
-- **Commit Evidence**: `N/A before commit; this record is amended in the docs-only follow-up commit.`
-- **Pull Request Evidence**: `N/A; no pull request is authorized.`
+- **Verification Evidence**: `All 26 Phase 1 gates exited 0 at implementation commit 250fb25 (G01–G26 in the table above): contract twins 1,034/0 in both languages, doctor 68/68 in both, eval self-test 130/130 in both, worktree Tests 1–12 in both, courier 27/27, measure-tokens strict 2,409/2,425 Balanced and 1,431/1,450 Lite, tokenizer strict four PASS rows, and per-task/ceremony/turbo strict gates PASS.`
+- **CI Evidence**: `N/A before push. The two new CI steps were reproduced locally: shellcheck exited 0 across 47 tracked non-test scripts plus scripts/pk, and PSScriptAnalyzer 1.23.0 reported 0 findings across 76 tracked PowerShell scripts.`
+- **Review Evidence**: `N/A; this branch stops at the local-commit boundary and awaits human review.`
+- **Commit Evidence**: `Implementation commit 250fb25 carries the contract and documentation changes; this docs-only follow-up commit carries the BENCHMARKS anchor restatement and the completion of this record.`
+- **Pull Request Evidence**: `N/A; push and pull request require explicit human authorization and were not performed.`
 - **Release Evidence**: `N/A; no tag or release is authorized.`
-- **Blocker and Resume Condition**: `None`
-- **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-1 through AC-6 for #848 pass; AC-1 through AC-5 for #849 pass; AC-6 completes with the follow-up commit.`
-- **Changed-File Summary**: `32 modified or added files spanning CI, scripts and their twins, package installer remediation, templates, workflows, README, CHANGELOG, and four documentation surfaces.`
+- **Blocker and Resume Condition**: `None. The stop boundary was reached: push, pull request, release, and issue closure await explicit human authorization.`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 through AC-6 for #848 pass; AC-1 through AC-6 for #849 pass, with AC-6 satisfied by 250fb25 plus this docs-only follow-up commit.`
+- **Changed-File Summary**: `33 files spanning CI, the lint runner and its settings, doctor/eval/worktree/contract twins, installer remediation, the directive template, two workflows, README, CHANGELOG, four documentation surfaces, and this Task Record.`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `Pending human review of the committed branch.`
+- **Completion Decision and Timestamp**: `Completed by DeepSeek Harness agent (lead) at 2026-12-02 01:57 UTC after every Phase 1 gate exited 0 at 250fb25; human sign-off is still required before push, pull request, release, or issue closure.`
