@@ -118,7 +118,7 @@ All gates ran on the Phase 2 working tree with `/usr/bin/pwsh` (the `pwsh` on `P
 - **Verification Evidence**: `G01 finds no `/home/` match; G02–G09 all exit 0 (capture harness 39/39 in both twins, milestone fixtures 26 Bash and 22 PowerShell cases, contract 1,034/0 in both twins); G10 exits 0 over the staged text surface; G11 reports `VALID|AUTHORIZATION_EVIDENCE=COMPLETE|RECORDS=100`; G12 reports `CHANGELOG_GATE|PASS`.`
 - **CI Evidence**: `N/A before push; the two host-session suites and both contract twins are the local reproduction of the capture checks.`
 - **Review Evidence**: `N/A; this branch stops at the local-commit boundary and awaits human review.`
-- **Commit Evidence**: `The atomic Phase 2 commit on test/850-v290-conformance-reverify carries the harness extension, the five dated bundles, the two documentation surfaces, CHANGELOG.md, and this record.`
+- **Commit Evidence**: `53525aa carries the harness extension, the five dated bundles, the two documentation surfaces, CHANGELOG.md, and this record. Follow-up ddc0986 force-adds the five observed-writes.log files (ignored by the repository *.log rule) and corrects the changed-file count below.`
 - **Pull Request Evidence**: `N/A; push and pull request require explicit human authorization and were not performed.`
 - **Release Evidence**: `N/A; no tag or release is authorized.`
 - **Blocker and Resume Condition**: `None. The stop boundary is the local commit plus this gate table; push, pull request, release, and issue closure require explicit human authorization.`
