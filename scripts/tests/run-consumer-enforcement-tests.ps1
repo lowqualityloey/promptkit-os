@@ -221,7 +221,7 @@ try {
     New-ValidTree $repo3
     $hook3 = Join-Path (Get-HooksDir $repo3) "pre-commit"
     Invoke-Capture $installerPs1 @("-Root", $repo3, "-WithHooks") | Out-Null
-    $edited = (Get-Content -LiteralPath $hook3 -Raw).Replace('pk_checker=""', 'pk_checker="hand-edited"')
+    $edited = (Get-Content -LiteralPath $hook3 -Raw).Replace('pk_module=""', 'pk_module="hand-edited"')
     Set-Content -LiteralPath $hook3 -Value $edited -NoNewline
     $editedHash = (Get-FileHash -LiteralPath $hook3 -Algorithm SHA256).Hash
 
@@ -293,9 +293,20 @@ try {
     New-Item -ItemType Directory -Path $failclosed -Force | Out-Null
     New-Repo $failclosed
     New-ValidTree $failclosed
-    Set-Content -LiteralPath (Join-Path $failclosed "scripts/check-consumer-enforcement.sh") -Value @("#!/bin/sh", "exit 2")
+    Set-Content -LiteralPath (Join-Path $failclosed "scripts/check-consumer-enforcement.mjs") -Value @("process.exit(2);")
     Invoke-Capture $installerPs1 @("-Root", $failclosed, "-WithHooks") | Out-Null
     Assert-Exit "hook blocks when the checker exits 2" 1 (Get-CommitExit $failclosed)
+
+    # A consumer archive preserves the tracked file mode, and the tracked mode of
+    # the forwarders is 0644. The hook must still work when nothing under scripts/
+    # is executable, otherwise every commit in a real install is blocked.
+    $nonexec = Join-Path $tmp "nonexec"
+    New-Item -ItemType Directory -Path $nonexec -Force | Out-Null
+    New-Repo $nonexec
+    New-ValidTree $nonexec
+    & chmod 0644 (Join-Path $nonexec "scripts/check-consumer-enforcement.sh") (Join-Path $nonexec "scripts/check-consumer-enforcement.mjs")
+    Invoke-Capture $installerPs1 @("-Root", $nonexec, "-WithHooks") | Out-Null
+    Assert-Exit "hook works when the shipped scripts are not executable" 0 (Get-CommitExit $nonexec)
 
     # --- summary -----------------------------------------------------------
 

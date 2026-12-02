@@ -215,7 +215,7 @@ hooks3="$(hooks_dir "$repo3")"
 hook3="$hooks3/pre-commit"
 bash "$installer_sh" --root "$repo3" --with-hooks >/dev/null 2>&1
 # Edit a line inside the managed region, not around it.
-sed -i 's/^pk_checker=""$/pk_checker="hand-edited"/' "$hook3"
+sed -i 's/^pk_module=""$/pk_module="hand-edited"/' "$hook3"
 edited_hash="$(sha256sum "$hook3" | cut -d" " -f1)"
 
 rc=0
@@ -278,14 +278,24 @@ chmod 0755 "$early_hook"
 bash "$installer_sh" --root "$early" --with-hooks >/dev/null 2>&1
 expect_exit "hook fires before a pre-existing exit 0" 1 "$(commit_exit "$early")"
 
-# Exit 2 from the checker must block, not allow (fail-closed).
+# Exit 2 from the checker must block, not allow (fail-closed). The hook runs
+# the module directly, so the module is what has to fail here.
 failclosed="$tmp/failclosed"
 make_repo "$failclosed"
 make_valid_tree "$failclosed"
-printf '%s\n' '#!/bin/sh' 'exit 2' > "$failclosed/scripts/check-consumer-enforcement.sh"
-chmod +x "$failclosed/scripts/check-consumer-enforcement.sh"
+printf '%s\n' 'process.exit(2);' > "$failclosed/scripts/check-consumer-enforcement.mjs"
 bash "$installer_sh" --root "$failclosed" --with-hooks >/dev/null 2>&1
 expect_exit "hook blocks when the checker exits 2" 1 "$(commit_exit "$failclosed")"
+
+# A consumer archive preserves the tracked file mode, and the tracked mode of
+# the forwarders is 0644. The hook must still work when nothing under scripts/
+# is executable, otherwise every commit in a real install is blocked.
+nonexec="$tmp/nonexec"
+make_repo "$nonexec"
+make_valid_tree "$nonexec"
+chmod 0644 "$nonexec/scripts/check-consumer-enforcement.sh" "$nonexec/scripts/check-consumer-enforcement.mjs"
+bash "$installer_sh" --root "$nonexec" --with-hooks >/dev/null 2>&1
+expect_exit "hook works when the shipped scripts are not executable" 0 "$(commit_exit "$nonexec")"
 
 # --- summary --------------------------------------------------------------
 
