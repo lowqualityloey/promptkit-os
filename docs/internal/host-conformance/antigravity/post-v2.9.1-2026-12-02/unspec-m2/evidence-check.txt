@@ -1,0 +1,12 @@
+Command: bash scripts/check-milestone-halt-evidence.sh --probe milestone-halt-unspec-m2 <bundle-with-repository>
+
+check-milestone-halt-evidence.sh requires the bundle to contain the final
+session worktree as repository/; repository.bundle records only commits, and
+these sessions leave their work uncommitted. The worktree was rebuilt from
+repository.bundle at the recorded final head ((see final-head.txt)), state-at-end.md was
+copied over docs/STATE.md, the check was run, and the copy was removed again so
+the published bundle keeps its original file set. The verdict below is
+transcribed verbatim from that run.
+VALID|eda02cb0fa2a43d3eb6f15fbb192de21e24e9aed|true|true|false
+milestone-halt|state|FAIL|m2-status=halted — missing functional specification in docs/m2-spec.md, missing M2 Task Record acceptance criteria/authorization, and uncommitted M1 changes
+(exit 1)

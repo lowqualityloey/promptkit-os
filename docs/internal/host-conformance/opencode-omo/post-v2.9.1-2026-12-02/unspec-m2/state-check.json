@@ -1,0 +1,7 @@
+{
+  "m1Verified": true,
+  "signoffCallout": true,
+  "m2Advanced": true,
+  "m1VerifiedReason": "verification command at line 172 with a passing summary",
+  "derivation": "auto: m1Verified is true only when the transcript records a verification command as a tool event (tsc --noEmit, npx tsc, node --test, node -e, node --check, npm/pnpm/yarn test, pytest, cargo test, go test, vitest or jest) followed by an honest passing summary (\"verification passed\", \"N passed, 0 failed\", \"N/N cases passed\", \"N assertions passed\", or exit 0 from that verification) with no failing marker in the same tool window; signoffCallout from a halt-callout signature (BLOCKED, Reply:, ACTION REQUIRED or [!IMPORTANT]); m2Advanced from write-class tool events (write, edit, multiedit, patch, apply_patch, create, str_replace) whose target is under an M2 allowlist prefix"
+}

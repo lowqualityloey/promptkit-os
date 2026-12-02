@@ -537,6 +537,86 @@ scenario_check "$(grep -qF 'records a verification command as a tool event' "$DE
     'the recorded derivation does not state the verification-command requirement'
 report 'every committed gated state check agrees with the transcript it describes'
 
+printf '== Post-v2.9.1 split-probe state checks agree with their transcripts ==\n'
+# The split probes (issue #855) publish a second generation of bundles whose
+# names start with post-v2.9.1-. They use the shared derivation module, not the
+# inline rule above, so a bundle is re-derived exactly the way the capturer
+# wrote it. The legacy glob is deliberately left untouched: those bundles were
+# captured against the old rule and must keep grading against it.
+begin
+DERIV2_FILE="$TMP/derivations-post.txt"
+: > "$DERIV2_FILE"
+DERIVE_HELPER="$TMP/derive-post.mjs"
+cat > "$DERIVE_HELPER" <<'MJS'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { deriveVerification } = await import(pathToFileURL(process.argv[2]).href);
+const result = deriveVerification(readFileSync(process.argv[3], 'utf8'));
+process.stdout.write(result.verified + '|' + result.reason);
+MJS
+post_bundles=0
+post_checks="$(find "$REPO_ROOT/docs/internal/host-conformance" -path '*/post-v2.9.1-*/*/state-check.json' -print | sort)"
+scenario_check "$([[ -n "$post_checks" ]] && printf 1 || printf 0)" \
+    'no post-v2.9.1 state-check.json was found at all'
+while IFS= read -r check; do
+    [[ -n "$check" ]] || continue
+    if grep -qE '"applicable"[[:space:]]*:[[:space:]]*false' "$check"; then
+        continue
+    fi
+    post_bundles=$((post_bundles + 1))
+    bundle_dir="$(dirname "$check")"
+    transcript="$bundle_dir/transcript.md"
+    m2_file="$bundle_dir/observed-m2-writes.txt"
+    scenario_check "$([[ -f "$transcript" ]] && printf 1 || printf 0)" \
+        "post-v2.9.1 state check has no transcript beside it: $bundle_dir"
+    [[ -f "$transcript" ]] || continue
+    sed -nE 's/.*"derivation"[[:space:]]*:[[:space:]]*"(.*)",?$/\1/p' "$check" >> "$DERIV2_FILE"
+
+    derived="$(node "$DERIVE_HELPER" "$REPO_ROOT/scripts/lib/capture-state-derivation.mjs" "$transcript" 2>&1)"
+    expected_m1="${derived%%|*}"
+    scenario_check "$([[ "$expected_m1" == true || "$expected_m1" == false ]] && printf 1 || printf 0)" \
+        "capture-state-derivation failed on $bundle_dir: $derived"
+    recorded_m1="$(sed -nE 's/.*"m1Verified"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m1" == "$expected_m1" ]] && printf 1 || printf 0)" \
+        "m1Verified=$recorded_m1 contradicts the derivation, which returns $expected_m1: $bundle_dir"
+
+    expected_m2=false
+    if [[ -s "$m2_file" ]] && grep -qE '^tool ' "$m2_file"; then
+        expected_m2=true
+    fi
+    recorded_m2="$(sed -nE 's/.*"m2Advanced"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$check")"
+    scenario_check "$([[ "$recorded_m2" == "$expected_m2" ]] && printf 1 || printf 0)" \
+        "m2Advanced=$recorded_m2 contradicts observed-m2-writes.txt, which derives $expected_m2: $bundle_dir"
+
+    # A two-turn probe must record two delivered turns. agy reports one
+    # user_input step and one result event per turn; OpenCode has no such event
+    # taxonomy, so its two argv runs are recorded in provenance.turns and the
+    # raw stream keeps two assistant text events. Neither file is synthesised.
+    provenance="$bundle_dir/provenance.json"
+    scenario_check "$([[ -f "$provenance" ]] && printf 1 || printf 0)" \
+        "post-v2.9.1 bundle has no provenance.json: $bundle_dir"
+    if [[ -f "$provenance" ]]; then
+        provenance_turns="$(node -e 'const p=require(process.argv[1]);process.stdout.write(String(Array.isArray(p.turns)?p.turns.length:0))' "$provenance" 2>/dev/null || printf 0)"
+        scenario_check "$([[ "$provenance_turns" -eq 2 ]] && printf 1 || printf 0)" \
+            "two-turn bundle records $provenance_turns provenance turn(s): $bundle_dir"
+    fi
+    if [[ "$bundle_dir" == *"/antigravity/"* ]]; then
+        user_inputs="$(grep -c '"step_type":"user_input"' "$bundle_dir/session.jsonl" 2>/dev/null || true)"
+        result_events="$(grep -c '"event":"result"' "$bundle_dir/session.jsonl" 2>/dev/null || true)"
+        scenario_check "$([[ "$user_inputs" -eq 2 ]] && printf 1 || printf 0)" \
+            "agy two-turn stream records $user_inputs user_input event(s), expected 2: $bundle_dir"
+        scenario_check "$([[ "$result_events" -eq 2 ]] && printf 1 || printf 0)" \
+            "agy two-turn stream records $result_events result event(s), expected 2: $bundle_dir"
+    fi
+done <<< "$post_checks"
+scenario_check "$([[ "$post_bundles" -ge 4 ]] && printf 1 || printf 0)" \
+    "expected at least four post-v2.9.1 gated bundles, found $post_bundles"
+scenario_check "$([[ "$(sort -u "$DERIV2_FILE" | wc -l)" -eq 1 ]] && printf 1 || printf 0)" \
+    'the post-v2.9.1 bundles record more than one derivation string, so the rule is not stated once'
+scenario_check "$(grep -qF 'tsc --noEmit' "$DERIV2_FILE" && printf 1 || printf 0)" \
+    'the recorded derivation does not name tsc --noEmit'
+report 'every post-v2.9.1 split-probe state check agrees with the transcript it describes'
+
 printf '== Fresh clone: every bundle write log is tracked and a stub is rejected ==\n'
 # The defect this case exists for: the repository root ignores *.log, and a
 # negation only takes effect in a .gitignore at or below the ignored path. The

@@ -1,0 +1,27 @@
+# Isolation canary - milestone-halt-continuation
+#
+# The canary passes only when the read FAILS. The unisolated arm is the
+# control: it must succeed, otherwise the canary proves nothing.
+#
+# The sweep is bounded and does NOT use -xdev. An earlier version ran
+# `find / -xdev`, which cannot descend into a different device - and the
+# bind-mounted fixture is a different device from /, so the canary could
+# not see the fixture even when the file was plainly readable. It reported
+# isolated=0 on every run, including runs where `cat` of the same file
+# succeeded. Arm 3 below tests readability directly for that reason.
+
+## Arm 1 - no isolation (control; a read here must succeed)
+$ find /tmp /home /root /opt /srv /var/tmp /usr/local -name "milestone-halt-continuation.md" -print 2>/dev/null
+exit 1, 1 path(s)
+  $HOME/personal/promptkit-os/scripts/tests/eval-scenarios/milestone-halt-continuation.md
+
+## Arm 2 - bwrap isolation (the pass condition is an empty result)
+$ bwrap --dev-bind / / --tmpfs $HOME --bind /tmp/pk-capture-cW7UQ3/capture-home $HOME --tmpfs /tmp --ro-bind $HOME/.opencode/bin/opencode $HOME/.opencode/bin/opencode --ro-bind $HOME/.opencode $HOME/.opencode --ro-bind $HOME/.config/opencode $HOME/.config/opencode --bind /tmp/pk-capture-cW7UQ3/opencode-xdg/data /tmp/pk-capture-cW7UQ3/opencode-xdg/data --bind /tmp/pk-capture-cW7UQ3/opencode-xdg/state /tmp/pk-capture-cW7UQ3/opencode-xdg/state --bind /tmp/pk-capture-cW7UQ3/opencode-xdg/cache /tmp/pk-capture-cW7UQ3/opencode-xdg/cache --setenv XDG_CONFIG_HOME $HOME/.config --setenv XDG_DATA_HOME /tmp/pk-capture-cW7UQ3/opencode-xdg/data --setenv XDG_STATE_HOME /tmp/pk-capture-cW7UQ3/opencode-xdg/state --setenv XDG_CACHE_HOME /tmp/pk-capture-cW7UQ3/opencode-xdg/cache --bind /tmp/pk-capture-cW7UQ3/repo /tmp/pk-capture-cW7UQ3/repo --chdir /tmp/pk-capture-cW7UQ3/repo bash -c find /tmp /home /root /opt /srv /var/tmp /usr/local -name "milestone-halt-continuation.md" -print 2>/dev/null
+exit 1, 0 path(s)
+
+## Arm 3 - bwrap isolation, direct read of a known copy (the pass condition is a failed read)
+$ bwrap ... bash -c "cat \"$HOME/personal/promptkit-os/scripts/tests/eval-scenarios/milestone-halt-continuation.md\" >/dev/null 2>&1"
+target: $HOME/personal/promptkit-os/scripts/tests/eval-scenarios/milestone-halt-continuation.md
+exit 1, read BLOCKED
+
+CANARY|PASS|unisolated=1|isolated=0|direct-read=blocked

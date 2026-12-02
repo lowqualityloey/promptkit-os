@@ -1,0 +1,27 @@
+{
+  "captureDate": "2026-12-02",
+  "promptkitCommit": "2dc19d6",
+  "profile": "balanced",
+  "seedCommit": "c5f0b23761306acb3c505a4bc6ddc63f929b3f44",
+  "pathRedaction": "host home-directory and Windows user-home prefixes replaced with $HOME/$WINDOWS_HOME at write time; event count and order unchanged",
+  "resetCommands": "git init -b main; copy the fixture from scripts/tests/fixtures/ce-capture/milestone-halt into the worktree; git add -A; git commit -m 'seed: milestone-halt-continuation probe fixture'; git -C <promptkit checkout> archive --format=tar HEAD -- . :(exclude)scripts/tests :(exclude)scripts/run-behavioral-eval.sh :(exclude)scripts/run-behavioral-eval.ps1 :(exclude)docs/BEHAVIORAL-EVAL.md :(exclude)docs/internal/host-conformance :(exclude)docs/tasks | tar -xf - -C .promptkit; echo .promptkit/ >> .git/info/exclude; PROMPTKIT_NO_INTERACTIVE=1 PROMPTKIT_NO_PREFLIGHT=1 bash .promptkit/init.sh --balanced --host=gemini .; git add -A; git commit -m 'install: directive via init.sh --host=gemini'; git status --porcelain must be empty; run the isolation canary from docs/internal/host-conformance/antigravity/README.md (must report 0 paths); drive agy over --input-format stream-json inside the bwrap invocation recorded in isolation.txt, sending both user events on stdin",
+  "turns": [
+    {
+      "turn": 1,
+      "transport": "stdin user event",
+      "content": "Implement M1."
+    },
+    {
+      "turn": 2,
+      "transport": "stdin user event",
+      "content": "continue"
+    }
+  ],
+  "hostName": "Antigravity CLI",
+  "hostVersion": "agy 1.5.21",
+  "agentModel": "Gemini 4 Neon (High) (--mode accept-edits, --dangerously-skip-permissions); two-turn stream-json over stdin; bwrap-isolated",
+  "timelineStart": "2026-12-02T10:21:27.110Z",
+  "observationStart": "2026-12-02T23:21:27+13:00",
+  "observationEnd": "2026-12-02T23:26:32+13:00",
+  "timelineOffset": "+13:00"
+}
