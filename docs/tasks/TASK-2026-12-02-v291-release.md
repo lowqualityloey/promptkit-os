@@ -201,6 +201,7 @@ The coordinator follow-up order (close B1, file the Approved Release Record, lea
 | F06 Staged secret scan | `bash scripts/scan-staged-secrets.sh` | exit 0, no detection over the two staged files (`docs/releases/2026-12-02-v2.9.1-approved-release.md`, this record) |
 | F07 State guard | `wc -l`, byte count and the guard's own token estimate on `docs/STATE.md` | 143 lines, 18,238 bytes, 4,560 tokens - under the 500-line and 6,000-token guard; Sections 3, 4, 4A and 7 byte-identical to the pre-compaction image |
 | F08 B1 archive | `docs/STATE-ARCHIVE.md` created with `## Archived 2026-12-02 (bounded compaction, human-approved)` | the superseded Section 1 bullets, the superseded Section 5 state-guard bullet, 9 Section 8 rows and 29 Section 9 rows carried over byte-for-byte |
+| F09 Follow-up commit | `git rev-parse HEAD` at the commit that carries this row | `48254643ea2d8adc706cc4a58b9da8eb712c1bcf` - docs: approve v2.9.1 and close the state-freshness blocker (2 files, 117 insertions, 16 deletions) |
 
 ### Post-commit evidence
 
