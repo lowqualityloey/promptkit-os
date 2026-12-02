@@ -95,7 +95,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `N/A` | `planned` | `2026-12-02 12:33 UTC` | `DeepSeek Harness agent (lead)` | `Created` | `N/A` |
 | `planned` | `in_progress` | `2026-12-02 12:34 UTC` | `DeepSeek Harness agent (lead)` | `Implementation started` | `N/A` |
-| `in_progress` | `awaiting_review` | `2026-12-03 02:22 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; Phase 2 gate table green` | `8d87f49`, `d272278`, and the capture/docs commit on feat/856-t2-enforcement-pilot` |
+| `in_progress` | `awaiting_review` | `2026-12-03 02:22 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; Phase 2 gate table green` | `8d87f49`, `d272278`, `58953c2` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -149,7 +149,7 @@
 | Default-install isolation (I3) | `rg -n 'install-enforcement-hook\|check-consumer-enforcement' init.sh init.ps1 package/bin/promptkit-os.js` | no match |
 - **CI Evidence**: `Both fixture suites are wired into `.github/workflows/ci.yml` (`linux-code-a` line 248, `windows-code-d` line 639) and the workflow parses as valid YAML. No CI run was triggered: pushing is not authorized in this session.`
 - **Review Evidence**: `Pending.`
-- **Commit Evidence**: `8d87f49` (entry point, installer, both suites, CI wiring, this record), `d272278` (the hook invokes the checker module so it works without exec bits), and the capture/docs commit on `feat/856-t2-enforcement-pilot`. Nothing is pushed.`
+- **Commit Evidence**: `8d87f49` (entry point, installer, both suites, CI wiring, this record), `d272278` (the hook invokes the checker module so it works without exec bits), `58953c2` (the capture bundle plus the `docs/ENFORCEMENT.md`, `docs/HOST-CONFORMANCE.md`, `README.md`, and `CHANGELOG.md` updates), and a follow-up record commit. Nothing is pushed.`
 - **Pull Request Evidence**: `Not authorized.`
 - **Release Evidence**: `Not authorized.`
 - **Blocker and Resume Condition**: `None.`
