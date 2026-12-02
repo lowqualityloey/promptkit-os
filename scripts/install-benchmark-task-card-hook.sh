@@ -69,6 +69,7 @@ resolve_hook_dir() {
     # A quoted RHS keeps `~` literal here: an unquoted `~/*` pattern is
     # tilde-expanded to "$HOME/*", which matches this repository's own
     # absolute hook path and doubles the prefix.
+    # shellcheck disable=SC2088 # the quoted `~/` is an intentional literal prefix, expanded by hand below
     if [[ -z "$p" ]]; then
         p="$git_dir/hooks"
     elif [[ "$p" == "~/"* ]]; then

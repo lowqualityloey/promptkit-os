@@ -39,6 +39,18 @@ cat "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/VERSION"
     Set-Content -Path ".promptkit/VERSION" -Value "1.2.3 (deadbee)"
     Set-Content -Path "PROMPTKIT.md" -Value "# PromptKit fixture`nprofile: balanced"
     Set-Content -Path "AGENTS.md" -Value "# Agent directives fixture"
+    # Host directive fixtures: the full installer allowlist, so seeding is proven
+    # against every host file the installer can write (#848).
+    Set-Content -Path "CLAUDE.md" -Value "# Claude directives fixture"
+    New-Item -ItemType Directory -Path ".opencode", ".cursor/rules", ".clinerules", ".github" -Force | Out-Null
+    Set-Content -Path ".opencode/rules.md" -Value "# OpenCode rules fixture"
+    Set-Content -Path ".cursorrules" -Value "# Cursor legacy rules fixture"
+    Set-Content -Path ".cursor/rules/promptkit.mdc" -Value "# Cursor rules fixture"
+    Set-Content -Path ".github/copilot-instructions.md" -Value "# Copilot directives fixture"
+    Set-Content -Path ".windsurfrules" -Value "# Windsurf rules fixture"
+    Set-Content -Path ".clinerules/promptkit.md" -Value "# Cline directory rules fixture"
+    Set-Content -Path ".traerules" -Value "# Trae rules fixture"
+    Set-Content -Path "CONVENTIONS.md" -Value "# Aider conventions fixture"
     Set-Content -Path "pk" -Value "fixture"
     Set-Content -Path ".env" -Value "SECRET=fixture"
     Set-Content -Path ".gitignore" -Value @"
@@ -46,6 +58,15 @@ cat "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/VERSION"
 .promptkit/
 PROMPTKIT.md
 AGENTS.md
+CLAUDE.md
+.opencode/rules.md
+.cursorrules
+.cursor/rules/promptkit.mdc
+.github/copilot-instructions.md
+.windsurfrules
+.clinerules/promptkit.md
+.traerules
+CONVENTIONS.md
 pk
 .env
 "@
@@ -112,7 +133,10 @@ pk
     }
     Write-Host "  ✅ Test 4 passed: Merge conflict halted without false success" -ForegroundColor Green
 
-    git merge --abort 2>&1 | Out-Null
+    # The conflicted merge is left in place: this fixture repo lives under a
+    # temp directory that the finally block deletes, and later assertions only
+    # touch linked worktrees. No abort/reset runs, so no uncommitted change in
+    # the fixture is ever discarded (#848).
 
     # Test 5: Remove worktrees
     Write-Host "  [Test 5] Remove worktrees"
@@ -140,7 +164,12 @@ pk
     if ($seedOut -notmatch "Verify inside the worktree") {
         throw "Test 6 failed: Seeding summary is missing the verify hint: $seedOut"
     }
-    foreach ($seededPath in @(".promptkit/scripts/check-doctor.ps1", ".promptkit/VERSION", "PROMPTKIT.md", "AGENTS.md", "pk")) {
+    $expectedSeeded = @(
+        ".promptkit/scripts/check-doctor.ps1", ".promptkit/VERSION", "PROMPTKIT.md", "AGENTS.md", "CLAUDE.md",
+        ".opencode/rules.md", ".cursorrules", ".cursor/rules/promptkit.mdc", ".github/copilot-instructions.md",
+        ".windsurfrules", ".clinerules/promptkit.md", ".traerules", "CONVENTIONS.md", "pk"
+    )
+    foreach ($seededPath in $expectedSeeded) {
         if (-not (Test-Path (Join-Path $seedTask $seededPath))) {
             throw "Test 6 failed: $seededPath was not seeded into the worktree"
         }
@@ -167,7 +196,7 @@ pk
     if ($worktreeStatus) {
         throw "Test 7 failed: Expected a clean status in the worktree, got: $worktreeStatus"
     }
-    $worktreeTracked = (git -C $seedTask ls-files -- .promptkit PROMPTKIT.md AGENTS.md pk | Out-String).Trim()
+    $worktreeTracked = (git -C $seedTask ls-files -- .promptkit PROMPTKIT.md AGENTS.md CLAUDE.md CONVENTIONS.md pk | Out-String).Trim()
     if ($worktreeTracked) {
         throw "Test 7 failed: Seeded files are tracked: $worktreeTracked"
     }
@@ -197,7 +226,11 @@ pk
     & $isolateScript create task-seed2 | Out-Null
     $seedTask2 = Join-Path ".worktrees" "task-seed2"
     Remove-Item -LiteralPath (Join-Path $seedTask2 "PROMPTKIT.md") -Force
-    Remove-Item -LiteralPath (Join-Path $seedTask2 ".promptkit") -Recurse -Force
+    # Remove the seeded install copy inside this fixture worktree so 'seed' has
+    # to restore it; Resolve-Path keeps the target relative to the PowerShell
+    # location, not to the process working directory.
+    $seededInstall = (Resolve-Path -LiteralPath (Join-Path $seedTask2 ".promptkit")).Path
+    [System.IO.Directory]::Delete($seededInstall, $true)
     & $isolateScript seed task-seed2 *>&1 | Out-Null
     if (-not (Test-Path (Join-Path $seedTask2 "PROMPTKIT.md")) -or -not (Test-Path (Join-Path $seedTask2 ".promptkit/VERSION"))) {
         throw "Test 9 failed: 'seed <task-id>' did not restore the PromptKit files"
@@ -224,10 +257,54 @@ pk
     }
     Write-Host "  ✅ Test 10 passed" -ForegroundColor Green
 
+    # Test 11: list and seed never mutate the checkout's .gitignore
+    Write-Host "  [Test 11] list and seed leave .gitignore untouched"
+    & $isolateScript create task-ignore | Out-Null
+    $ignoreBefore = (Get-FileHash -Algorithm SHA256 -LiteralPath ".gitignore").Hash
+    & $isolateScript list | Out-Null
+    & $isolateScript seed task-ignore | Out-Null
+    $ignoreAfter = (Get-FileHash -Algorithm SHA256 -LiteralPath ".gitignore").Hash
+    if ($ignoreBefore -ne $ignoreAfter) {
+        throw "Test 11 failed: list/seed mutated .gitignore ($ignoreBefore -> $ignoreAfter)"
+    }
+    & $isolateScript remove task-ignore | Out-Null
+    Write-Host "  ✅ Test 11 passed" -ForegroundColor Green
+
+    # Test 12: create owns the .worktrees/ ignore entry; other actions stay read-only
+    Write-Host "  [Test 12] create maintains the .worktrees/ ignore entry"
+    $miniRoot = Join-Path $testRoot "mini"
+    New-Item -ItemType Directory -Path $miniRoot -Force | Out-Null
+    Push-Location $miniRoot
+    git init -b main | Out-Null
+    git config user.name "PromptKit Test"
+    git config user.email "test@promptkit.dev"
+    Set-Content -Path "README.md" -Value "# mini"
+    git add README.md
+    git commit -m "initial commit" | Out-Null
+    & $isolateScript list | Out-Null
+    if (Test-Path -LiteralPath ".gitignore") {
+        throw "Test 12 failed: 'list' created .gitignore"
+    }
+    & $isolateScript create task-1 | Out-Null
+    $miniIgnore = (Get-Content -LiteralPath ".gitignore") -join "`n"
+    if ($miniIgnore -notmatch "(?m)^\.worktrees/$") {
+        throw "Test 12 failed: 'create' did not add the .worktrees/ ignore entry"
+    }
+    $miniBefore = (Get-FileHash -Algorithm SHA256 -LiteralPath ".gitignore").Hash
+    & $isolateScript seed task-1 | Out-Null
+    & $isolateScript list | Out-Null
+    if ($miniBefore -ne (Get-FileHash -Algorithm SHA256 -LiteralPath ".gitignore").Hash) {
+        throw "Test 12 failed: seed/list rewrote .gitignore"
+    }
+    Pop-Location
+    Write-Host "  ✅ Test 12 passed" -ForegroundColor Green
+
     Pop-Location
     Write-Host "✅ All Worktree Isolation PowerShell tests passed!" -ForegroundColor Green
 } finally {
-    if (Test-Path $testRoot) {
-        Remove-Item -Path $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    # $testRoot is the GUID-named directory this script just created under the
+    # system temp path. Delete exactly that tree and nothing else.
+    if ([System.IO.Directory]::Exists($testRoot)) {
+        try { [System.IO.Directory]::Delete($testRoot, $true) } catch { }
     }
 }

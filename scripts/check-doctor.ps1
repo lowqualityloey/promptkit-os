@@ -272,6 +272,43 @@ function Test-EngineDirectiveUsable {
     $routePath = Join-Path $projectRoot (Join-Path $engineRelpath 'workflows/route.md')
     return (Test-Path -LiteralPath $routePath -PathType Leaf)
 }
+# A host path that is, or is reached through, a reparse point is never
+# repaired: -Fix writes through the resolved target, so a link anywhere on the
+# path can land the managed block outside the project root (#848). Rejecting
+# every linked component, not only one that provably escapes, keeps the check
+# decidable for a dangling link whose target cannot be resolved.
+function Test-HostPathSymlinked {
+    param([string]$RelativePath)
+    $prefix = ''
+    foreach ($component in ($RelativePath -split '[\\/]')) {
+        if ([string]::IsNullOrEmpty($component)) { continue }
+        if ([string]::IsNullOrEmpty($prefix)) { $prefix = $component } else { $prefix = "$prefix/$component" }
+        $candidate = Join-Path $kitRoot $prefix
+        try {
+            $item = Get-Item -LiteralPath $candidate -Force -ErrorAction Stop
+        } catch {
+            continue
+        }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+    }
+    return $false
+}
+
+# Defence in depth: even a link-free path must canonicalize under the project
+# root before -Fix is allowed to append to it.
+function Test-HostPathInRoot {
+    param([string]$Path)
+    $rootFull = [IO.Path]::GetFullPath($kitRoot)
+    try {
+        $full = [IO.Path]::GetFullPath($Path)
+    } catch {
+        return $false
+    }
+    if ($full -eq $rootFull) { return $true }
+    $sep = [string][IO.Path]::DirectorySeparatorChar
+    if (-not $rootFull.EndsWith($sep)) { $rootFull = $rootFull + $sep }
+    return $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)
+}
 
 # --- Check 1: hosts -------------------------------------------------------
 # Enumerate the installer's host_file() map. A file that INSTALLED (exists) is
@@ -288,12 +325,26 @@ foreach ($id in $hostIds) {
     # #764). Report each target file once so the row list stays one row per file.
     if (-not $seenRels.Add($rel)) { continue }
     $path = Join-Path $kitRoot $rel
+    # Never write through a link (#848): a linked host file, a dangling link, or
+    # a linked parent directory is INCOMPLETE and stays byte-identical.
+    if (Test-HostPathSymlinked $rel) {
+        Emit "host:$rel" 'INCOMPLETE' 'host path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
+        $installedHosts.Add($rel)
+        continue
+    }
     if (-not (Test-Path -LiteralPath $path)) {
         if ($rel -eq 'AGENTS.md') {
             Emit "host:$rel" 'MISSING' 'universal host file absent' 'Re-run the installer to create AGENTS.md'
         } else {
             Emit "host:$rel" 'SKIP(not installed)' 'host file not present' '-'
         }
+        continue
+    }
+    # Defence in depth: even a link-free path must canonicalize under the
+    # project root before -Fix is allowed to append to it.
+    if (-not (Test-HostPathInRoot $path)) {
+        Emit "host:$rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
+        $installedHosts.Add($rel)
         continue
     }
     $fileItem = Get-Item -LiteralPath $path -Force
@@ -305,13 +356,17 @@ foreach ($id in $hostIds) {
     if (Test-Block $path) {
         Emit "host:$rel" 'OK' 'managed directive block present' '-'
     } elseif ($Fix) {
-        try { Repair-HostBlock $path } catch { }
-        if (-not (Test-Block $path)) {
-            Emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
-        } elseif (-not (Test-EngineDirectiveUsable)) {
-            Emit "host:$rel" 'MISSING' "repaired block references a missing engine path ($engineRelpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
+        # The rendered block embeds the engine path, so a repair that cannot
+        # resolve it would write an unusable block. Verify first, write second.
+        if (-not (Test-EngineDirectiveUsable)) {
+            Emit "host:$rel" 'MISSING' "repaired block would reference a missing engine path ($engineRelpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
         } else {
-            Emit "host:$rel" 'OK' 'managed directive block re-emitted by --fix' '-'
+            try { Repair-HostBlock $path } catch { }
+            if (-not (Test-Block $path)) {
+                Emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
+            } else {
+                Emit "host:$rel" 'OK' 'managed directive block re-emitted by --fix' '-'
+            }
         }
     } else {
         Emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'

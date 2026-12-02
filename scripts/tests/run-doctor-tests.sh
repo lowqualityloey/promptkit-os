@@ -1330,6 +1330,87 @@ n19() {
     want_contains $'state-freshness\tOK'
 }
 
+# H1: a dangling symlinked host file is INCOMPLETE and --fix writes nothing.
+h1() {
+    local root before after
+    root="$(make_healthy h1 balanced)"
+    rm -f "$root/AGENTS.md"
+    ln -s "$TMP/h1-missing-target.md" "$root/AGENTS.md"
+    before="$(snapshot_tree "$root")"
+    run_doctor "$root" --fix
+    after="$(snapshot_tree "$root")"
+    want_status 1
+    want_contains $'host:AGENTS.md\tINCOMPLETE'
+    want_contains 'host path is or contains a symlink'
+    want_not_contains 're-emitted by --fix'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'tree changed under --fix for a dangling symlinked host file'
+}
+
+# H2: a symlinked host file that escapes the root is INCOMPLETE; the external
+# target stays byte-identical under --fix.
+h2() {
+    local root outside before after
+    root="$(make_healthy h2 balanced)"
+    outside="$TMP/h2-outside.md"
+    printf '# outside host file\n' > "$outside"
+    before="$(sha1sum < "$outside")"
+    rm -f "$root/CLAUDE.md"
+    ln -s "$outside" "$root/CLAUDE.md"
+    run_doctor "$root" --fix
+    after="$(sha1sum < "$outside")"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tINCOMPLETE'
+    want_contains 'host path is or contains a symlink'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'external target mutated through a symlinked host file'
+}
+
+# H3: even an in-root symlinked host file is INCOMPLETE (no write-through).
+h3() {
+    local root before after
+    root="$(make_healthy h3 balanced)"
+    mv "$root/CLAUDE.md" "$root/CLAUDE.real.md"
+    ln -s "$root/CLAUDE.real.md" "$root/CLAUDE.md"
+    before="$(sha1sum < "$root/CLAUDE.real.md")"
+    run_doctor "$root" --fix
+    after="$(sha1sum < "$root/CLAUDE.real.md")"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tINCOMPLETE'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'in-root symlink target mutated under --fix'
+}
+
+# H4: a symlinked parent directory (.opencode) is INCOMPLETE, zero writes.
+h4() {
+    local root outside before after
+    root="$(make_healthy h4 balanced)"
+    outside="$TMP/h4-opencode"
+    mkdir -p "$outside"
+    mv "$root/.opencode/rules.md" "$outside/rules.md"
+    rm -rf "$root/.opencode"
+    ln -s "$outside" "$root/.opencode"
+    before="$(sha1sum < "$outside/rules.md")"
+    run_doctor "$root" --fix
+    after="$(sha1sum < "$outside/rules.md")"
+    want_status 1
+    want_contains $'host:.opencode/rules.md\tINCOMPLETE'
+    want_contains 'host path is or contains a symlink'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'external target mutated through a symlinked parent directory'
+}
+
+# H5: --fix verifies engine usability before touching the host file.
+h5() {
+    local root before after
+    root="$(make_healthy h5 balanced)"
+    printf '# Agent notes without the managed block\n' > "$root/AGENTS.md"
+    rm -f "$root/.promptkit/workflows/route.md"
+    before="$(sha1sum < "$root/AGENTS.md")"
+    run_doctor "$root" --fix
+    after="$(sha1sum < "$root/AGENTS.md")"
+    want_status 1
+    want_contains 'repaired block would reference a missing engine path'
+    want_not_contains 're-emitted by --fix'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'host file mutated even though the engine path was unusable'
+}
+
 begin; s1; report 'S1 healthy Balanced install -> all OK, exit 0'
 begin; s2; report 'S2 stale engine + ignored path + diverged projection -> exit 1'
 begin; s3; report 'S3 intentional ignore alone -> IGNORED, exit 0'
@@ -1393,6 +1474,12 @@ begin; s16; report 'S16 STATE.md over the size guard -> STALE(bloat: irreducible
 begin; s17; report 'S17 STATE.md stale against HEAD -> STALE(+3), exit 1'
 begin; s18; report 'S18 fresh committed STATE.md -> state-freshness OK, exit 0'
 begin; s19; report 'S19 state-guard: off -> SKIP(guard off), exit 0'
+
+begin; h1; report 'H1 dangling symlinked host file -> INCOMPLETE, zero writes'
+begin; h2; report 'H2 symlinked host file escape -> INCOMPLETE, target unchanged'
+begin; h3; report 'H3 in-root symlinked host file -> INCOMPLETE, no write-through'
+begin; h4; report 'H4 symlinked parent directory -> INCOMPLETE, zero writes'
+begin; h5; report 'H5 unusable engine path -> MISSING, host file untouched'
 
 printf 'Passed: %s | Failed: %s | Skipped: %s\n' "$PASS" "$FAIL" "$SKIPPED"
 [[ "$FAIL" -eq 0 ]] || exit 1

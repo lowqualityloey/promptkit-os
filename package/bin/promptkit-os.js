@@ -95,11 +95,14 @@ function assertInstallTargetIsClean(kitDir, force) {
   const isSubmoduleInstall = fs.existsSync(path.join(kitDir, ".git"));
   const update = isSubmoduleInstall
     ? "  git submodule update --remote --merge .promptkit && bash .promptkit/init.sh"
-    : `  rm -rf ${KIT_DIR}\n` +
-      `  npx promptkit-os@latest --balanced   # or: npx promptkit-os@latest --lite`;
+    : "  npx promptkit-os@latest --update";
+  // An existing courier install has a supported in-place door: --update swaps the
+  // whole tree atomically (old tree moved aside, restored on failure), so the
+  // recommendation must not be a hand-rolled rm -rf that leaves the project with
+  // no install if the follow-up download fails.
   const updateIntro = isSubmoduleInstall
     ? "To update this git-submodule install:"
-    : "To update this courier install, replace it (the tarball is pinned per version):";
+    : "To update this existing courier install in place (atomic replace, no stale files):";
 
   die(
     `${KIT_DIR}/ already exists and is not empty.\n` +

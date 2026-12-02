@@ -34,7 +34,7 @@ Transform uncommitted workspace diffs into clean, atomic, high-signal Convention
 2. **Review Untracked Files**: Inspect untracked files (`??` in `git status -s`). Ensure scratch scripts or build output folders are added to `.gitignore` rather than accidentally committed.
 3. **Quality Gate Verification (Evidence-Gated Oracle Gate)**: 
    - You MUST physically execute the project verification command matching the task ceremony tier (`fast` for Level 0, `fast` + `required` for Level 1, full tiers for Level 2/3) and observe `exit code 0` before staging.
-   - **Bounded Retry & Escape Hatch**: If verification fails, apply a maximum of 2 automated repairs. If prerequisites are unavailable or the 3rd attempt fails, trigger the Escape Hatch: log the blocker with `> [!WARNING]` and HALT immediately without staging or committing.
+   - **Bounded Retry & Escape Hatch**: If verification fails, apply a maximum of 2 automated repairs. If prerequisites are unavailable or the 3rd attempt fails, trigger the Escape Hatch: log the blocker as a halting callout (borderless `---` + `>` blockquote by default; `[!WARNING]` only when `card-style: gfm`) and HALT immediately without staging or committing.
 
 ### Controlled & Release-Critical Work Commit Gate
 
@@ -222,17 +222,17 @@ docs(adrs): record decision to adopt UUIDv7 for primary keys
     **AI attribution gate** (only when `PROMPTKIT.md` declares `ai-attribution: off`): before committing, validate the exact message with `bash scripts/check-ai-attribution.sh --root . --message-file <draft>` (or `.ps1`). Exit `1` names the matched prohibited AI signature and remediation — rewrite the message, or surface the conflict with a required notice rather than silently dropping it. Read-only; the opt-in `commit-msg` hook (`scripts/install-attribution-hook.sh`) enforces the same check at commit time. A missing or `host-default` preference skips this gate.
 4. Confirm commit creation with `git log -n 1 --stat`.
 5. **Dual-Compatible Telemetry Status Card & Interactive Handoff**: Conclude the turn by displaying the status card and invoking the native interactive selection tool (skip the decorative card only when PROMPTKIT.md declares `status-cards: off`; halts still fire):
-   > 📊 **Milestone**: `M2: Core Features` `[■■■■■□□□□□]` 42% (5/12)  
-   > 🎯 **Active**: `TASK-04: Tenant CRUD` (Committed)  
-   > 🟢 **Quality Gate**: Clean (`5/5 ACs ✓` · `🔒 7 Invariants`)
+   - 📊 Milestone: `M2: Core Features` `[■■■■■□□□□□]` 42% (5/12)
+   - 🎯 Active: `TASK-04: Tenant CRUD` (Committed)
+   - 🟢 Quality Gate: Clean (`5/5 ACs ✓` · `🔒 7 Invariants`)
 
-    > [!TIP]
+    ---
     > ### 💡 Next Recommended Step
     > - If completing a task or milestone: run **`pk:checkpoint`** (compact session state & sync `docs/STATE.md`)
     > - If ready to open a pull request for review: run **`pk:pr`**
     > - If continuing work on the next issue: run **`pk:tasks`**
 
-    Single-callout rule (`protocols/telemetry-cards.md`): never pair this TIP with an `[!IMPORTANT]` or `[!WARNING]` halt — at most one human callout per turn. When a higher-priority halt is active, it carries the next action and no TIP is emitted. Close order follows `protocols/telemetry-cards.md`: TL;DR opening, then the card, then the callout.
+    Single-callout rule (`protocols/telemetry-cards.md`): this borderless `---` + `>` callout is the clean default; `gfm` renders it as a `[!TIP]` alert only when `card-style: gfm` is declared, and it is never paired with a higher-priority halt callout — at most one human callout per turn. When a negative halt callout is active, it carries the next action and no next-step callout is emitted. Close order follows `protocols/telemetry-cards.md`: TL;DR opening, then the card, then the callout.
 
    *(You MUST invoke the host's native interactive selection tool e.g. `ask_question` / prompt picker as your final action with Option 1 marked `(Recommended)` so the developer can navigate with arrow keys and confirm with `Enter`; Bounded to closed-set operational choices — for open intent questions (MVP scope, architecture direction, auth or deployment needs), ask in the context window instead, see the Picker routing rule in `workflows/plan.md`)*
 

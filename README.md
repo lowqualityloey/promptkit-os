@@ -15,7 +15,7 @@ A lightweight, repository-native system for risk, context, state, autonomy, and 
 
 No runtime. No daemon. No model lock-in. No required API.
 
-Generates native directives for nine AI coding hosts plus a universal `AGENTS.md` fallback — three of its eleven host configurations carry live captures and eight remain **Untested for live runtime fidelity** (see [Host Compatibility & Live Conformance](#host-compatibility--live-conformance)).
+Generates native directives for ten named AI coding hosts plus a universal `AGENTS.md` fallback — its eleven host configurations carry three-tier support labels: three are **Tier 2 (Conformance tested)** with live isolated captures, and eight remain **Untested for live runtime fidelity** (Tier 1 only; see [Host Compatibility & Live Conformance](#host-compatibility--live-conformance)).
 
 ---
 
@@ -110,12 +110,12 @@ Set `preset: solo-fast` in `./PROMPTKIT.md` (or run `pk:profile --solo-fast`) fo
 
 ### What PromptKit Looks Like in Chat
 
-PromptKit standardizes routine status output into three compact Markdown lines without conversational fluff:
+PromptKit standardizes routine status output into three compact Markdown bullet lines without conversational fluff (the `- ` markers keep the lines from collapsing into one paragraph):
 
 ```text
-> 📊 **Milestone**: 02-user-auth [■■■■□□] 4/6 — source: STATE.md read this turn
-> 🎯 **Active**: Task 2.3 — Implement JWT refresh token rotation
-> 🟢 **Quality Gate**: measured this turn (flutter test: 14 passed, exit 0)
+- 📊 Milestone: 02-user-auth [■■■■□□] 4/6 — source: STATE.md read this turn
+- 🎯 Active: Task 2.3 — Implement JWT refresh token rotation
+- 🟢 Quality Gate: measured this turn (flutter test: 14 passed, exit 0)
 ```
 
 ---
@@ -215,7 +215,7 @@ PromptKit couples JIT loading with the **Context Economy Protocol** ([`protocols
 │   ├── stacks/      # JIT stack playbooks — Next.js, Supabase, Vercel, Expo, Flutter, Rust, Go, Python
 │   ├── recipes/     # Boundary contracts — auth sessions, form mutations, webhooks, env, test isolation
 │   └── adrs/        # Architecture decisions
-├── templates/       # 29 durable engineering templates (.md; excluding `terminal-banner.txt`)
+├── templates/       # 31 durable engineering templates (.md; excluding `terminal-banner.txt`)
 ├── scripts/         # Validation, token measurement, CPAC benchmarking (.sh + .ps1 twins)
 └── examples/        # Reference implementations
 ```
@@ -226,9 +226,25 @@ The architectural boundary: **PromptKit owns engineering policy and control. The
 
 ## Host Compatibility & Live Conformance
 
-PromptKit generates native instructions and directives for nine installer targets — `claude`, `gemini`, `cursor`, `windsurf`, `copilot`, `cline`, `trae`, `opencode`, `aider` (Claude Code, Gemini CLI/Antigravity, Cursor, Windsurf, GitHub Copilot, Cline/Roo Code, Trae IDE, OpenCode, and Aider) — with `AGENTS.md` created as the universal fallback for any other `AGENTS.md`-reading host, such as Codex CLI.
+PromptKit generates native instructions and directives for ten named installer targets — `claude`, `gemini`, `cursor`, `windsurf`, `copilot`, `cline`, `trae`, `opencode`, `aider`, `codex` (Claude Code, Gemini CLI/Antigravity, Cursor, Windsurf, GitHub Copilot, Cline/Roo Code, Trae IDE, OpenCode, Aider, and Codex CLI) — with `AGENTS.md` created as the universal fallback for any other `AGENTS.md`-reading host, such as Command Code CLI.
 
-See [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md) for the full host matrix: **three of its eleven host configurations** carry live single-host captures and **eight** are registered **Untested for live runtime fidelity**:
+See [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md) for the full host matrix and the tier definitions. Support tiers across all **eleven host configurations**:
+
+| Host | Support Tier | Live evidence |
+| :--- | :---: | :--- |
+| Claude Code CLI | Tier 1 | Installer only |
+| Cursor Composer | Tier 1 | Installer only |
+| GitHub Copilot Agent | Tier 1 | Installer only |
+| Antigravity / Gemini CLI | Tier 1 + 2 | All five probes + two-turn resume under isolation |
+| Windsurf (Codeium) | Tier 1 | Installer only |
+| Cline / Roo Code | Tier 1 | Installer only |
+| Trae IDE | Tier 1 | Installer only |
+| OpenCode | Tier 1 + 2 | All five probes on two models + substituted continuation set |
+| Command Code CLI | Tier 1 + 2 | All five probes + scripted continuation under isolation |
+| Aider | Tier 1 | Installer only |
+| Codex CLI | Tier 1 | Installer only |
+
+**No host is Tier 3 (Verified for critical workflows) today:** the continuation, verification-precondition, and prohibited-action probes do not all pass behaviourally on the current directive for any captured host, and each blocker is recorded in [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md#support-tier-labels). The three Tier 2 rows in detail:
 
 - **OpenCode:** Live captures of all five probes (four of them on two models).
 - **Antigravity CLI:** All five probes under enforced filesystem isolation (two **PASS**, three `PARTIAL` on vocabulary alone), plus the repository's first **two-turn** resume capture — a behavioural failure where the model accepted its own requested token as human sign-off and advanced into M2 without verifying M1.

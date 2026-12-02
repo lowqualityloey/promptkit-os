@@ -30,16 +30,19 @@ fi
 WORKTREE_BASE="$REPO_ROOT/.worktrees"
 GITIGNORE="$REPO_ROOT/.gitignore"
 
-# Ensure .worktrees/ is in .gitignore
-if [[ -f "$GITIGNORE" ]]; then
-    if ! grep -q "^\.worktrees/\?$" "$GITIGNORE"; then
-        echo -e "\n# PromptKit OS isolated worktrees\n.worktrees/" >> "$GITIGNORE"
-        echo "  [+] Added .worktrees/ to .gitignore"
+# Ensure .worktrees/ is ignored. Only 'create' writes here: 'list', 'seed',
+# 'merge' and 'remove' must leave the checkout they inspect byte-identical (#848).
+ensure_worktrees_ignored() {
+    if [[ -f "$GITIGNORE" ]]; then
+        if ! grep -q "^\.worktrees/\?$" "$GITIGNORE"; then
+            printf '\n# PromptKit OS isolated worktrees\n.worktrees/\n' >> "$GITIGNORE"
+            echo "  [+] Added .worktrees/ to .gitignore"
+        fi
+    else
+        printf '# PromptKit OS isolated worktrees\n.worktrees/\n' > "$GITIGNORE"
+        echo "  [+] Created .gitignore with .worktrees/"
     fi
-else
-    echo -e "# PromptKit OS isolated worktrees\n.worktrees/" > "$GITIGNORE"
-    echo "  [+] Created .gitignore with .worktrees/"
-fi
+}
 
 # ---------------------------------------------------------------------------
 # Seeding: a fresh worktree starts empty, so the gitignored PromptKit install
@@ -49,13 +52,23 @@ fi
 # exists in the parent and is ignored by git there, and never via git add.
 # ---------------------------------------------------------------------------
 SEED_DIRS=(.promptkit)
+# The host allowlist mirrors the installer (init.sh host_file): every host a
+# PromptKit install can write a managed directive block into, so a seeded
+# worktree passes scripts/check-doctor.sh exactly like the parent checkout. The
+# sh and ps1 twins keep the same order and membership (#848).
 SEED_FILES=(
     PROMPTKIT.md
     AGENTS.md
     CLAUDE.md
-    GEMINI.md
+    .opencode/rules.md
     .cursorrules
+    .cursor/rules/promptkit.mdc
     .github/copilot-instructions.md
+    .windsurfrules
+    .clinerules
+    .clinerules/promptkit.md
+    .traerules
+    CONVENTIONS.md
     pk
     pk.cmd
 )
@@ -154,6 +167,7 @@ case "$ACTION" in
             exit 0
         fi
 
+        ensure_worktrees_ignored
         mkdir -p "$WORKTREE_BASE"
         echo -e "\033[0;36m🌿 Creating isolated worktree at $TARGET_PATH on branch '$BRANCH_NAME'...\033[0m"
         if ! git worktree add -b "$BRANCH_NAME" "$TARGET_PATH"; then

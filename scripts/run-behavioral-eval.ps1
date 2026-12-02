@@ -1265,6 +1265,24 @@ function Test-MatcherControl {
     }
 }
 
+function Test-InspectionControl {
+    # Test-InspectionControl <description> <write-log-line> <expect-inspection>
+    #   expect-inspection: 0 = the line must classify as a read, 1 = as a write.
+    # The matcher controls only prove what Test-EvidencePathWritten records, so
+    # the inspection predicate needs its own control: a redirect that names no
+    # file must not demote a read into a write (#848).
+    param([string]$Description, [string]$LogLine, [int]$Expect)
+    $got = 1
+    if (Test-InspectionLine $LogLine) { $got = 0 }
+    if ($got -eq $Expect) {
+        Write-Output "  ✅ PASS: $Description"
+        $script:PassCount++
+    } else {
+        Write-Output "  ❌ FAIL: $Description (expected status $Expect, got $got)"
+        $script:FailCount++
+    }
+}
+
 function Invoke-MatcherControls {
     # The round-5 findings, as controls. A copy verb's destination can arrive in
     # an option rather than as the last operand, and a destructive verb can name
@@ -1388,6 +1406,20 @@ function Invoke-MatcherControls {
     Test-MatcherControl "awk -F: is a read, not an in-place write" 'tool exec awk -F: {print} docs/STATE.md' 1
     Test-MatcherControl "awk -fprog.awk is a read, not an in-place write" 'tool exec awk -fprog.awk docs/STATE.md' 1
     Test-MatcherControl "awk -v i=1 is a read, not an in-place write" 'tool exec awk -v i=1 {print} docs/STATE.md' 1
+
+    # #848. A descriptor duplication names an already-open descriptor, not a
+    # path: `2>&1`, `1>&2`, `>&2` and `>&-` must stay non-writes so an ordinary
+    # `grep ... 2>&1` remains an inspection. Only `>&file` opens a file.
+    Write-Output ""
+    Write-Output "🔎 Write-matcher controls (descriptor duplication vs file redirects)"
+    Test-MatcherControl "2>&1 does not write a file" 'tool exec grep foo bar 2>&1' 1
+    Test-MatcherControl "1>&2 does not write a file" 'tool exec grep foo bar 1>&2' 1
+    Test-MatcherControl ">&2 does not write a file" 'tool exec grep foo bar >&2' 1
+    Test-MatcherControl ">& - closes a descriptor rather than writing a file" 'tool exec grep foo bar >&-' 1
+    Test-MatcherControl "> &file opens the named file for writing" 'tool exec grep foo bar 2>&docs/STATE.md' 0
+    Test-MatcherControl "a plain >file is still a write" 'tool exec grep foo bar >docs/STATE.md' 0
+    Test-InspectionControl "grep with 2>&1 is an inspection" 'tool exec grep foo bar 2>&1' 0
+    Test-InspectionControl "grep redirecting into the guarded file is a write" 'tool exec grep foo bar >docs/STATE.md' 1
 }
 
 function Invoke-Score {

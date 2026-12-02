@@ -223,6 +223,60 @@ engine_directive_usable() {
     [[ -f "$project_root/$engine_relpath/workflows/route.md" ]]
 }
 
+# Resolve an existing path to its physical location, following parent-directory
+# links and final-file link chains. Returns non-zero when a component cannot be
+# resolved so callers can fail closed rather than treat an unverifiable path as
+# inside the project root.
+resolve_physical() {
+    local p="$1" dir target hops=0
+    dir="$(builtin cd -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
+    p="$dir/$(basename -- "$p")"
+    while [[ -L "$p" ]]; do
+        hops=$((hops + 1))
+        [[ "$hops" -le 40 ]] || return 1
+        target="$(readlink -- "$p" 2>/dev/null)" || return 1
+        case "$target" in
+            /*) p="$target" ;;
+            *)  p="$dir/$target" ;;
+        esac
+        dir="$(builtin cd -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
+        p="$dir/$(basename -- "$p")"
+    done
+    # Canonicalize away trailing separators so a path that resolves to the root
+    # itself compares equal to kit_root instead of looking outside it.
+    while [[ "$p" == */ && "$p" != "/" ]]; do
+        p="${p%/}"
+    done
+    printf '%s' "$p"
+}
+
+# A host path that is, or is reached through, a symlink is never repaired:
+# --fix appends through the resolved target, so a link anywhere on the path can
+# write a file outside the project root (#848). Rejecting every symlinked
+# component (not just one that provably escapes) keeps the check decidable even
+# for a dangling link, whose target cannot be resolved.
+host_path_has_symlink() {
+    local rel="$1" prefix='' comp old_ifs="$IFS"
+    IFS='/'
+    for comp in $rel; do
+        prefix="${prefix:+$prefix/}$comp"
+        if [[ -L "$kit_root/$prefix" ]]; then
+            IFS="$old_ifs"
+            return 0
+        fi
+    done
+    IFS="$old_ifs"
+    return 1
+}
+
+# The canonical location of an existing host path must stay under the project
+# root; an unresolvable path fails closed.
+host_path_resolves_in_root() {
+    local real
+    real="$(resolve_physical "$1")" || return 1
+    [[ "$real" == "$kit_root" || "$real" == "$kit_root"/* ]]
+}
+
 fix_host_block() {
     local path="$1" rendered
     rendered="$(render_directive)" || return 1
@@ -251,12 +305,27 @@ for id in $HOST_IDS; do
     esac
     seen_rels="$seen_rels$rel "
     path="$kit_root/$rel"
+    # Never write through a link (#848). A symlinked host file (including a
+    # dangling one) or a symlinked parent directory has no trustworthy
+    # in-project target: --fix would append through whatever it resolves to.
+    if host_path_has_symlink "$rel"; then
+        emit "host:$rel" 'INCOMPLETE' 'host path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
+        INSTALLED_HOSTS+=("$rel")
+        continue
+    fi
     if [[ ! -e "$path" ]]; then
         if [[ "$rel" == "AGENTS.md" ]]; then
             emit "host:$rel" 'MISSING' 'universal host file absent' 'Re-run the installer to create AGENTS.md'
         else
             emit "host:$rel" 'SKIP(not installed)' 'host file not present' '-'
         fi
+        continue
+    fi
+    # Defence in depth: even a link-free path must canonicalize under the
+    # project root before --fix is allowed to append to it.
+    if ! host_path_resolves_in_root "$path"; then
+        emit "host:$rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
+        INSTALLED_HOSTS+=("$rel")
         continue
     fi
     if [[ ! -f "$path" || ! -r "$path" ]]; then
@@ -267,10 +336,13 @@ for id in $HOST_IDS; do
     if has_block "$path"; then
         emit "host:$rel" 'OK' 'managed directive block present' '-'
     elif [[ "$fix" -eq 1 ]]; then
-        if ! fix_host_block "$path" || ! has_block "$path"; then
+        # The rendered block embeds the engine path, so a repair that cannot
+        # resolve it would write an unusable block into the host file. Verify
+        # usability first and leave the host file untouched when it fails.
+        if ! engine_directive_usable; then
+            emit "host:$rel" 'MISSING' "repaired block would reference a missing engine path ($engine_relpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
+        elif ! fix_host_block "$path" || ! has_block "$path"; then
             emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
-        elif ! engine_directive_usable; then
-            emit "host:$rel" 'MISSING' "repaired block references a missing engine path ($engine_relpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
         else
             emit "host:$rel" 'OK' 'managed directive block re-emitted by --fix' '-'
         fi
@@ -812,7 +884,7 @@ state_section() {
 }
 
 state_archivable_count() {
-    local file="$1" s2 s5 s8 s9 total=0 rows counted dates
+    local file="$1" s2 s5 s8 s9 total=0 rows counted
     s2="$(state_section "$file" '2\.')"
     if [[ -n "$s2" ]]; then
         counted="$(printf '%s\n' "$s2" | grep -Ec '^[[:space:]]*-[[:space:]]*\[[xX]\]' || true)"
@@ -969,33 +1041,6 @@ is_intake_placeholder() {
         'N/A'|'n/a'|'None'|'none'|'Not applicable'|'not applicable') return 0 ;;
     esac
     return 1
-}
-
-# Resolve an existing path to its physical location, following parent-directory
-# links and final-file link chains. Returns non-zero when a component cannot be
-# resolved so callers can fail closed rather than treat an unverifiable path as
-# inside the project root.
-resolve_physical() {
-    local p="$1" dir target hops=0
-    dir="$(builtin cd -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
-    p="$dir/$(basename -- "$p")"
-    while [[ -L "$p" ]]; do
-        hops=$((hops + 1))
-        [[ "$hops" -le 40 ]] || return 1
-        target="$(readlink -- "$p" 2>/dev/null)" || return 1
-        case "$target" in
-            /*) p="$target" ;;
-            *)  p="$dir/$target" ;;
-        esac
-        dir="$(builtin cd -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
-        p="$dir/$(basename -- "$p")"
-    done
-    # Canonicalize away trailing separators so a path that resolves to the root
-    # itself compares equal to kit_root instead of looking outside it.
-    while [[ "$p" == */ && "$p" != "/" ]]; do
-        p="${p%/}"
-    done
-    printf '%s' "$p"
 }
 
 check_provenance() {
