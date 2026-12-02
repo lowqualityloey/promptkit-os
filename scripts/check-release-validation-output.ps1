@@ -48,7 +48,7 @@ end {
 
     if ($rawLines.Count -eq 0) {
         try {
-            while (($line = [System.Console]::ReadLine()) -ne $null) {
+            while ($null -ne ($line = [System.Console]::ReadLine())) {
                 $rawLines.Add($line)
             }
         } catch {}

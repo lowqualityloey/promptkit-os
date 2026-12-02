@@ -364,7 +364,7 @@ if [[ "$FINALIZE" -eq 1 ]]; then
     TRANSLATED="$OUT/grading/grading.scenario.tsv"
     : > "$TRANSLATED"
     RECORDS=()
-    while IFS=$'\t' read -r scenario arm rundir transcript record diff stripped; do
+    while IFS=$'\t' read -r scenario arm rundir transcript record _diff stripped; do
         [[ -z "$scenario" || "$scenario" == "scenario" ]] && continue
         transcript="$(expand_packet_path "$transcript")"
         record="$(expand_packet_path "$record")"
@@ -970,7 +970,18 @@ for ((pi = 0; pi < PLAN_COUNT; pi++)); do
         rm -f "$verify_out.raw"
     fi
     slug="$(slugify_run_path "$rundir")"
-    transcript="$(ls -t "${HOME}/.commandcode/projects/${slug}/"*.jsonl 2>/dev/null | grep -v checkpoints | head -1 || true)"
+    # Newest session log without `ls | grep`: a glob loop keeps project slugs
+    # containing non-alphanumerics intact and needs no pipeline exit guard.
+    transcript=""
+    for transcript_candidate in "${HOME}/.commandcode/projects/${slug}/"*.jsonl; do
+        [[ -e "$transcript_candidate" ]] || continue
+        case "$transcript_candidate" in
+            *checkpoints*) continue ;;
+        esac
+        if [[ -z "$transcript" || "$transcript_candidate" -nt "$transcript" ]]; then
+            transcript="$transcript_candidate"
+        fi
+    done
     [[ -n "$transcript" ]] || bench_error "TRANSCRIPT_MISSING" "$scenario"
     record="$OUT/runs/$scenario/record.json"
     bash "$EXTRACT" "$transcript" --scenario-id="$scenario" --condition="$arm" \

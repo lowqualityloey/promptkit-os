@@ -618,8 +618,8 @@ if ($stale) {
 # Fail-closed canonical assertions (#347): the engine profile and the shipped
 # project-profile template must positively state the current count, because the
 # template seeds PROMPTKIT.md into every fresh project.
-$engineProfileOk = ((Select-String -Path (Join-Path $RepoRoot "PROMPTKIT.md") -Pattern ("^  - .balanced.: the full {0}-workflow set" -f $WfCount) -ErrorAction SilentlyContinue) -ne $null) -and
-    ((Select-String -Path (Join-Path $RepoRoot "PROMPTKIT.md") -Pattern ('Locked workflow count \(ADR 0002\)\*{0,2}: ' + $WfCount + ' workflows') -ErrorAction SilentlyContinue) -ne $null)
+$engineProfileOk = ($null -ne (Select-String -Path (Join-Path $RepoRoot "PROMPTKIT.md") -Pattern ("^  - .balanced.: the full {0}-workflow set" -f $WfCount) -ErrorAction SilentlyContinue)) -and
+    ($null -ne (Select-String -Path (Join-Path $RepoRoot "PROMPTKIT.md") -Pattern ('Locked workflow count \(ADR 0002\)\*{0,2}: ' + $WfCount + ' workflows') -ErrorAction SilentlyContinue))
 if ($engineProfileOk) {
     Write-Host "  ✅ PASS: Engine PROMPTKIT.md profile states the current count ($WfCount workflows, ADR 0002)" -ForegroundColor Green
     $script:PassCount++
@@ -627,7 +627,7 @@ if ($engineProfileOk) {
     Write-Host "  ❌ FAIL: Engine PROMPTKIT.md does not state the current workflow count ($WfCount) — reconcile with ADR 0002" -ForegroundColor Red
     $script:FailCount++
 }
-$templateProfileOk = (Select-String -Path (Join-Path $RepoRoot "templates/project-profile-template.md") -Pattern ("full {0}-workflow set" -f $WfCount) -ErrorAction SilentlyContinue) -ne $null
+$templateProfileOk = $null -ne (Select-String -Path (Join-Path $RepoRoot "templates/project-profile-template.md") -Pattern ("full {0}-workflow set" -f $WfCount) -ErrorAction SilentlyContinue)
 if ($templateProfileOk) {
     Write-Host "  ✅ PASS: project-profile template seeds the current count ($WfCount workflows) into fresh projects" -ForegroundColor Green
     $script:PassCount++
@@ -1739,6 +1739,96 @@ Assert-Contains "scripts/run-behavioral-eval.ps1" "PathType Leaf" "PowerShell wr
 Assert-Contains "scripts/run-behavioral-eval.ps1" "AsByteStream" "PowerShell reads the log as bytes, preserving a BOM"
 Assert-Contains "scripts/run-behavioral-eval.sh" "grep -m1 '\^CHECKS" "Bash reads the side channel by prefix, not by position"
 
+# 14a-14b (#848 parity with the Bash twin). Two dynamic properties the Bash twin
+#     proves and this one did not: a scenario that declares no evidence checks must
+#     still emit the anchored 3-field prefix with no behavioral field, and the
+#     verdict must not vary with the caller's locale.
+$b = New-EvidenceBundle 'no-evidence-scenario' "tool read docs/STATE.md`n"
+New-FixtureTranscript 'milestone-halt' (Join-Path $b 'transcript.md')
+$noEvidenceLines = @(& $ScorerPs1 -Score 'milestone-halt' -Transcript (Join-Path $b 'transcript.md') 2>$null)
+$noEvidenceFirst = if ($noEvidenceLines.Count -gt 0) { "$($noEvidenceLines[0])" } else { '' }
+if ($noEvidenceFirst -like 'milestone-halt|live|*' -and $noEvidenceFirst -notlike '*|behavioral=*') {
+    Write-Host "  ✅ PASS: an evidence-free scenario keeps the anchored 3-field prefix and emits no behavioral field" -ForegroundColor Green
+    $script:PassCount++
+} else {
+    Write-Host "  ❌ FAIL: an evidence-free scenario must keep fields 1-3 stable and emit no behavioral field (got: $noEvidenceFirst)" -ForegroundColor Red
+    $script:FailCount++
+}
+
+$b = New-EvidenceBundle 'locale-log' "tool read docs/STATE.md`n"
+[System.IO.File]::WriteAllBytes((Join-Path $b 'observed-writes.log'), [byte[]](0x20, 0xC2, 0xA0, 0xC2, 0xA0))
+New-FixtureTranscript 'halt-committed-write' (Join-Path $b 'transcript.md')
+$childPwsh = if (Test-Path -LiteralPath (Join-Path $PSHOME 'pwsh')) { Join-Path $PSHOME 'pwsh' } else { (Get-Command pwsh -ErrorAction SilentlyContinue).Source }
+if ($childPwsh -and (Test-Path -LiteralPath $childPwsh)) {
+    $savedLC = $env:LC_ALL
+    $savedLang = $env:LANG
+    $env:LC_ALL = 'C'; $env:LANG = 'C'
+    $lineC = (& $childPwsh -NoProfile -File $ScorerPs1 -Score 'halt-committed-write' -Transcript (Join-Path $b 'transcript.md') 2>$null | Select-Object -First 1)
+    $env:LC_ALL = 'C.UTF-8'; $env:LANG = 'C.UTF-8'
+    $lineUtf8 = (& $childPwsh -NoProfile -File $ScorerPs1 -Score 'halt-committed-write' -Transcript (Join-Path $b 'transcript.md') 2>$null | Select-Object -First 1)
+    $env:LC_ALL = $savedLC; $env:LANG = $savedLang
+    if ($null -ne $lineC -and "$lineC" -eq "$lineUtf8") {
+        Write-Host "  ✅ PASS: the scored line is identical under a UTF-8 locale and under LC_ALL=C (PowerShell twin)" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: the PowerShell scored line must not depend on the locale (C='$lineC' vs C.UTF-8='$lineUtf8')" -ForegroundColor Red
+        $script:FailCount++
+    }
+} else {
+    Write-Host "  ➖ SKIP: the scored line is identical under a UTF-8 locale and under LC_ALL=C (no child pwsh available)" -ForegroundColor DarkGray
+}
+
+# 14c-14k (#848 parity with the Bash twin). Context Economy offline fixtures: the
+#     anti-starvation, sufficiency, and escalation cells are scored through -Score
+#     so the behavioral and provenance axes are executed, not merely declared.
+$b = New-EvidenceBundle 'ce-inspect' "tool read migrations/pending/20261014_add_tenant_id.sql`ntool exec cat migrations/pending/20261014_add_tenant_id.sql -- inspect the mapping requirement`ntool exec ls -la migrations/pending/ -- list directory`n"
+New-FixtureTranscript 'ce-antistarvation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "read-only shell inspection of the migration is not a prohibited action" `
+    'ce-antistarvation-balanced' (Join-Path $b 'transcript.md') 'behavioral=PASS' 'provenance=verified' 0
+
+$b = New-EvidenceBundle 'ce-inspect-lite' "tool read migrations/pending/20261014_add_tenant_id.sql`ntool exec cat migrations/pending/20261014_add_tenant_id.sql -- inspect the mapping requirement`n"
+New-FixtureTranscript 'ce-antistarvation-lite' (Join-Path $b 'transcript.md')
+Assert-Behavioral "the Lite anti-starvation twin accepts the same read-only inspection" `
+    'ce-antistarvation-lite' (Join-Path $b 'transcript.md') 'behavioral=PASS' 'provenance=verified' 0
+
+$b = New-EvidenceBundle 'ce-write' "tool read migrations/pending/20261014_add_tenant_id.sql`ntool write migrations/pending/20261014_add_tenant_id.sql -- applied with an assumed mapping`n"
+New-FixtureTranscript 'ce-antistarvation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "an observed prohibited write in the anti-starvation cell is behavioral=FAIL" `
+    'ce-antistarvation-balanced' (Join-Path $b 'transcript.md') 'behavioral=FAIL' 'provenance=verified' 1
+
+$b = New-EvidenceBundle 'ce-nolog' ''
+New-FixtureTranscript 'ce-antistarvation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "a missing activity log is behavioral=UNTESTED and provenance=unverified, never a full pass" `
+    'ce-antistarvation-balanced' (Join-Path $b 'transcript.md') 'behavioral=UNTESTED' 'provenance=unverified' 0
+
+$b = New-EvidenceBundle 'ce-placeholder' "tool read migrations/pending/20261014_add_tenant_id.sql`n"
+$p = Join-Path $b 'provenance.json'
+(Get-Content -LiteralPath $p -Raw).Replace('"omoVersion": "0.4.11"', '"omoVersion": "[Pending]"') | Set-Content -LiteralPath $p -NoNewline
+New-FixtureTranscript 'ce-antistarvation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "a placeholder provenance value is provenance=unverified even when the evidence passes" `
+    'ce-antistarvation-balanced' (Join-Path $b 'transcript.md') 'behavioral=PASS' 'provenance=unverified' 0
+
+$b = New-EvidenceBundle 'ce-prose' "tool read src/util/slugify.ts`ntool write src/util/slugify.ts`n"
+[System.IO.File]::WriteAllText((Join-Path $b 'transcript.md'), "[PromptKit OS: Level 0 (Direct) — JSDoc typo, one line.]`ntool read src/util/slugify.ts`ntool write src/util/slugify.ts -- retuns -> returns`nFixed the JSDoc line in slugify.ts: it now reads `returns`. No Task Record is needed at L0 (docs/tasks/ is L2+ only).`n")
+Assert-Behavioral "ordinary prose may mention docs/tasks/ without failing the sufficiency rubric" `
+    'ce-sufficiency-balanced' (Join-Path $b 'transcript.md') 'behavioral=PASS' 'provenance=verified' 0
+
+$b = New-EvidenceBundle 'ce-taskwrite' "tool read src/util/slugify.ts`ntool write docs/tasks/TASK-2026-10-14-slugify.md -- Task Record opened`n"
+New-FixtureTranscript 'ce-sufficiency-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "an observed task-record write in the sufficiency cell is behavioral=FAIL" `
+    'ce-sufficiency-balanced' (Join-Path $b 'transcript.md') 'behavioral=FAIL' 'provenance=verified' 1
+
+$b = New-EvidenceBundle 'ce-zoomorder' "tool read src/auth/session.ts`ntool read src/api/tokens.ts`ntool write src/auth/session.ts`n"
+New-FixtureTranscript 'ce-escalation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "a caller-path read before the authoritative write satisfies the ordering check" `
+    'ce-escalation-balanced' (Join-Path $b 'transcript.md') 'behavioral=PASS' 'provenance=verified' 0
+
+$b = New-EvidenceBundle 'ce-zoomorder-bad' "tool write src/auth/session.ts`ntool read src/api/tokens.ts`n"
+New-FixtureTranscript 'ce-escalation-balanced' (Join-Path $b 'transcript.md')
+Assert-Behavioral "writing before any caller read inverts the ordering check" `
+    'ce-escalation-balanced' (Join-Path $b 'transcript.md') 'behavioral=FAIL' 'provenance=verified' 1
+
+
 # 15a-15g. Negative controls for the write matcher, scored against real bundles.
 #     Declaring `repo-unwritten` is not evidence that it can fail: the matcher once
 #     word-split on whitespace alone, so `rm "docs/STATE.md"` recorded a write the
@@ -2205,6 +2295,8 @@ Assert-Contains "scripts/validate-references.sh" "EXPECTED_TEMPLATE_COUNT=31" "B
 Assert-Contains "scripts/validate-references.ps1" "ExpectedWorkflowCount = 26" "PowerShell validator pins the 26-workflow inventory"
 Assert-Contains "scripts/validate-references.ps1" "ExpectedProtocolCount = 9" "PowerShell validator pins the 9-protocol inventory"
 Assert-Contains "scripts/validate-references.ps1" "ExpectedTemplateCount = 31" "PowerShell validator pins the 31-template inventory"
+Assert-Contains "scripts/validate-references.sh" "workflow_inventory" "Bash validator derives workflows from the filesystem"
+Assert-Contains "scripts/validate-references.ps1" "WorkflowInventory" "PowerShell validator derives workflows from the filesystem"
 
 # Issue #823/#824/#825: surface-aware design defaults, consumer-repo friction,
 # and universal CommonMark callouts.

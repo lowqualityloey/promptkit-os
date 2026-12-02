@@ -111,7 +111,15 @@ if ! echo "$refusal_out" | grep -q "Refusing to overlay"; then
     echo "$refusal_out"
     exit 1
 fi
-echo "  ok: courier cleanly refuses to overlay non-empty directory"
+# #848: an existing courier install must be pointed at the supported in-place
+# door, not at a hand-rolled rm -rf that leaves the project with no install if
+# the follow-up download fails.
+if ! echo "$refusal_out" | grep -q "npx promptkit-os@latest --update"; then
+    echo "FAIL: overlay refusal does not recommend 'npx promptkit-os@latest --update'. Output:"
+    echo "$refusal_out"
+    exit 1
+fi
+echo "  ok: courier cleanly refuses to overlay non-empty directory and recommends --update"
 
 echo "== 2. canonical submodule-path install (git materialization of the same tag) =="
 CANON_DIR="$WORK/canonical"

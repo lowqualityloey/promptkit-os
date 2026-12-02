@@ -221,6 +221,26 @@ jobs:
           fi
           echo "Parsed $count shell scripts with 0 syntax errors."
 
+      - name: Lint Shell Scripts with shellcheck
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "::error::shellcheck is not installed on this runner; the warning gate cannot run."
+            exit 1
+          fi
+          shellcheck --version
+          scripts=()
+          while IFS= read -r script; do
+            [ -n "$script" ] || continue
+            scripts+=("$script")
+          done < <(git ls-files '*.sh' | grep -v '^scripts/tests/'; printf '%s\n' scripts/pk)
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error::No non-test shell scripts were discovered; the shellcheck warning gate cannot pass vacuously."
+            exit 1
+          fi
+          shellcheck -S warning "${scripts[@]}"
+          echo "shellcheck -S warning passed for ${#scripts[@]} scripts."
+
       - name: Run Staged Secret Scan Regression Tests (Bash)
         run: bash scripts/tests/run-staged-secret-scan-tests.sh
 
@@ -594,6 +614,14 @@ jobs:
           }
           if ($parseFailures -gt 0) { exit 1 }
           Write-Host "Parsed $($syntaxFiles.Count) PowerShell scripts with 0 syntax errors."
+
+      - name: Lint PowerShell Scripts with PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope CurrentUser -Force -AllowClobber -Repository PSGallery
+          pwsh -NoProfile -File .\scripts\lint-powershell.ps1 -Root . -RequiredVersion 1.23.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Token Budget Gate Regression Tests (PowerShell)
         shell: pwsh

@@ -238,7 +238,9 @@ try {
     run(`malformed-override-${index}`, good, { override: invalid, exit: 1, fetch: false, install: false, kit: false, message: /invalid SHA-256 digest/ });
   }
   run('wrong-embedded-pin', wrongPin, { exit: 1, install: false, kit: false, message: /tarball integrity mismatch/ });
-  run('nonempty-target-guard', good, { overlay: true, exit: 1, fetch: false, install: false, message: /Refusing to overlay/ });
+  // #848: the refusal must route an existing courier install through the supported
+  // in-place door (--update) instead of advising a hand-rolled rm -rf.
+  run('nonempty-target-guard', good, { overlay: true, exit: 1, fetch: false, install: false, message: /Refusing to overlay[\s\S]*npx promptkit-os@latest --update/ });
   run('explicit-force-and-profile', good, { overlay: true, args: ['--force', '--turbo', '--experimental', '--host=claude', '--tracking=on'], message: /verified release tarball integrity/ });
   // AC-2: a tar failure must leave no .promptkit/ and no staging leftovers, and a clean
   // retry in the same project must then succeed.

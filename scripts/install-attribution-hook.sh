@@ -60,6 +60,7 @@ resolve_hook_dir() {
     # tilde-expanded to "$HOME/*", which matches this repository's own absolute
     # hook path under HOME and would double the prefix (writing the hook
     # outside the repository, where Git never runs it).
+    # shellcheck disable=SC2088 # the quoted `~/` is an intentional literal prefix, expanded by hand below
     if [[ -z "$p" ]]; then
         p="$git_dir/hooks"
     elif [[ "$p" == "~/"* ]]; then

@@ -36,18 +36,22 @@ try {
 
 $WorktreeBase = Join-Path $RepoRoot ".worktrees"
 
-# Ensure .worktrees/ is in .gitignore
 $GitIgnorePath = Join-Path $RepoRoot ".gitignore"
-$NeedIgnore = $true
-if (Test-Path $GitIgnorePath) {
-    $Content = Get-Content $GitIgnorePath -Raw
-    if ($Content -match "(?m)^\.worktrees/?$") {
-        $NeedIgnore = $false
+
+# Ensure .worktrees/ is ignored. Only 'create' calls this: 'list', 'seed',
+# 'merge' and 'remove' must leave the checkout they inspect byte-identical (#848).
+function Enable-WorktreeIgnore {
+    $NeedIgnore = $true
+    if (Test-Path -LiteralPath $GitIgnorePath) {
+        $Content = Get-Content -LiteralPath $GitIgnorePath -Raw
+        if ($Content -match "(?m)^\.worktrees/?$") {
+            $NeedIgnore = $false
+        }
     }
-}
-if ($NeedIgnore) {
-    Add-Content -Path $GitIgnorePath -Value "`n# PromptKit OS isolated worktrees`n.worktrees/`n"
-    Write-Host "  [+] Added .worktrees/ to .gitignore" -ForegroundColor DarkGray
+    if ($NeedIgnore) {
+        Add-Content -LiteralPath $GitIgnorePath -Value "`n# PromptKit OS isolated worktrees`n.worktrees/`n"
+        Write-Host "  [+] Added .worktrees/ to .gitignore" -ForegroundColor DarkGray
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -58,13 +62,23 @@ if ($NeedIgnore) {
 # exists in the parent and is ignored by git there, and never via git add.
 # ---------------------------------------------------------------------------
 $SeedDirs = @(".promptkit")
+# The host allowlist mirrors the installer (init.sh host_file): every host a
+# PromptKit install can write a managed directive block into, so a seeded
+# worktree passes scripts/check-doctor.sh exactly like the parent checkout. The
+# sh and ps1 twins keep the same order and membership (#848).
 $SeedFiles = @(
     "PROMPTKIT.md",
     "AGENTS.md",
     "CLAUDE.md",
-    "GEMINI.md",
+    ".opencode/rules.md",
     ".cursorrules",
+    ".cursor/rules/promptkit.mdc",
     ".github/copilot-instructions.md",
+    ".windsurfrules",
+    ".clinerules",
+    ".clinerules/promptkit.md",
+    ".traerules",
+    "CONVENTIONS.md",
     "pk",
     "pk.cmd"
 )
@@ -171,6 +185,8 @@ switch ($Action) {
             Write-Warning "Worktree path already exists: $TargetPath"
             exit 0
         }
+
+        Enable-WorktreeIgnore
 
         if (-not (Test-Path $WorktreeBase)) {
             New-Item -ItemType Directory -Path $WorktreeBase -Force | Out-Null

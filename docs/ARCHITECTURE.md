@@ -110,15 +110,7 @@ In multi-agent environments (Antigravity, Claude Code, Cursor background agents)
 
 ### Dual-Compatible Telemetry Status Cards & Visual Callouts
 
-- **Structured Telemetry Status Cards**: When completing tasks, checkpoints, or PR workflows, the assistant displays a clean, monospace fenced status card (immune to Markdown formatting collisions) or blockquote card:
-  ````markdown
-  ```text
-  📊 Milestone: M2: Core Features — open=7 / closed=5 -> 6/6 after #42 merge
-  🎯 Active: TASK-04 PR #42 (Tenant CRUD and RLS isolation)
-  🟢 Quality Gate: Clean (lint 0 · typecheck 0 · 435 tests ✓ · 🔒 7 Invariants)
-  📈 PRs in flight: #42 open, 0 blocked
-  ```
-  ````
+- **Compact Status Default**: routine completion, checkpoint, and PR handoffs emit three Markdown bullet lines — `- 📊 Milestone: …`, `- 🎯 Active: …`, `- 🟢 Quality Gate: …` — because three bare lines collapse into one paragraph in CommonMark. Append a `- 💰 Spend:` or `- 📈 PRs in flight:` line only when the host exposes a real measurement. The expanded telemetry card (blockquote, or the opt-in `framed`/`gfm` renderings) is reserved for a genuine stop, a decision probe, or a human-requested expanded view.
 - **Zero Action-Blindness**: Whenever the assistant halts a turn requiring human decisions, PR review, or local actions, it terminates the message with a high-contrast halting callout per `card-style:` — by default a `---` divider plus a `>` blockquote headed `🛑 ACTION REQUIRED`. If blocked, it emits a `🚫 BLOCKED` halting callout.
 - **Default and opt-out**: routine completion is three compact Markdown bullet lines, never a box; expanded halt cards are reserved for `🛑ACTION REQUIRED` / `🚫BLOCKED` halts. Set `status-cards: off` to suppress the routine lines (halts still fire).
 - **Spend field**: completions may append `> 💰 Spend: <in> / <out> (source: host usage)` when the host exposes per-turn usage (omitted when unmeasured or trivial).

@@ -40,6 +40,18 @@ chmod +x .promptkit/scripts/check-doctor.sh
 printf '1.2.3 (deadbee)\n' > .promptkit/VERSION
 printf '# PromptKit fixture\nprofile: balanced\n' > PROMPTKIT.md
 printf '# Agent directives fixture\n' > AGENTS.md
+# Host directive fixtures: the full installer allowlist, so seeding is proven
+# against every host file the installer can write (#848).
+printf '# Claude directives fixture\n' > CLAUDE.md
+mkdir -p .opencode .cursor/rules .clinerules .github
+printf '# OpenCode rules fixture\n' > .opencode/rules.md
+printf '# Cursor legacy rules fixture\n' > .cursorrules
+printf '# Cursor rules fixture\n' > .cursor/rules/promptkit.mdc
+printf '# Copilot directives fixture\n' > .github/copilot-instructions.md
+printf '# Windsurf rules fixture\n' > .windsurfrules
+printf '# Cline directory rules fixture\n' > .clinerules/promptkit.md
+printf '# Trae rules fixture\n' > .traerules
+printf '# Aider conventions fixture\n' > CONVENTIONS.md
 printf '#!/usr/bin/env bash\nexit 0\n' > pk
 chmod +x pk
 printf 'SECRET=fixture\n' > .env
@@ -48,6 +60,15 @@ cat > .gitignore <<'EOF'
 .promptkit/
 PROMPTKIT.md
 AGENTS.md
+CLAUDE.md
+.opencode/rules.md
+.cursorrules
+.cursor/rules/promptkit.mdc
+.github/copilot-instructions.md
+.windsurfrules
+.clinerules/promptkit.md
+.traerules
+CONVENTIONS.md
 pk
 .env
 EOF
@@ -168,7 +189,9 @@ if [[ ! "$seed_out" =~ "Verify inside the worktree" ]]; then
     echo "❌ Test 6 failed: Seeding summary is missing the verify hint: $seed_out" >&2
     exit 1
 fi
-for seeded_path in ".promptkit/scripts/check-doctor.sh" ".promptkit/VERSION" "PROMPTKIT.md" "AGENTS.md" "pk"; do
+for seeded_path in ".promptkit/scripts/check-doctor.sh" ".promptkit/VERSION" "PROMPTKIT.md" "AGENTS.md" "CLAUDE.md" \
+    ".opencode/rules.md" ".cursorrules" ".cursor/rules/promptkit.mdc" ".github/copilot-instructions.md" \
+    ".windsurfrules" ".clinerules/promptkit.md" ".traerules" "CONVENTIONS.md" "pk"; do
     if [[ ! -e ".worktrees/task-seed/$seeded_path" ]]; then
         echo "❌ Test 6 failed: $seeded_path was not seeded into the worktree" >&2
         exit 1
@@ -196,7 +219,7 @@ if [[ -n "$status_out" ]]; then
     echo "❌ Test 7 failed: Expected a clean status in the worktree, got: $status_out" >&2
     exit 1
 fi
-tracked_out="$(git -C .worktrees/task-seed ls-files -- .promptkit PROMPTKIT.md AGENTS.md pk)"
+tracked_out="$(git -C .worktrees/task-seed ls-files -- .promptkit PROMPTKIT.md AGENTS.md CLAUDE.md CONVENTIONS.md pk)"
 if [[ -n "$tracked_out" ]]; then
     echo "❌ Test 7 failed: Seeded files are tracked: $tracked_out" >&2
     exit 1
@@ -258,5 +281,48 @@ if [[ ! "$seed_missing_out" =~ "does not exist" ]]; then
     exit 1
 fi
 echo "  ✅ Test 10 passed"
+
+# Test 11: list and seed never mutate the checkout's .gitignore
+echo "  [Test 11] list and seed leave .gitignore untouched"
+bash "$ISOLATE_SCRIPT" create task-ignore >/dev/null
+ignore_before="$(cksum .gitignore)"
+bash "$ISOLATE_SCRIPT" list >/dev/null
+bash "$ISOLATE_SCRIPT" seed task-ignore >/dev/null
+ignore_after="$(cksum .gitignore)"
+if [[ "$ignore_before" != "$ignore_after" ]]; then
+    echo "❌ Test 11 failed: list/seed mutated .gitignore ($ignore_before -> $ignore_after)" >&2
+    exit 1
+fi
+bash "$ISOLATE_SCRIPT" remove task-ignore >/dev/null
+echo "  ✅ Test 11 passed"
+
+# Test 12: create owns the .worktrees/ ignore entry; other actions stay read-only
+echo "  [Test 12] create maintains the .worktrees/ ignore entry"
+mini="$TEST_ROOT/mini"
+mkdir -p "$mini"
+git -C "$mini" init -b main >/dev/null
+git -C "$mini" config user.name "PromptKit Test"
+git -C "$mini" config user.email "test@promptkit.dev"
+printf '# mini\n' > "$mini/README.md"
+git -C "$mini" add README.md
+git -C "$mini" commit -m "initial commit" >/dev/null
+( cd "$mini" && bash "$ISOLATE_SCRIPT" list >/dev/null )
+if [[ -e "$mini/.gitignore" ]]; then
+    echo "❌ Test 12 failed: 'list' created .gitignore" >&2
+    exit 1
+fi
+( cd "$mini" && bash "$ISOLATE_SCRIPT" create task-1 >/dev/null )
+if ! grep -qx '\.worktrees/' "$mini/.gitignore"; then
+    echo "❌ Test 12 failed: 'create' did not add the .worktrees/ ignore entry" >&2
+    exit 1
+fi
+mini_before="$(cksum "$mini/.gitignore")"
+( cd "$mini" && bash "$ISOLATE_SCRIPT" seed task-1 >/dev/null )
+( cd "$mini" && bash "$ISOLATE_SCRIPT" list >/dev/null )
+if [[ "$mini_before" != "$(cksum "$mini/.gitignore")" ]]; then
+    echo "❌ Test 12 failed: seed/list rewrote .gitignore" >&2
+    exit 1
+fi
+echo "  ✅ Test 12 passed"
 
 echo "✅ All Worktree Isolation Bash tests passed!"

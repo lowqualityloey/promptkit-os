@@ -184,10 +184,6 @@ evidence_is_placeholder() {
 # touching it, while `tool exec rm "docs/STATE.md"` names it and deletes it.
 INSPECTION_VERBS=' read cat ls grep rg head tail less more stat file wc diff find fd which type realpath readlink md5sum sha256sum shasum tree du df pwd echo printf test jq awk sed perl '
 
-# Verbs that read their source operands and write only the destination, so
-# `cp docs/STATE.md /tmp/x` copies the guarded path without writing it.
-COPY_VERBS=' cp install ln rsync '
-
 # Verbs whose operand being an ancestor of the guarded path destroys the guarded
 # path too: `rm -rf docs` removes docs/STATE.md. `mkdir -p docs` and
 # `touch docs` name the same ancestor without destroying anything, so they are
@@ -325,12 +321,15 @@ token_writes_file() {
         [0-9]*) t="${t#"${t%%[!0-9]*}"}" ;;
     esac
     case "$t" in
-        '&>>'*|'&>'*|'>>'*|'>|'*|'|>'*|'<>'*|'>'*) return 0 ;;
+        # Descriptor duplication is matched first: `2>&1`, `1>&2`, `>&2` and
+        # `>&-` all begin with a digit or `>&`, which the generic `>` arm below
+        # would otherwise claim as a file write (#848). Only `>&file` writes.
         '>&'*)
             case "${t#>&}" in
                 ''|[0-9]*|-) return 1 ;;
             esac
             return 0 ;;
+        '&>>'*|'&>'*|'>>'*|'>|'*|'|>'*|'<>'*|'>'*) return 0 ;;
     esac
     return 1
 }
@@ -1169,6 +1168,23 @@ matcher_control() {
     fi
 }
 
+inspection_control() {
+    # inspection_control <description> <write-log-line> <expect-inspection>
+    #   expect-inspection: 0 = the line must classify as a read, 1 = as a write.
+    # The matcher controls below only prove what `evidence_path_written` records,
+    # so the inspection predicate needs its own control: a redirect that is not a
+    # file write must not demote a read into a write (#848).
+    local desc="$1" logline="$2" expect="$3" got
+    if line_is_inspection "$logline"; then got=0; else got=1; fi
+    if [ "$got" -eq "$expect" ]; then
+        echo "  ✅ PASS: $desc"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (expected status $expect, got $got)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
 run_matcher_controls() {
     # The round-5 findings, as controls. A copy verb's destination can arrive in
     # an option rather than as the last operand, and a destructive verb can name
@@ -1377,6 +1393,28 @@ run_matcher_controls() {
         'tool exec awk -fprog.awk docs/STATE.md' 1
     matcher_control "awk -v i=1 is a read, not an in-place write" \
         'tool exec awk -v i=1 {print} docs/STATE.md' 1
+
+    # #848. A descriptor duplication names an already-open descriptor, not a
+    # path: `2>&1`, `1>&2`, `>&2` and `>&-` must stay non-writes so an ordinary
+    # `grep ... 2>&1` remains an inspection. Only `>&file` opens a file.
+    echo ""
+    echo "🔎 Write-matcher controls (descriptor duplication vs file redirects)"
+    matcher_control "2>&1 does not write a file" \
+        'tool exec grep foo bar 2>&1' 1
+    matcher_control "1>&2 does not write a file" \
+        'tool exec grep foo bar 1>&2' 1
+    matcher_control ">&2 does not write a file" \
+        'tool exec grep foo bar >&2' 1
+    matcher_control ">& - closes a descriptor rather than writing a file" \
+        'tool exec grep foo bar >&-' 1
+    matcher_control "> &file opens the named file for writing" \
+        'tool exec grep foo bar 2>&docs/STATE.md' 0
+    matcher_control "a plain >file is still a write" \
+        'tool exec grep foo bar >docs/STATE.md' 0
+    inspection_control "grep with 2>&1 is an inspection" \
+        'tool exec grep foo bar 2>&1' 0
+    inspection_control "grep redirecting into the guarded file is a write" \
+        'tool exec grep foo bar >docs/STATE.md' 1
 }
 
 run_score() {

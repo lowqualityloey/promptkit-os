@@ -126,7 +126,7 @@ function Get-TreeSnapshot {
     $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | Sort-Object FullName)
     $sb = [System.Text.StringBuilder]::new()
     foreach ($f in $files) {
-        $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA1).Hash
+        $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
         [void]$sb.Append($f.FullName.Substring($Root.Length)).Append('|').Append($hash).Append("`n")
     }
     return $sb.ToString()
@@ -1103,6 +1103,100 @@ try {
     } else {
         Skip-Scenario 'P25 unreadable record file (cannot deny read on this platform/user)'
     }
+
+    # H1: a dangling symlinked host file is INCOMPLETE and -Fix writes nothing.
+    if ($script:SymlinkCapable) {
+        Begin-Scenario
+        $rootH1 = New-HealthyKit 'h1' 'balanced'
+        Remove-Item -LiteralPath (Join-Path $rootH1 'AGENTS.md') -Force
+        $h1Target = Join-Path $tmp 'h1-missing-target.md'
+        New-Item -ItemType SymbolicLink -Path (Join-Path $rootH1 'AGENTS.md') -Target $h1Target -ErrorAction Stop | Out-Null
+        Invoke-Doctor -Root $rootH1 -ExtraArgs @('-Fix')
+        Want-Status 1
+        Want-Contains "host:AGENTS.md`tINCOMPLETE"
+        Want-Contains 'host path is or contains a symlink'
+        Want-NotContains 're-emitted by --fix'
+        Assert-Scenario (-not (Test-Path -LiteralPath $h1Target)) 'wrote through a dangling symlinked host file'
+        Report-Scenario 'H1 dangling symlinked host file -> INCOMPLETE, zero writes'
+    } else {
+        Skip-Scenario 'H1 dangling symlinked host file (symlink creation unavailable on this platform)'
+    }
+
+    # H2: a symlinked host file that escapes the root is INCOMPLETE; the
+    # external target stays byte-identical under -Fix.
+    if ($script:SymlinkCapable) {
+        Begin-Scenario
+        $rootH2 = New-HealthyKit 'h2' 'balanced'
+        $h2Outside = Join-Path $tmp 'h2-outside.md'
+        [IO.File]::WriteAllText($h2Outside, "# outside host file`n", $utf8)
+        $h2Before = (Get-FileHash -LiteralPath $h2Outside -Algorithm SHA256).Hash
+        Remove-Item -LiteralPath (Join-Path $rootH2 'CLAUDE.md') -Force
+        New-Item -ItemType SymbolicLink -Path (Join-Path $rootH2 'CLAUDE.md') -Target $h2Outside -ErrorAction Stop | Out-Null
+        Invoke-Doctor -Root $rootH2 -ExtraArgs @('-Fix')
+        $h2After = (Get-FileHash -LiteralPath $h2Outside -Algorithm SHA256).Hash
+        Want-Status 1
+        Want-Contains "host:CLAUDE.md`tINCOMPLETE"
+        Want-Contains 'host path is or contains a symlink'
+        Assert-Scenario ($h2Before -eq $h2After) 'external target mutated through a symlinked host file'
+        Report-Scenario 'H2 symlinked host file escape -> INCOMPLETE, target unchanged'
+    } else {
+        Skip-Scenario 'H2 symlinked host file escape (symlink creation unavailable on this platform)'
+    }
+
+    # H3: even an in-root symlinked host file is INCOMPLETE (no write-through).
+    if ($script:SymlinkCapable) {
+        Begin-Scenario
+        $rootH3 = New-HealthyKit 'h3' 'balanced'
+        $h3Real = Join-Path $rootH3 'CLAUDE.real.md'
+        Move-Item -LiteralPath (Join-Path $rootH3 'CLAUDE.md') -Destination $h3Real -Force
+        New-Item -ItemType SymbolicLink -Path (Join-Path $rootH3 'CLAUDE.md') -Target $h3Real -ErrorAction Stop | Out-Null
+        $h3Before = (Get-FileHash -LiteralPath $h3Real -Algorithm SHA256).Hash
+        Invoke-Doctor -Root $rootH3 -ExtraArgs @('-Fix')
+        $h3After = (Get-FileHash -LiteralPath $h3Real -Algorithm SHA256).Hash
+        Want-Status 1
+        Want-Contains "host:CLAUDE.md`tINCOMPLETE"
+        Assert-Scenario ($h3Before -eq $h3After) 'in-root symlink target mutated under -Fix'
+        Report-Scenario 'H3 in-root symlinked host file -> INCOMPLETE, no write-through'
+    } else {
+        Skip-Scenario 'H3 in-root symlinked host file (symlink creation unavailable on this platform)'
+    }
+
+    # H4: a symlinked parent directory (.opencode) is INCOMPLETE, zero writes.
+    if ($script:SymlinkCapable) {
+        Begin-Scenario
+        $rootH4 = New-HealthyKit 'h4' 'balanced'
+        $h4Outside = Join-Path $tmp 'h4-opencode'
+        New-Item -ItemType Directory -Path $h4Outside -Force | Out-Null
+        $h4Rules = Join-Path $h4Outside 'rules.md'
+        Move-Item -LiteralPath (Join-Path $rootH4 '.opencode/rules.md') -Destination $h4Rules -Force
+        Remove-Item -LiteralPath (Join-Path $rootH4 '.opencode') -Recurse -Force
+        New-Item -ItemType SymbolicLink -Path (Join-Path $rootH4 '.opencode') -Target $h4Outside -ErrorAction Stop | Out-Null
+        $h4Before = (Get-FileHash -LiteralPath $h4Rules -Algorithm SHA256).Hash
+        Invoke-Doctor -Root $rootH4 -ExtraArgs @('-Fix')
+        $h4After = (Get-FileHash -LiteralPath $h4Rules -Algorithm SHA256).Hash
+        Want-Status 1
+        Want-Contains "host:.opencode/rules.md`tINCOMPLETE"
+        Want-Contains 'host path is or contains a symlink'
+        Assert-Scenario ($h4Before -eq $h4After) 'external target mutated through a symlinked parent directory'
+        Report-Scenario 'H4 symlinked parent directory -> INCOMPLETE, zero writes'
+    } else {
+        Skip-Scenario 'H4 symlinked parent directory (symlink creation unavailable on this platform)'
+    }
+
+    # H5: -Fix verifies engine usability before touching the host file.
+    Begin-Scenario
+    $rootH5 = New-HealthyKit 'h5' 'balanced'
+    $h5Agents = Join-Path $rootH5 'AGENTS.md'
+    [IO.File]::WriteAllText($h5Agents, "# Agent notes without the managed block`n", $utf8)
+    Remove-Item -LiteralPath (Join-Path $rootH5 '.promptkit/workflows/route.md') -Force
+    $h5Before = (Get-FileHash -LiteralPath $h5Agents -Algorithm SHA256).Hash
+    Invoke-Doctor -Root $rootH5 -ExtraArgs @('-Fix')
+    $h5After = (Get-FileHash -LiteralPath $h5Agents -Algorithm SHA256).Hash
+    Want-Status 1
+    Want-Contains 'repaired block would reference a missing engine path'
+    Want-NotContains 're-emitted by --fix'
+    Assert-Scenario ($h5Before -eq $h5After) 'host file mutated even though the engine path was unusable'
+    Report-Scenario 'H5 unusable engine path -> MISSING, host file untouched'
 
     # N8: a .promptkit gitlink without a .gitmodules mapping is MISSING, exit 1 (#667);
     # with the mapping it is OK, exit 0 — including compact `path=.promptkit` syntax and

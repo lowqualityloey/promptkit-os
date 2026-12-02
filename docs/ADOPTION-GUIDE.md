@@ -245,6 +245,36 @@ The project-profile template now carries two machine-readable lines, written by 
 
 ---
 
+## Solo vs. Team: GitHub Rulesets & Defense-in-Depth
+
+PromptKit's commit and PR workflows assume a pull request exists, but they do not assume a reviewer does. Configure GitHub branch protection to match the size of the team actually reviewing, or the workflow deadlocks on the first solo commit.
+
+| Control | Solo maintainer | Team (2+) |
+| :--- | :--- | :--- |
+| `required_approving_review_count` | **0** — GitHub forbids approving your own PR, so `1` blocks every solo PR forever | **≥ 1**, from someone other than the author |
+| `dismiss_stale_reviews` | n/a at 0 approvals | `true` — a new push invalidates the old approval |
+| `require_code_owner_reviews` | `false` | `true` for `templates/`, `scripts/`, `.github/` via `CODEOWNERS` |
+| `required_status_checks` | The CI jobs you actually run (`linux-code-a`, `windows-code-d`, plus any repo-specific gate) | Same, plus any integration suite the team owns |
+| `required_conversation_resolution` | Optional — useful even solo as a self-review checklist | `true` |
+| `allow_force_pushes` | `false` | `false` |
+| `allow_deletions` | `false` | `false` |
+| `required_linear_history` | `true` — keeps `pk:commit` atomic history bisectable | `true` |
+| Release protection | Environment with required reviewers for tag/publish workflows | Environment with required reviewers **and** a second approver for production |
+
+**Why solo keeps zero required approvals.** GitHub rejects an approval from the pull request author, so a solo maintainer who sets `required_approving_review_count: 1` can never merge without an admin bypass. Once bypass becomes routine, the ruleset stops meaning anything and every other control inherits the habit. The honest solo configuration is zero required approvals, a required passing CI check, no force pushes, and linear history: the merge button is gated by evidence the machine can verify, and the review conversation is recorded on the PR instead of being simulated by a checkbox.
+
+**Teams raise the floor.** With two or more maintainers, require at least one non-author approval, dismiss stale approvals on new pushes, require conversation resolution, and route protected paths through `CODEOWNERS`. Keep required checks identical to the solo set so a review never substitutes for a failing build.
+
+**Defense-in-depth is not a ruleset setting.** Branch protection governs what reaches the main branch; it does not govern what an AI host does on a developer's machine. Pair the ruleset with:
+
+- **Host-level tool restrictions** — allowlist shell commands and deny write access outside the workspace where the host supports it (see [`docs/HOST-CONFORMANCE.md`](./HOST-CONFORMANCE.md) for which hosts actually enforce anything).
+- **Least-privilege tokens** — default `GITHUB_TOKEN` to `contents: read`, and grant `pull-requests: write` or `contents: write` only to the workflow step that needs it.
+- **Attribution policy** — `ai-attribution: off` plus the read-only detector and opt-in `commit-msg` hook from `pk:commit`; a ruleset cannot inspect commit trailers for you.
+- **Audit trail** — retain capture bundles and scoring output per release; a green ruleset badge is not evidence that a host behaved correctly.
+
+These are recommendations for adopting PromptKit OS in **your** repository. PromptKit OS does not modify its own ruleset as part of adoption, and nothing in this guide runs `gh api` against `lowqualityloey/promptkit-os`.
+
+---
 ## Migration Strategies for Common Scenarios
 
 ### Scenario 1: You Already Have Linter/Formatter Standards

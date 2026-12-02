@@ -106,7 +106,7 @@ echo ""
 echo "📊 PromptKit OS Strict Real-Tokenizer Gate (cl100k_base + o200k_base)"
 GATE_ROWS=0
 GATE_FAIL=0
-while IFS='|' read -r bpe_file bpe_b4 bpe_cl bpe_o2 bpe_ratio; do
+while IFS='|' read -r bpe_file _bpe_b4 bpe_cl bpe_o2 _bpe_ratio; do
     case "$bpe_file" in
         "templates/agent-directive-template.md") bpe_name="BALANCED"; bpe_cap="$BPE_CAP_BALANCED" ;;
         "templates/agent-directive-lite-template.md") bpe_name="LITE"; bpe_cap="$BPE_CAP_LITE" ;;
