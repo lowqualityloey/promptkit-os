@@ -1223,5 +1223,123 @@ function Check-Provenance {
 
 Check-Provenance
 
+# --- Check 6: invocation adapters (opt-in, Issue #857) ---------------------
+# Read-only, and silent-green on a default install: a clone that never opted in
+# has no adapters and this check reports the opt-in as absent rather than failing.
+# When adapters are present it verifies the four things a hand edit can break --
+# symlink containment, the managed marker, the host's own gate, and that only a
+# user-only workflow got an adapter. Byte-exact drift is the installer's job
+# (install-invocation-adapters.ps1 -Check), which re-renders from the manifest;
+# this check must not duplicate that rendering or it would drift from it.
+$script:invocationMarker = '<!-- >>> PROMPTKIT_INVOCATION_ADAPTER >>> -->'
+
+function Get-InvocationManifestRel {
+    foreach ($candidate in @('scripts/workflow-invocation-classes.txt', '.promptkit/scripts/workflow-invocation-classes.txt')) {
+        if (Test-Path -LiteralPath (Join-Path $kitRoot $candidate) -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
+# Returns the user-only workflow names, LC_ALL=C-equivalent sorted. A malformed row
+# is ignored here on purpose: scripts/validate-workflow-invocation.mjs is the
+# authority that fails closed on a bad manifest, and doctor must not become a
+# second, divergent parser.
+function Get-InvocationUserOnlyNames {
+    param([string]$ManifestPath)
+    $names = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) { return @() }
+    foreach ($raw in (Get-Content -LiteralPath $ManifestPath -ErrorAction SilentlyContinue)) {
+        $line = $raw.Trim()
+        if ($line.Length -eq 0) { continue }
+        if ($line.StartsWith('#')) { continue }
+        $parts = $line.Split('|')
+        if ($parts.Length -ne 2) { continue }
+        $name = $parts[0].Trim()
+        $klass = $parts[1].Trim()
+        if ($klass -eq 'user-only') { $names.Add($name) }
+    }
+    $sorted = $names.ToArray()
+    [Array]::Sort($sorted, [StringComparer]::Ordinal)
+    return $sorted
+}
+
+function Test-InvocationAdapter {
+    param([string]$RelativePath, [string]$HostId, [string]$Name, [string]$ManifestRel)
+    if (Test-HostPathSymlinked $RelativePath) {
+        Emit "invocation:$RelativePath" 'DIVERGED' 'adapter path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
+        return
+    }
+    $full = Join-Path $kitRoot $RelativePath
+    if (-not (Test-HostPathInRoot $full)) {
+        Emit "invocation:$RelativePath" 'DIVERGED' 'adapter resolves outside the project root' 'Move the adapter back inside the project root'
+        return
+    }
+    $text = $null
+    try { $text = Get-Content -LiteralPath $full -Raw -ErrorAction Stop } catch { $text = $null }
+    if ($null -eq $text -or -not $text.Contains($script:invocationMarker)) {
+        Emit "invocation:$RelativePath" 'DIVERGED' 'managed marker missing; the file was hand-edited or is not ours' 'Re-run install-invocation-adapters.ps1 -Install, or delete the file if it is yours'
+        return
+    }
+    if ($HostId -eq 'claude' -or $HostId -eq 'cursor') {
+        if ($text -notmatch '(?m)^disable-model-invocation:[ \t]*true[ \t]*$') {
+            Emit "invocation:$RelativePath" 'DIVERGED' 'disable-model-invocation: true is missing from the frontmatter' 'Re-run install-invocation-adapters.ps1 -Install to restore the host gate'
+            return
+        }
+    } elseif ($HostId -eq 'codex') {
+        $policyRel = ($RelativePath -replace '/SKILL\.md$', '') + '/agents/openai.yaml'
+        $policyFull = Join-Path $kitRoot $policyRel
+        if (-not (Test-Path -LiteralPath $policyFull -PathType Leaf)) {
+            Emit "invocation:$RelativePath" 'DIVERGED' 'agents/openai.yaml is missing; the codex gate is not installed' 'Re-run install-invocation-adapters.ps1 -Install to restore the host gate'
+            return
+        }
+        $policyText = $null
+        try { $policyText = Get-Content -LiteralPath $policyFull -Raw -ErrorAction Stop } catch { $policyText = $null }
+        if ($null -eq $policyText -or $policyText -notmatch '(?m)^[ \t]*allow_implicit_invocation:[ \t]*false[ \t]*$') {
+            Emit "invocation:$RelativePath" 'DIVERGED' 'allow_implicit_invocation: false is missing from agents/openai.yaml' 'Re-run install-invocation-adapters.ps1 -Install to restore the host gate'
+            return
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($ManifestRel)) {
+        $allowed = Get-InvocationUserOnlyNames (Join-Path $kitRoot $ManifestRel)
+        if (-not ($allowed -contains $Name)) {
+            Emit "invocation:$RelativePath" 'DIVERGED' "adapter exists for a workflow that is not user-only: $Name" 'Remove the adapter; only user-only workflows may be gated this way'
+            return
+        }
+    }
+    Emit "invocation:$RelativePath" 'OK' 'managed adapter present and gated' '-'
+}
+
+function Check-InvocationAdapters {
+    $manifestRel = Get-InvocationManifestRel
+    $found = 0
+    $hostDirs = [ordered]@{ 'claude' = '.claude/skills'; 'cursor' = '.cursor/skills'; 'codex' = '.agents/skills' }
+    foreach ($hostId in $hostDirs.Keys) {
+        $dir = $hostDirs[$hostId]
+        $dirFull = Join-Path $kitRoot $dir
+        # A symlinked skills directory still has to be reported, so probe the
+        # directory itself before treating the enumeration as empty.
+        if (Test-HostPathSymlinked $dir) {
+            $found = $found + 1
+            Test-InvocationAdapter $dir $hostId '' $manifestRel
+            continue
+        }
+        if (-not (Test-Path -LiteralPath $dirFull -PathType Container)) { continue }
+        foreach ($entry in (Get-ChildItem -LiteralPath $dirFull -Directory -Force -ErrorAction SilentlyContinue)) {
+            if (-not $entry.Name.StartsWith('pk-')) { continue }
+            $skillRel = "$dir/$($entry.Name)/SKILL.md"
+            $skillFull = Join-Path $kitRoot $skillRel
+            if (-not (Test-Path -LiteralPath $skillFull -PathType Leaf) -and -not (Test-HostPathSymlinked $skillRel)) { continue }
+            $found = $found + 1
+            $name = $entry.Name.Substring(3)
+            Test-InvocationAdapter $skillRel $hostId $name $manifestRel
+        }
+    }
+    if ($found -eq 0) {
+        Emit 'invocation' 'SKIP(opt-in absent)' 'no managed invocation adapters installed; host invocation gating is off' '-'
+    }
+}
+
+Check-InvocationAdapters
+
 if ($script:fail) { exit 1 }
 exit 0
