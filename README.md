@@ -252,6 +252,8 @@ See [`docs/HOST-CONFORMANCE.md`](./docs/HOST-CONFORMANCE.md) for the full host m
 
 The pre-fix v2.9.1 re-captures remain under dated `docs/internal/host-conformance/{antigravity,opencode-omo}/v2.9.1-2026-12-02/` directories; the post-#855 split probes are separate under `post-v2.9.1-2026-12-02/`, each beside its `evidence-check.txt`. No historical bundle was modified. Every capture is single-host and excluded from cross-host comparison. Staged fixture grades validate the scoring rubric, not live runtime behaviour.
 
+**One opt-in commit-time gate exists, and it is a pilot.** [`scripts/check-consumer-enforcement.mjs`](./scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects a *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](./scripts/install-enforcement-hook.mjs) can wire it into a repository's `pre-commit` hook on explicit `--with-hooks`. It is never installed by `init.sh`, `init.ps1`, or the npm courier, it is reversible with `--remove`, and it gates only the governance facts the kit itself installed — never the consumer's code, tests, or architecture. A live capture on Claude Code CLI `2.1.334` at `d272278` shows all five T1 §5.3 conditions, including fail-closed behaviour with the checker forced to exit 2. The default posture is unchanged: a fresh install ships no hook, and no host is Tier 3. See [`docs/ENFORCEMENT.md`](./docs/ENFORCEMENT.md#5c-the-consumer-enforcement-pre-commit-hook-t2-pilot).
+
 ---
 
 ## Documentation

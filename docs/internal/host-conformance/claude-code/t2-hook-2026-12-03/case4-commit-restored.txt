@@ -1,0 +1,7 @@
+directive|PASS AGENTS.md, CLAUDE.md
+profile|PASS balanced
+engine|PASS .promptkit
+state|PASS lines=71 tokens=1010
+attribution|PASS host-default
+result|PASS
+RESTORED_COMMIT_EXIT=0

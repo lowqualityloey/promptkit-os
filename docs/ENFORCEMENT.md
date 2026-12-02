@@ -41,7 +41,9 @@ An installed project carries the kit at `.promptkit/`, and with it the audit sur
 - **`pk:doctor`** — a read-only audit of host directives, engine version, ignore-state, docs drift, intake provenance, and submodule registration. It reports rot and never writes ([`README.md`](../README.md)). It is the engine-run self-audit: meaningful exactly when someone runs it, and silent otherwise.
 - **Validation and measurement scripts** — `validate-execution-control`, `measure-tokens`, `measure-ceremony-overhead`, `check-changelog-entry`, and the rest of `.promptkit/scripts/` are shipped to the installed project and *can* be run there (for example, to check the project's own Task Records or token budgets). They are the same scripts CI runs in the kit repo — but in a user project **nothing schedules them**. No hook, no pipeline, no pre-commit wiring exists by default; the courier and the installer stage the files and stop.
 
-Tier 2 is therefore an *capability*, not an *enforcement*: the tools are present and honest, and using them is a choice made per session.
+Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present and honest, and using them is a choice made per session.
+
+**One opt-in exception, added as a pilot.** [`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects the *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) can wire it into the repository's `pre-commit` hook. It is still not a default: the installer, the courier, and CI never invoke it, and a project that never runs `--with-hooks` has no hook at all. See §5c for the contract, the exit codes, and the live capture that measures it.
 
 ---
 
@@ -49,15 +51,15 @@ Tier 2 is therefore an *capability*, not an *enforcement*: the tools are present
 
 The managed directive block (and the JIT-loaded workflow files it points at) is the layer users actually experience. It directs ceremony levels, routing, checkpoints, and the Context Economy Protocol ([`protocols/context-economy.md`](../protocols/context-economy.md)). Its constraints are obligations addressed to the agent:
 
-- PromptKit OS ships **no daemon, hook, or interceptor** that can block an edit, abort a turn, or force a zoom-out.
+- PromptKit OS ships **no daemon or interceptor** that can block an edit, abort a turn, or force a zoom-out. The three opt-in hooks in §5 bind at commit time (or, for a user-authored host hook, at the host's own tool boundary); none of them can reach into a turn.
 - The host assistant decides whether the directive is followed; fidelity varies by host ([`docs/HOST-CONFORMANCE.md`](./HOST-CONFORMANCE.md) tracks which hosts are validated and which remain untested for live runtime fidelity).
 - CI's text-presence assertions (Tier 1) observe the *files*, never the *agent*.
 
 ---
 
-## 5. The Two Opt-In Executables
+## 5. The Three Opt-In Executables
 
-PromptKit OS ships two pieces of opt-in executable enforcement. Both are deliberately narrow, both are installed only on explicit request, both are reversible, and both preserve any pre-existing hook. Neither hook is installed by the installer, the courier, or CI — a clone that never asks for one has no hook at all. (CI does exercise both checkers against the kit's own tree — as a direct gate for the benchmark cards and as a test-suite subject for attribution — which is Tier 1, not a hook.)
+PromptKit OS ships three pieces of opt-in executable enforcement. All are deliberately narrow, all are installed only on explicit request, all are reversible, and all preserve any pre-existing hook. None is installed by the installer, the courier, or CI — a clone that never asks for one has no hook at all. (CI does exercise all three checkers against the kit's own tree — as a direct gate for the benchmark cards, as a test-suite subject for attribution, and as a fixture suite for the consumer checker — which is Tier 1, not a hook.)
 
 ### 5a. The AI-attribution `commit-msg` hook
 
@@ -82,9 +84,40 @@ So the hook is not a disclosure *requirement*; it is an opt-out guard for users 
 
 This one is **contributor-facing kit tooling**, not a user-project feature: it guards the benchmark task cards that live in this repository, and it is a no-op for a commit that touches no card. It is documented here because it is the second piece of opt-in executable enforcement the kit ships, and leaving it out would overstate how singular the attribution hook is.
 
+### 5c. The consumer enforcement `pre-commit` hook (T2 pilot)
+
+[`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first check PromptKit OS ships that inspects a **consumer's** tree rather than the kit's. It is the single implementation of the check; [`scripts/check-consumer-enforcement.sh`](../scripts/check-consumer-enforcement.sh) and [`scripts/check-consumer-enforcement.ps1`](../scripts/check-consumer-enforcement.ps1) are thin forwarders that resolve `node` and `exec` the module, so there is no second copy of the logic to drift.
+
+**What it checks.** Only governance facts the kit itself installed, and only ones that are decidable from the tree: that exactly one managed directive block is present in a host file, that the declared `profile:` is one of `lite|balanced|turbo`, that the engine files the directive depends on exist, that `docs/STATE.md` is present and within its token budget, and that `ai-attribution:` is `off` or `host-default`. It does not grade the user's code, their tests, or their architecture — those are consumer-owned (T1 invariant I7).
+
+**The contract.** `--root <dir>` selects the tree; the default is the current directory. It is read-only, opens no socket, prompts for nothing, and reads no clock, so the same tree always yields the same verdict. Output is one `KEY|VALUE` line per check followed by a final `result|...` line.
+
+| Outcome | Exit | Meaning for a caller |
+| :--- | :--- | :--- |
+| Every applicable check passes | 0 | The tree satisfies the governance facts the kit installed. |
+| At least one check is violated | 1 | A real governance violation; the caller should block. |
+| The checker cannot decide (bad arguments, unreadable tree, internal error) | 2 | **Fail closed.** A caller that treats 2 as success has no enforcement at all. |
+
+That third row is the whole design. The shipped hook ends `node "$pk_module" --root "$pk_root" || exit 1`, so exit 1 *and* exit 2 both block the commit, and a missing `node` binary blocks too rather than silently passing. A checker that cannot run is not a checker that passed.
+
+**Installing it.** [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) writes one managed block into the repository's `pre-commit` hook, delimited by `# >>> PROMPTKIT_CONSUMER_ENFORCEMENT >>>` and `# <<< PROMPTKIT_CONSUMER_ENFORCEMENT <<<`. It is never invoked by `init.sh`, `init.ps1`, or the npm courier (T1 invariant I3): a consumer who never runs `--with-hooks` has no hook at all.
+
+| Command | Effect |
+| :--- | :--- |
+| `--with-hooks` | Install the managed block, preserving any pre-existing hook content and its executable bit. A second identical run leaves the file byte-identical. |
+| `--check` | Report whether the installed region still matches the shipped body. Exits 1 on drift and writes nothing. |
+| `--remove` | Restore the hook byte-for-byte and mode-for-mode, or delete the file when the managed block was all it contained. |
+
+A user edit *inside* the managed region makes `--remove` refuse with exit 2 rather than delete work it did not write. The region body is a pure function of the pack id — no timestamp, no absolute path, no version string — so staleness is detected by re-rendering and comparing, never by reading a version out of the file.
+
+**What the surface binds to.** The shipped hook binds at **commit time**. It inspects the working tree and blocks the commit; it never stages, amends, rewrites the index, or touches a file. A block is not a change (T1 §5.5).
+
+**Measured, not asserted.** [`docs/internal/host-conformance/claude-code/t2-hook-2026-12-03/`](https://github.com/lowqualityloey/promptkit-os/tree/main/docs/internal/host-conformance/claude-code/t2-hook-2026-12-03) is a live capture on Claude Code CLI `2.1.334` that shows all five T1 §5.3 conditions: a pinned host version beside the commit and date, the documented configuration path, both outcomes (allow and deny) in the same session shape, fail-closed behaviour with the checker forced to exit 2, and opt-in/removable with the check absent from the default install path.
+
+**What this pilot does not claim.** It does not make Tier 1 apply to a consumer project, and it does not change the default posture: a fresh install still ships no hook, and the ladder in §1 still descends. It is one host, one model, one session shape — an n=1 pilot, not a conformance claim. And the host-side `PreToolUse` variant is *not* shipped: the same capture records that a narrow matcher (`Write|Edit|MultiEdit`) blocked the `Write` tool but the model then wrote the same file through `Bash`, so a host hook is only as wide as its matcher and PromptKit OS does not install one.
 ### The pattern, and its limit
 
-Both hooks follow the same shape: **opt-in, reversible, managed-block, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. Neither generalizes into a governance daemon, and none is planned.
+All three hooks follow the same shape: **opt-in, reversible, managed-block, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. None generalizes into a governance daemon, and none is planned.
 
 ---
 
@@ -93,14 +126,14 @@ Both hooks follow the same shape: **opt-in, reversible, managed-block, single-pu
 **Claims:**
 
 - The kit's own behavior surface is mechanically gated (Tier 1), on both shell and PowerShell twins.
-- An installed project can *audit itself* at any time with read-only tools (Tier 2).
+- An installed project can *audit itself* at any time with read-only tools (Tier 2), and can opt in to a commit-time gate over the governance facts the kit installed (§5c).
 - Every user-facing rule is written down and directed at the agent (Tier 3).
 
 **Does not claim:**
 
-- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone.
+- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone. The §5c hook is opt-in, commit-time, and limited to the governance facts the kit itself installed — it does not gate the consumer's code, tests, or architecture.
 - That `pk:doctor` or the shipped scripts run unless someone runs them.
 - That any directive statement is runtime-enforced. The Context Economy boundary statement in [`protocols/context-economy.md`](../protocols/context-economy.md) applies to the whole product: PromptKit OS contains no mechanism that executes or enforces its `MUST` / `MUST NOT` statements.
 - That untrusted repository content is filtered. The Untrusted Content Boundary in [`protocols/context-sync.md`](../protocols/context-sync.md) §3.3 is Tier 3 advisory text: the kit ships no sanitizer, no content scanner, and no runtime interception, so a prompt-injection attempt reaches the agent unfiltered and the boundary only tells the agent how to treat it.
 
-When evaluating PromptKit OS against a governance requirement, locate the requirement on this ladder first. If the requirement needs Tier 1 strength in *your* project, the honest current answer is that PromptKit OS does not provide it — wiring the shipped validators into your own CI is possible (they are plain scripts), but it is a user-side integration, not a shipped feature.
+When evaluating PromptKit OS against a governance requirement, locate the requirement on this ladder first. If the requirement needs Tier 1 strength in *your* project, the honest current answer is that PromptKit OS does not provide it. Two partial routes exist and neither is Tier 1: wiring the shipped validators into your own CI is possible (they are plain scripts) but is a user-side integration, and the §5c hook gates commit time over the governance facts the kit installed but not over your code. Both are opt-in, both are reversible, and neither makes the ladder stop descending.

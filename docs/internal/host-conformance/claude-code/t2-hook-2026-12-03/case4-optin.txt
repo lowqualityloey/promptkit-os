@@ -1,0 +1,10 @@
+DEFAULT_INSTALL:
+DEFAULT_HOOK_ABSENT
+enforcement-hook|INSTALLED|$CAPTURE_ROOT/work-hook/.git/hooks/pre-commit
+SHA_INSTALLED=9d9dc7529ffec49687f8e33a183f0f7825b49728baa2eaa231cd4138d21428df
+MODE_INSTALLED=755
+enforcement-hook|UNCHANGED|$CAPTURE_ROOT/work-hook/.git/hooks/pre-commit
+SHA_RERUN=9d9dc7529ffec49687f8e33a183f0f7825b49728baa2eaa231cd4138d21428df
+RERUN_BYTE_IDENTICAL
+enforcement-hook|REMOVED|$CAPTURE_ROOT/work-hook/.git/hooks/pre-commit
+AFTER_REMOVE_ABSENT

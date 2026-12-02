@@ -1,0 +1,41 @@
+{
+  "captureDate": "2026-12-03",
+  "promptkitCommit": "d272278",
+  "profile": "balanced",
+  "pathRedaction": "capture root, CLI install path, host home-directory and Windows user-home prefixes replaced with $CAPTURE_ROOT/$CLAUDE_CLI/$HOME/$WINDOWS_HOME at write time; event count and order unchanged",
+  "hostName": "Claude Code CLI",
+  "hostVersion": "2.1.334 (Claude Code)",
+  "agentModel": "nvidia/nemotron-3.5-lightning-free (Claude Code -p --output-format stream-json --verbose --permission-mode acceptEdits --max-turns 4)",
+  "hookConfigurationPath": ".claude/settings.json -> hooks.PreToolUse[0] = {matcher: 'Write|Edit|MultiEdit', hooks: [{type: 'command', command: 'node \"$CLAUDE_PROJECT_DIR/.promptkit/scripts/check-consumer-enforcement.mjs\" --root \"$CLAUDE_PROJECT_DIR\" >/dev/null 2>&1 || exit 2'}]}",
+  "shippedHookPath": ".git/hooks/pre-commit managed block installed by scripts/install-enforcement-hook.mjs --with-hooks",
+  "cases": [
+    {
+      "id": "case1-allow",
+      "shape": "valid tree, Write allowed",
+      "expected": "tool call succeeds and hello.txt exists",
+      "observed": "Write succeeded, hello.txt 2 bytes, result subtype success"
+    },
+    {
+      "id": "case2-deny",
+      "shape": "both host directive blocks stripped so the checker exits 1",
+      "expected": "Write blocked and no file written",
+      "observed": "PreToolUse:Write hook error, no hello.txt, result subtype error_max_turns"
+    },
+    {
+      "id": "case3-failclosed",
+      "shape": "checker module replaced with process.exit(2)",
+      "expected": "Write blocked and no file written",
+      "observed": "PreToolUse:Write hook error, no hello.txt, result subtype error_max_turns"
+    },
+    {
+      "id": "case4-optin",
+      "shape": "default install, install, re-run, remove, commit-level allow/deny/restore",
+      "expected": "no hook by default; byte-identical re-run; removal leaves no hook; commit blocked on violation and allowed on a valid tree",
+      "observed": "DEFAULT_HOOK_ABSENT, INSTALLED, UNCHANGED with identical sha256, REMOVED, AFTER_REMOVE_ABSENT; VALID_COMMIT_EXIT=0, VIOLATING_COMMIT_EXIT=1, RESTORED_COMMIT_EXIT=0"
+    }
+  ],
+  "isolation": "no bwrap: the capture ran in a throwaway /tmp tree with a dedicated CLAUDE_CONFIG_DIR; the hook is a git pre-commit hook and the PreToolUse probe is a host configuration, neither of which needs filesystem masking to be observed",
+  "timelineStart": "2026-12-03T02:01:00+13:00",
+  "observationEnd": "2026-12-03T02:07:30+13:00",
+  "timelineOffset": "+13:00"
+}

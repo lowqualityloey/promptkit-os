@@ -1,0 +1,7 @@
+directive|VIOLATION no managed directive block in any host file
+profile|PASS balanced
+engine|PASS .promptkit
+state|PASS lines=71 tokens=1010
+attribution|PASS host-default
+result|VIOLATION
+VIOLATING_COMMIT_EXIT=1
