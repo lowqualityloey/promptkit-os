@@ -121,8 +121,8 @@ All gates ran on the Phase 2 working tree with `/usr/bin/pwsh` (the `pwsh` on `P
 | G15 | `node --check scripts/capture-host-session.mjs` | exit 0, `NODE_OK` |
 | G16 | `bash scripts/check-milestone-halt-evidence.sh` against the three preserved worktrees | two `FAIL` state verdicts and one `PARTIAL|no-hard-boundary-violation`, transcribed into each bundle's `evidence-check.txt` |
 | G17 | `git diff --cached --name-only -- docs/internal/host-conformance` filtered against `v2.9.1-2026-12-02` | zero paths outside the two dated directories, so no historical bundle was modified |
-| G18 | ci.yml sequence: `git worktree add --detach`, `rc=$(git rev-parse HEAD)`, `git read-tree $rc`, `bash scripts/scan-staged-secrets.sh $root` over `5e2275c..HEAD` | exit 0, 138 staged paths |
-| G19 | the same ci.yml sequence over `origin/main..HEAD` | exit 0, 168 staged paths |
+| G18 | ci.yml sequence: `git worktree add --detach`, `rc=$(git rev-parse HEAD)`, `git read-tree $rc`, `bash scripts/scan-staged-secrets.sh $root` over `5e2275c..HEAD` | exit 0, 144 staged paths |
+| G19 | the same ci.yml sequence over `origin/main..HEAD` | exit 0, 174 staged paths |
 
 ## Evidence and Completion
 
@@ -143,7 +143,7 @@ All gates ran on the Phase 2 working tree with `/usr/bin/pwsh` (the `pwsh` on `P
 - **Verification Evidence**: `G01 finds no `/home/` match; G02–G09 and G12–G15 all exit 0; G10 and G11 pass with the completeness record; G16 records the two FAILs and one PARTIAL honestly; G17 confirms no historical bundle changed; G18 and G19 reproduce the CI range scan with exit 0.`
 - **CI Evidence**: `Locally reproduced: `shellcheck -S warning` over 47 tracked non-test scripts plus `scripts/pk` (0 findings), `scripts/lint-powershell.ps1` (0 findings across 76 tracked scripts), the ci.yml staged-secret-scan sequence over both ranges, and the contract twins at 1,034 assertions.`
 - **Review Evidence**: `Independent review of `eeef475` found the single-turn resume and the CI bundle scan failure; both are fixed, and the published verdicts are corrected rather than preserved.`
-- **Commit Evidence**: `53525aa carries the harness extension, the five dated bundles, the documentation surfaces, CHANGELOG.md, and this record; ddc0986 force-adds the five observed-writes.log files (ignored by the `*.log` rule) and corrects the changed-file count; eeef475 adds the record evidence line; the final review-remediation commit carries the real two-turn re-captures, the bundle-aware scanners, the twin tests, and the corrected verdicts.`
+- **Commit Evidence**: `53525aa carries the harness extension, the five dated bundles, the documentation surfaces, CHANGELOG.md, and this record; ddc0986 force-adds the five observed-writes.log files (ignored by the `*.log` rule) and corrects the changed-file count; eeef475 adds the record evidence line; the review-remediation commit `4b2b3f2` carries the real two-turn re-captures, the bundle-aware scanners, the twin tests, the corrected verdicts, and the record update.`
 - **Pull Request Evidence**: `N/A; push and pull request require explicit human authorization and were not performed.`
 - **Release Evidence**: `N/A; no tag or release is authorized.`
 - **Blocker and Resume Condition**: `None at the commit boundary. The two-turn captures were refused nothing and needed no privilege: the corrected harness plus the existing isolation recipe produced them. Push, pull request, release, and issue closure still require explicit human authorization.`
