@@ -244,6 +244,9 @@ jobs:
       - name: Run Staged Secret Scan Regression Tests (Bash)
         run: bash scripts/tests/run-staged-secret-scan-tests.sh
 
+      - name: Run Consumer Enforcement Fixture Harness (Bash)
+        run: bash scripts/tests/run-consumer-enforcement-tests.sh
+
       - name: Run Harness Security Tests (Bash)
         run: bash scripts/tests/run-harness-security-tests.sh
 
@@ -630,6 +633,10 @@ jobs:
       - name: Run Staged Secret Scan Regression Tests (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\tests\run-staged-secret-scan-tests.ps1
+
+      - name: Run Consumer Enforcement Fixture Harness (PowerShell)
+        shell: pwsh
+        run: pwsh -NoProfile -File .\scripts\tests\run-consumer-enforcement-tests.ps1
 
       - name: Run Playbook Contract Tests (PowerShell)
         shell: pwsh

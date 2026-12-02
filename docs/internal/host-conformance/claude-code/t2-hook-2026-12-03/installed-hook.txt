@@ -1,0 +1,26 @@
+#!/bin/sh
+# >>> PROMPTKIT_CONSUMER_ENFORCEMENT >>>
+# PromptKit OS consumer enforcement (opt-in). Remove with:
+#   scripts/install-enforcement-hook.sh --remove
+# Exit 0 passes; 1 blocks on a violation; 2 blocks because the checker
+# could not decide. A block is not a change: this runs at commit time and
+# never rewrites the index.
+pk_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1
+# The module is invoked directly rather than through the .sh forwarder: a
+# consumer archive preserves the tracked file mode, and the forwarder is not
+# executable there. node is required either way, so this adds no dependency
+# and keeps one implementation (T1 invariant I5).
+pk_module=""
+for pk_candidate in "$pk_root/scripts/check-consumer-enforcement.mjs" "$pk_root/.promptkit/scripts/check-consumer-enforcement.mjs"; do
+    if [ -f "$pk_candidate" ]; then pk_module="$pk_candidate"; break; fi
+done
+if [ -z "$pk_module" ]; then
+    echo "promptkit: consumer enforcement checker not found; blocking (fail-closed)" >&2
+    exit 1
+fi
+if ! command -v node >/dev/null 2>&1; then
+    echo "promptkit: node is required by the consumer enforcement checker; blocking (fail-closed)" >&2
+    exit 1
+fi
+node "$pk_module" --root "$pk_root" || exit 1
+# <<< PROMPTKIT_CONSUMER_ENFORCEMENT <<<
