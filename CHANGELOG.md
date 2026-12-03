@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Review workflow and checklist now enforce a complete report contract, evidence provenance, hunk-scoped diagnostics, and stack-aware heuristics (`workflows/review.md`, `templates/code-review-checklist.md`, `scripts/measure-ceremony-overhead.sh`, `scripts/measure-ceremony-overhead.ps1`, `scripts/tests/run-behavioral-contract-tests.sh`, `scripts/tests/run-behavioral-contract-tests.ps1`, `docs/BENCHMARKS.md`)**: issue #863 resolved seven contract gaps from the post-v2.10.0 review audit. `workflows/review.md` now includes the `<a id="REVIEW-<review-slug>"></a>` anchor, `Review ID`, `Review Status`, and `Resolved Diff Reference` directly inside `## Review Report Output Format`, replaces `Overall Verdict: Approved` with non-authorizing `Review Recommendation` values (`READY FOR HUMAN DECISION | CHANGES RECOMMENDED | DISCUSSION REQUIRED | INCOMPLETE`), separates `## Completion Criteria` from code passing, adds `## Scope & Inspection`, a required `## Verification & Existing Evidence` provenance table (`executed this review | CI/log retrieved | historical | not run | not applicable`), and L2/L3 `## Claims & Docs Reconciliation` while keeping L0/L1 compact without numerical scores, narrows Step 2a diagnostics to changed hunk line ranges to avoid attributing pre-existing untouched-line errors, reconciles L0/L1 single-reviewer default with L2/L3 fresh-context verification (supplying bounded `PROMPTKIT.md` and active `docs/stacks/` excerpts), and reframes Fowler code smells as investigation signals. `workflows/review.md` and `templates/code-review-checklist.md` prioritize `PROMPTKIT.md` and active `docs/stacks/` playbooks first and scope DB/frontend/runtime/a11y checks conditionally with `N/A - <reason>` rules. Restates the `docs/BENCHMARKS.md` full workflow set (`128,229 -> 129,391` tok), optional checklist baseline (`1,534 -> 1,581` tok), and anchor (`07aecac`), with 20 regression assertions (`Scenario REVIEW-CONTRACT`) in both behavioral contract test twins.
+
 ## [2.10.0] - 2026-12-03
 
 ### Fixed
