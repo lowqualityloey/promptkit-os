@@ -12,7 +12,7 @@ Conduct a thorough, multi-dimensional Senior/Staff Software Engineer review on u
 
 Review across **two orthogonal axes**:
 1. **Spec Fidelity**: Does the change faithfully implement what the issue, PR, or user spec requested without scope creep or missed constraints?
-2. **Standards & Code Quality**: Does the change adhere to documented project standards, Martin Fowler's code smell baseline, OWASP security, performance, accessibility, and zero accidental data loss?
+2. **Standards & Code Quality**: Does the change adhere to documented project standards (`PROMPTKIT.md`, active `docs/stacks/` playbooks), OWASP security, Fowler smell investigation heuristics, applicable performance/accessibility rules, and zero accidental data loss?
 
 ## Canonical Review Report
 
@@ -99,7 +99,7 @@ Explicitly select and document one of three distinct review modes before reviewi
    > [!NOTE]
    > In **Staged Changes Review Mode**, CLI diagnostics execute against live filesystem contents rather than the index snapshot. If unstaged modifications exist (`git diff --name-only` is non-empty), live CLI diagnostics must not be attributed to staged changes unless run against an isolated index snapshot (e.g. temporary worktree or checkout) without altering the user's index. When an isolated staged snapshot is unavailable and unstaged modifications exist, skip CLI diagnostics and record them as `not measured`, relying on the Axis 2 standards audit.
 
-2. Keep only diagnostics whose `file:line:col` falls inside the resolved review diff files (`$REVIEW_FILES` matching the selected review mode: `git diff <fixed-point>...HEAD --name-only` for branch, `git diff --cached --name-only` for staged, or `git diff HEAD --name-only` plus explicitly scoped untracked files for working-tree). In staged review mode, confirm cited diagnostics reflect the staged snapshot rather than live unstaged edits. Out-of-diff diagnostics belong to other changes — never cite them.
+2. Filter diagnostics first to `$REVIEW_FILES` matching the selected review mode (`git diff <fixed-point>...HEAD --name-only` for branch, `git diff --cached --name-only` for staged, or `git diff HEAD --name-only` plus explicitly scoped untracked files for working-tree), then narrow citations to **changed hunk line ranges** (`@@ ... +<start>,<count> @@`) rather than whole-file membership. Only diagnostics whose `file:line:col` falls inside the changed hunks belong in `### Diagnostics Evidence`; diagnostics on untouched lines of modified files are pre-existing unless the patch changed a referenced signature, type, or import causing them — never attribute pre-existing untouched-line errors to the patch under review. In staged review mode, confirm cited diagnostics reflect the staged snapshot rather than live unstaged edits. Out-of-diff-file diagnostics belong to other changes — never cite them.
 3. Map severity: `error` → `🚨 [BLOCKING]`, `warning` → `⚠️ [IMPORTANT]`, `info`/`hint` → `💡 [SUGGEST]`.
 4. Cap injected evidence at 2 compact code blocks (<150 lines total); when the CLI emits only single-line output, cite the single line.
 5. Diagnostics are read-only evidence: never auto-fix. Values not produced this turn are recorded as `not measured`.
@@ -143,8 +143,9 @@ QA/Reviewer records stale or inconsistent execution evidence as findings in the 
 ## Evaluation Axes
 
 > [!TIP]
-> **Subagent Delegation for Dual-Axis Auditing (`protocols/subagent-delegation.md`)**:
-> In agentic environments, delegate Axis 1 (Spec Fidelity) and Axis 2 (Technical Standards) to concurrent subagents. Both reviewers inherit the **Claims-Audit duty**: re-verifying task-record and PR-body claims against the diff and recorded exit codes before synthesizing findings. The parent agent receives both synthesized reports and merges them into the final side-by-side review comment table. A conditional **security-lens third reviewer** is strictly trigger-based (spawned only when auth, schema, or permission files are touched — never a standing reviewer). Review reports remain recommendation-only and create no approval, merge, release, deployment, or rollback authority.
+> **Subagent Delegation & Verification Scope (`protocols/subagent-delegation.md`)**:
+> - **Level 0 & Level 1**: Default to a **single reviewer in the primary context** (bypass fresh-context subagent delegation for zero extra token overhead).
+> - **Level 2 & Level 3 (or substantial multi-subsystem PRs)**: Delegate Axis 1 (Spec Fidelity) and Axis 2 (Standards & Code Quality) to concurrent subagents, or invoke the bounded Fresh-Context Verifier Subagent below when reviewing self-authored changes. Both reviewers inherit the **Claims-Audit duty**: re-verifying task-record, PR-body, and doc claims against the resolved diff and recorded exit codes before synthesizing findings. A conditional **security-lens third reviewer** is strictly trigger-based (spawned only when auth, schema, or permission files are touched — never a standing reviewer). Review reports remain recommendation-only and create no approval, merge, release, deployment, or rollback authority.
 
 ### Axis 1: Spec Fidelity Review
 Review the diff against the originating specification, issue description, or PR requirements:
@@ -156,56 +157,78 @@ Review the diff against the originating specification, issue description, or PR 
 
 ### Axis 2: Standards & Code Quality Review
 
-Use [`templates/code-review-checklist.md`](../templates/code-review-checklist.md) (Spec Fidelity + Technical Standards checklist) as the review pass aid — it guides the pass without replacing the two-axis verdict or the report format below.
+Use [`templates/code-review-checklist.md`](../templates/code-review-checklist.md) (Spec Fidelity + Standards & Code Quality checklist) as a stack-conditional pass aid — it guides the pass without replacing the two-axis report format below.
 
-Audit the diff against documented project standards (`PROMPTKIT.md`, `CODING_STANDARDS.md`), plus the universal **Martin Fowler Code Smell Baseline**:
+Audit the diff against documented project standards (`PROMPTKIT.md`, active `docs/stacks/` playbooks, `CODING_STANDARDS.md`, `DESIGN.md`), using the **Martin Fowler Code Smell Heuristics** below as investigation signals.
 
-#### Martin Fowler Code Smell Baseline
-1. **Mysterious Name**: Variable, function, or class name obscures intent.  
-   $\rightarrow$ *Remedy*: Rename to reveal the domain concept or responsibility.
-2. **Duplicated Code**: Identical or near-identical logic appears across multiple hunks.  
-   $\rightarrow$ *Remedy*: Extract a shared pure function, hook, or utility.
-3. **Feature Envy**: A function or method reaches into another object's fields more than its own.  
-   $\rightarrow$ *Remedy*: Move the method onto the object owning the data.
-4. **Data Clumps**: The same 3-4 fields or parameters continually travel together.  
-   $\rightarrow$ *Remedy*: Bundle them into a dedicated type, struct, or interface.
-5. **Primitive Obsession**: Raw strings or numbers representing domain concepts (e.g., currency, status, ID).  
-   $\rightarrow$ *Remedy*: Introduce branded types, enums, or value objects.
-6. **Repeated Switches**: The same `switch` or `if/else` chain on a type or status appears in multiple files.  
-   $\rightarrow$ *Remedy*: Replace with polymorphism or a centralized lookup map.
-7. **Shotgun Surgery**: A single logical business change requires edits scattered across many unrelated files.  
-   $\rightarrow$ *Remedy*: Re-group and co-locate cohesive modules.
-8. **Divergent Change**: One file is frequently modified for multiple unrelated business reasons.  
-   $\rightarrow$ *Remedy*: Split the module along single-responsibility boundaries.
-9. **Speculative Generality**: Generic hooks, config flags, or abstractions added for unrequested future needs.  
-   $\rightarrow$ *Remedy*: Delete unused abstractions and inline the code (YAGNI).
-10. **Message Chains**: Deep dereferencing walks (`a.getB().getC().getD()`).  
-    $\rightarrow$ *Remedy*: Apply the Law of Demeter; encapsulate the walk behind a root method.
-11. **Middle Man**: A class or helper that does nothing except delegate to another module.  
-    $\rightarrow$ *Remedy*: Remove the middleman; call the target module directly.
-12. **Refused Bequest**: A subclass or implementation that ignores or overrides most inherited behavior.  
-    $\rightarrow$ *Remedy*: Replace inheritance with composition.
+#### Martin Fowler Code Smell Heuristics (Investigation Signals)
+> Treat code smells as **investigation signals, not automatic defects or mandatory refactors**. Cite a smell only when the diff demonstrates concrete maintenance, readability, coupling, or correctness harm; do not demand refactoring for stylistic symmetry alone.
 
-#### The 6 Core Technical Pillars
-- **Architecture & Cohesion**: Single responsibility, clean module boundaries, minimal coupling.
-- **Correctness & Concurrency**: Async race protection (`AbortController`), unhandled promise rejection safety, atomic state updates.
-- **Security & Safety**: Runtime schema validation (Zod), parameterized queries (SQL injection immunity), sanitized HTML (XSS prevention), secret/PII redaction.
-- **Performance & Resources**: Eliminated N+1 queries, indexed lookups, memoized expensive computations, teardown of event listeners/timers/subscriptions.
-- **Accessibility (a11y) & UX**: WCAG 2.2 AA compliance, semantic HTML (`<button>`, `<main>`, `<nav>`), keyboard navigation, clear focus rings, ARIA labels.
-- **Testing & Observability**: Tests asserting observable behavior at the real seam, failure-mode test cases, structured logging with correlation IDs.
+1. **Mysterious Name**: Identifier obscures intent → *Investigate*: confirm whether surrounding context clarifies it or renaming prevents misuse.
+2. **Duplicated Code**: Near-identical logic across hunks → *Investigate*: extract a shared helper only when semantics truly match and drift risks bugs.
+3. **Feature Envy**: Function reaches heavily into another module's internals → *Investigate*: check whether moving logic near the owning data reduces coupling.
+4. **Data Clumps**: Same 3+ parameters travel together repeatedly → *Investigate*: consider a cohesive parameter object if call sites keep growing.
+5. **Primitive Obsession**: Raw strings/numbers for constrained domain concepts → *Investigate*: use enums, sum types, or value types where invalid states cause real bugs.
+6. **Repeated Switches**: Same type/status branching duplicated across files → *Investigate*: centralize dispatch or polymorphism if new variants frequently miss branches.
+7. **Shotgun Surgery**: One logical change scatters edits across unrelated files → *Investigate*: verify whether co-locating cohesive rules is warranted.
+8. **Divergent Change**: One module changes for multiple unrelated reasons → *Investigate*: split along responsibility boundaries when changes conflict.
+9. **Speculative Generality**: Unused hooks, flags, or abstractions added for unrequested futures → *Investigate*: inline or delete unexercised indirection (YAGNI).
+10. **Message Chains**: Deep dereferencing walks (`a.b().c().d()`) → *Investigate*: encapsulate behind a clear boundary if callers couple to internal structure.
+11. **Middle Man**: Wrapper delegates every call unchanged → *Investigate*: remove if it adds no boundary, translation, or decoupling value.
+12. **Refused Bequest**: Subtype overrides or ignores most inherited contract → *Investigate*: prefer composition when inheritance leaks invalid assumptions.
+
+#### The 6 Core Technical Pillars (Stack-Aware)
+> **Stack-First Rule**: Prioritize `PROMPTKIT.md` and active `docs/stacks/` playbooks before applying general heuristics. Stack-specific concerns (database migrations, runtime schema validators, frontend rendering/bundles, browser UI accessibility) apply only when the reviewed diff touches that stack or runtime surface; otherwise mark `N/A - <reason>`.
+
+- **Architecture & Cohesion**: Single responsibility, clean module boundaries, minimal coupling aligned with project conventions.
+- **Correctness & Concurrency**: Cancellation/race protection appropriate to the runtime (e.g., `AbortController` in JS/TS, `context.Context` in Go, cancellation tokens or timeouts in async runtimes), unhandled error/rejection safety, atomic state updates.
+- **Security & Safety**: Boundary input validation via the project's native mechanism (e.g., Zod/Valibot in TS, Pydantic in Python, typed decoders in Go/Rust), parameterized queries (when DB queries exist), output escaping/sanitization (when rendering HTML/Markdown/templates), secret/PII redaction.
+- **Performance & Resources**: Eliminated N+1 queries and indexed lookups (when DB queries exist), bounded hot-path work/allocations (e.g., memoized UI computations or bundle splitting when frontend components exist), teardown of listeners, timers, handles, and connections.
+- **Accessibility (a11y) & UX** *(when user-facing UI or interactive frontend surfaces exist; otherwise `N/A - no UI surface`)*: WCAG 2.2 AA compliance, semantic markup or native platform controls, keyboard navigation, visible focus indicators, accessible labels.
+- **Testing & Observability**: Tests asserting observable behavior at the real seam, failure-mode test cases, structured logging with correlation/request context where applicable.
 
 ---
 
 ## Review Report Output Format
 
+> **Compactness rule (L0/L1 vs L2/L3)**: L0/L1 reviews keep this format compact — mark `## Claims & Docs Reconciliation` as `N/A - Level 0/1 review` (or omit it) and collapse empty Axis subsections to a single `None detected.` / `N/A - <reason>` line. Do not add numerical scores or turn L0/L1 reviews into an 11-section dossier.
+
 ```markdown
+<a id="REVIEW-<review-slug>"></a>
 # Senior Code Review: <PR Title or Feature Name>
 
+## Review Record Metadata
+- **Review ID [Required]**: `REVIEW-<review-slug>`
+- **Review Status [Required]**: `draft | complete | superseded`
+- **Resolved Diff Reference [Required]**: `[non-empty fixed-point diff link or revision]`
+
 ## Executive Summary
-- **Overall Verdict**: [Approved | Changes Requested | Discussion Required]
+- **Review Recommendation**: [READY FOR HUMAN DECISION | CHANGES RECOMMENDED | DISCUSSION REQUIRED | INCOMPLETE]
 - **Fixed Point Baseline**: `git diff <base>...HEAD` (<N> files changed, +<X> / -<Y>)
 - **Spec Fidelity**: [Clean Match | Scope Creep Detected | Missing Requirements]
-- **Technical Standards**: [High Quality | Minor Code Smells | Blocking Issues Found]
+- **Technical Standards**: [High Quality | Minor Signals | Blocking Issues Found]
+
+## Scope & Inspection
+- **Review Mode**: `[branch | staged | working-tree]`
+- **Inspected Scope**: `[files, diffs, specs, and artifacts inspected]`
+- **Excluded Scope**: `[e.g. untracked/unstaged files excluded in staged mode, or none]`
+- **Read-Only Integrity**: `Zero source or git-index edits performed during review`
+
+## Verification & Existing Evidence
+*(Required. Distinguish executed commands, retrieved CI/log evidence, historical prior-revision evidence, and unmeasured items. Keep functional/test-suite pass separate from performance or non-functional targets.)*
+
+| Command / Evidence | Revision SHA | Result | Scope | Provenance |
+|---|---|---|---|---|
+| `pnpm test` | `<sha>` | `42 passed, 0 failed` | `unit + integration` | `executed this review` |
+| `CI lint workflow` | `<sha>` | `passed` | `repo lint` | `CI/log retrieved` |
+| `Performance / latency target` | `N/A` | `not measured` | `non-functional target` | `not run` |
+
+*(Allowed Provenance values: `executed this review | CI/log retrieved | historical | not run | not applicable`)*
+
+## Claims & Docs Reconciliation
+*(Required for Level 2 / Level 3; record `N/A - Level 0/1 review` for L0/L1.)*
+- **Task Record / PR Claims**: `[Verified against diff & exit codes | Discrepancy: <detail> | N/A - Level 0/1 review]`
+- **Documentation Sync**: `[Docs/specs match implementation | Drift found: <detail> | N/A]`
 
 ---
 
@@ -225,7 +248,7 @@ Audit the diff against documented project standards (`PROMPTKIT.md`, `CODING_STA
 ---
 
 ## Axis 2: Standards & Code Quality
-*(Review against project standards, OWASP, Fowler smells, and data safety)*
+*(Review against project standards, OWASP, stack playbooks, and data safety)*
 
 ### 🚨 [BLOCKING]
 - **`prisma/migrations/20260906_drop_user_column/migration.sql:L3`**: Irreversible column drop.
@@ -234,12 +257,12 @@ Audit the diff against documented project standards (`PROMPTKIT.md`, `CODING_STA
 
 ### ⚠️ [IMPORTANT]
 - **`src/hooks/useProjectFilter.ts:L34`**: [Repeated Switches / Race Condition]
-  - *Finding*: Filter triggers asynchronous fetch without an `AbortController`. Rapid filter clicks cause stale resolution.
+  - *Finding*: Filter triggers asynchronous fetch without cancellation (`AbortController`). Rapid filter clicks cause stale resolution.
   - *Remedy*: Pass `signal` to fetch client.
 
 ### Diagnostics Evidence (Optional — from Step 2a)
 - **Evidence Source**: `tsc-cli | biome-cli | eslint-cli | lsp-mcp | not measured`
-- Only rows whose `file:line:col` falls inside the fixed-point diff; otherwise record `not measured`. Severity mapping: `error` → 🚨 [BLOCKING]; `warning` → ⚠️ [IMPORTANT]; `info`/`hint` → 💡 [SUGGEST].
+- Only rows whose `file:line:col` falls inside the fixed-point diff hunks; otherwise record `not measured`. Pre-existing errors on untouched lines do not belong here. Severity mapping: `error` → 🚨 [BLOCKING]; `warning` → ⚠️ [IMPORTANT]; `info`/`hint` → 💡 [SUGGEST].
 
 | Location | Severity | Source | Message |
 |----------|----------|--------|---------|
@@ -247,11 +270,12 @@ Audit the diff against documented project standards (`PROMPTKIT.md`, `CODING_STA
 
 ### 💡 [SUGGEST]
 - **`src/components/UserBadge.tsx:L12`**: [Primitive Obsession]
-  - *Finding*: Role passed as raw string `string`.
-  - *Remedy*: Use `UserRole` enum or branded union type.
+  - *Finding*: Role passed as raw string `string` across validation boundaries.
+  - *Remedy*: Use `UserRole` enum or branded union type if invalid roles have caused or risk downstream bugs.
 
 ### 👏 [PRAISE]
 - **`src/lib/auth/token.ts:L55`**: Flawless timing-safe buffer comparison preventing timing attacks.
+```
 
 ---
 
@@ -276,7 +300,7 @@ Inspect the resolved diff for behavior-preserving opportunities supported by con
 - `inlining`
 - `control-flow reduction`
 
-Do not duplicate the existing review axes or Fowler smell baseline. An unsupported cleanup idea, a speculative refactor, or an item without preservation evidence and a verification path is not a Simplification Candidate.
+Do not duplicate the existing review axes or Fowler smell heuristics. An unsupported cleanup idea, a speculative refactor, or an item without preservation evidence and a verification path is not a Simplification Candidate.
 
 ### Simplification Candidate Record
 
@@ -319,14 +343,15 @@ For **Level 2 (Controlled)** and **Level 3 (Release-Critical)** Work, the lead a
    - The verifier subagent receives *only*:
      - The target Gherkin Acceptance Criteria (`AC-*`) from `docs/tasks/<task-id>.md` or RFC spec.
      - The resolved mode-appropriate review diff (`$REVIEW_DIFF` matching `$REVIEW_MODE`: branch `git diff <baseline>...HEAD`, staged `git diff --cached`, or working-tree `git diff HEAD` plus scoped untracked files).
+     - Bounded excerpts from `PROMPTKIT.md` and active `docs/stacks/` playbooks governing the touched surfaces.
      - The automated test runner commands and recorded execution evidence (exit codes, pass counts).
-     - Bounded claim excerpts from the Task Record or draft PR body to be verified.
+     - Bounded claim excerpts from the Task Record, docs, or draft PR body to be verified.
 3. **Claims-Audit Duty**:
    - Re-verify the provided claim excerpts against the resolved diff and recorded test exit codes before synthesizing findings.
 4. **Strict Bounds & Token Caps**:
    - **Single-Pass Contract**: Perform a single-pass audit; child-agent delegation and background iteration loops are strictly forbidden. Hosts capable of enforcing tool/turn budgets should apply them.
    - **15-Line Synthesis**: Output is capped at a 15-line Pass/Fail matrix with file/line references for missing edge cases.
-   - **Targeted Verifier Scope**: Input is strictly bounded to the target Acceptance Criteria, mode-appropriate review diff, test commands with recorded execution evidence, and bounded claim excerpts; returns a concise synthesis, preventing expensive multi-turn downstream debugging.
+   - **Targeted Verifier Scope**: Input is strictly bounded to the target Acceptance Criteria, mode-appropriate review diff, active stack/project standards, test commands with recorded execution evidence, and bounded claim excerpts; returns a concise synthesis, preventing expensive multi-turn downstream debugging.
 
 ### Aggregate Round Accounting (all review lanes, not only the final verifier)
 
@@ -343,16 +368,15 @@ The bounded final verifier above caps one lane's single pass; it does not bound 
 
 ## Socratic Debrief & Next Steps
 1. Guide the author on resolving `🚨 [BLOCKING]` items first.
-2. Confirm all fixes pass the Quality Gate in `<kit>/protocols/code-quality-gate.md`.
+2. Confirm follow-up fixes pass the Quality Gate in `<kit>/protocols/code-quality-gate.md` before human merge or release decision.
 
 ---
 
 ## Completion Criteria
-- Dual-axis evaluation completed (Spec Fidelity vs. Technical Standards).
-- Durable report saved to `docs/reviews/<review-slug>.md` with a `REVIEW-<review-slug>` anchor.
-- Zero unaddressed `🚨 [BLOCKING]` data loss or security issues.
-- All code smells linked to actionable refactoring remedies.
-- Verification tests pass against `<kit>/protocols/code-quality-gate.md`.
+- Dual-axis evaluation completed (Spec Fidelity vs. Standards & Code Quality) against a resolved, non-empty fixed-point diff, with the Simplification Audit recorded.
+- Durable report saved to `docs/reviews/<review-slug>.md` with `<a id="REVIEW-<review-slug>"></a>`, `Review ID`, `Review Status`, `Resolved Diff Reference`, and `Review Recommendation` (never `Approved`).
+- Required `Scope & Inspection` summary, `Verification & Existing Evidence` provenance table (recording `not run`, `not applicable`, or `not measured` honestly), and `Claims & Docs Reconciliation` (for L2/L3) completed.
+- Every observed `🚨 [BLOCKING]` issue is documented with location, risk, and required fix, and any cited code-smell signal is backed by concrete diff evidence of maintenance or correctness harm (review completion means the audit and durable report are complete — even when blocking findings remain open or verification tests fail/were not run).
 
 
 ---

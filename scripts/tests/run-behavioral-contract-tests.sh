@@ -2864,6 +2864,29 @@ assert_not_contains "workflows/route.md" 'RLS policies' 'Router no longer presen
 assert_contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' 'Context sync scopes RLS to supporting engines'
 
 echo ""
+echo "📌 Scenario REVIEW-CONTRACT: Review Report Contract, Provenance & Stack-Aware Heuristics"
+assert_not_contains "workflows/review.md" 'Overall Verdict' 'Review output format no longer uses Overall Verdict'
+assert_not_contains "workflows/review.md" '\[Approved' 'Review output format no longer suggests Approved verdict'
+assert_contains "workflows/review.md" 'Review Recommendation.*READY FOR HUMAN DECISION.*CHANGES RECOMMENDED.*DISCUSSION REQUIRED.*INCOMPLETE' 'Review output format defines non-authorizing Review Recommendation values'
+assert_contains "workflows/review.md" '## Review Record Metadata' 'Review output format includes Review Record Metadata section'
+assert_contains "workflows/review.md" '## Scope & Inspection' 'Review output format includes Scope & Inspection summary'
+assert_contains "workflows/review.md" '## Verification & Existing Evidence' 'Review output format includes Verification & Existing Evidence table'
+assert_contains "workflows/review.md" 'executed this review.*CI/log retrieved.*historical.*not run.*not applicable' 'Verification table distinguishes evidence provenance'
+assert_contains "workflows/review.md" '## Claims & Docs Reconciliation' 'Review output format includes Claims & Docs Reconciliation for L2/L3'
+assert_contains "workflows/review.md" 'changed hunk line ranges' 'Diagnostics step filters to changed hunk line ranges'
+assert_contains "workflows/review.md" 'never attribute pre-existing untouched-line errors to the patch' 'Diagnostics step avoids misattributing pre-existing errors'
+assert_contains "workflows/review.md" 'Prioritize `PROMPTKIT\.md` and active `docs/stacks/` playbooks' 'Review technical pillars prioritize PROMPTKIT.md and active stack playbooks'
+assert_contains "workflows/review.md" 'investigation signals, not automatic defects or mandatory refactors' 'Fowler smells are framed as investigation signals'
+assert_not_contains "workflows/review.md" 'All code smells linked to actionable refactoring remedies' 'Completion criteria no longer mandates refactoring remedies for all smells'
+assert_not_contains "workflows/review.md" 'Zero unaddressed .*BLOCKING.* data loss or security issues' 'Completion criteria no longer conflates review completion with zero open blocking issues'
+assert_contains "workflows/review.md" 'even when blocking findings remain open' 'Completion criteria separates review completion from code passing'
+assert_contains "workflows/review.md" 'Level 0 & Level 1.*single reviewer in the primary context' 'Evaluation Axes delegation matches L0/L1 single-reviewer default'
+assert_contains "workflows/review.md" 'Bounded excerpts from `PROMPTKIT\.md` and active `docs/stacks/` playbooks' 'Fresh-context verifier receives bounded active stack and project standards'
+assert_contains "templates/code-review-checklist.md" 'Prioritize `PROMPTKIT\.md` and active `docs/stacks/` playbooks first' 'Review checklist prioritizes PROMPTKIT.md and active stack playbooks'
+assert_contains "templates/code-review-checklist.md" 'Signals only — investigate whether the smell causes concrete' 'Review checklist frames Fowler smells as investigation signals'
+assert_contains "templates/code-review-checklist.md" 'N/A - no UI surface' 'Review checklist scopes accessibility conditionally to UI surfaces'
+
+echo ""
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="

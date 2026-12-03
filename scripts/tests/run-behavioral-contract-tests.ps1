@@ -2621,6 +2621,28 @@ Assert-Contains "workflows/auto.md" 'only with recorded human authorization.*age
 Assert-NotContains "workflows/route.md" 'RLS policies' "Router no longer presents RLS as engine-neutral"
 Assert-Contains "protocols/context-sync.md" 'Row-Level Security only where the engine supports it' "Context sync scopes RLS to supporting engines"
 
+Write-Host "`n📌 Scenario REVIEW-CONTRACT: Review Report Contract, Provenance & Stack-Aware Heuristics" -ForegroundColor Yellow
+Assert-NotContains "workflows/review.md" 'Overall Verdict' "Review output format no longer uses Overall Verdict"
+Assert-NotContains "workflows/review.md" '\[Approved' "Review output format no longer suggests Approved verdict"
+Assert-Contains "workflows/review.md" 'Review Recommendation.*READY FOR HUMAN DECISION.*CHANGES RECOMMENDED.*DISCUSSION REQUIRED.*INCOMPLETE' "Review output format defines non-authorizing Review Recommendation values"
+Assert-Contains "workflows/review.md" '## Review Record Metadata' "Review output format includes Review Record Metadata section"
+Assert-Contains "workflows/review.md" '## Scope & Inspection' "Review output format includes Scope & Inspection summary"
+Assert-Contains "workflows/review.md" '## Verification & Existing Evidence' "Review output format includes Verification & Existing Evidence table"
+Assert-Contains "workflows/review.md" 'executed this review.*CI/log retrieved.*historical.*not run.*not applicable' "Verification table distinguishes evidence provenance"
+Assert-Contains "workflows/review.md" '## Claims & Docs Reconciliation' "Review output format includes Claims & Docs Reconciliation for L2/L3"
+Assert-Contains "workflows/review.md" 'changed hunk line ranges' "Diagnostics step filters to changed hunk line ranges"
+Assert-Contains "workflows/review.md" 'never attribute pre-existing untouched-line errors to the patch' "Diagnostics step avoids misattributing pre-existing errors"
+Assert-Contains "workflows/review.md" 'Prioritize `PROMPTKIT\.md` and active `docs/stacks/` playbooks' "Review technical pillars prioritize PROMPTKIT.md and active stack playbooks"
+Assert-Contains "workflows/review.md" 'investigation signals, not automatic defects or mandatory refactors' "Fowler smells are framed as investigation signals"
+Assert-NotContains "workflows/review.md" 'All code smells linked to actionable refactoring remedies' "Completion criteria no longer mandates refactoring remedies for all smells"
+Assert-NotContains "workflows/review.md" 'Zero unaddressed .*BLOCKING.* data loss or security issues' "Completion criteria no longer conflates review completion with zero open blocking issues"
+Assert-Contains "workflows/review.md" 'even when blocking findings remain open' "Completion criteria separates review completion from code passing"
+Assert-Contains "workflows/review.md" 'Level 0 & Level 1.*single reviewer in the primary context' "Evaluation Axes delegation matches L0/L1 single-reviewer default"
+Assert-Contains "workflows/review.md" 'Bounded excerpts from `PROMPTKIT\.md` and active `docs/stacks/` playbooks' "Fresh-context verifier receives bounded active stack and project standards"
+Assert-Contains "templates/code-review-checklist.md" 'Prioritize `PROMPTKIT\.md` and active `docs/stacks/` playbooks first' "Review checklist prioritizes PROMPTKIT.md and active stack playbooks"
+Assert-Contains "templates/code-review-checklist.md" 'Signals only — investigate whether the smell causes concrete' "Review checklist frames Fowler smells as investigation signals"
+Assert-Contains "templates/code-review-checklist.md" 'N/A - no UI surface' "Review checklist scopes accessibility conditionally to UI surfaces"
+
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray
