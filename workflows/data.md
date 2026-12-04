@@ -23,9 +23,10 @@ Prevent common data architecture failures: unindexed foreign keys, race conditio
 The project's **actual production database engine is authoritative**. Guidance below that follows PostgreSQL / Supabase conventions (foreign-key B-Tree indexes, Row-Level Security policies, and JSONB semantics) is conditional on that engine; when the project runs MySQL, SQLite, or another relational engine, apply that engine's native constraints, indexes, locking model, and isolation mechanisms instead of assuming PostgreSQL. Do not claim a PostgreSQL-only control (such as RLS) exists on an engine that does not implement it.
 
 ### 1. Primary Keys and Relational Invariants
-- **Primary Key Selection**:
-  - Prefer time-sortable identifiers for high-write tables: **UUIDv7** or **CUID2**. They eliminate B-Tree page fragmentation caused by random UUIDv4 while remaining distributed and collision-free.
-  - Use `BIGINT GENERATED ALWAYS AS IDENTITY` for purely internal append-only lookup tables where identifiers are never exposed to clients.
+- **Primary Key Selection** — choose by requirement, because chronological ordering and identifier opacity are different properties:
+  - **Time-sortable / B-Tree locality**: for high-write, range-scanned tables, prefer **UUIDv7** or **ULID**. Their leading timestamp bits keep inserts near the index tail, avoiding the page fragmentation random **UUIDv4** causes, while remaining distributed and practically collision-resistant (collision probability is negligible, not zero).
+  - **Opaque, non-sequential client-exposed IDs**: **CUID2** is deliberately *not* k-sortable — it hashes its inputs to keep identifiers opaque and prevent leaking creation time — so do not use it for chronological ordering. Pair it with an indexed `created_at` column when time-ordered reads are required.
+  - **Internal append-only tables**: use the engine-native identity/autoincrement column (`BIGINT GENERATED ALWAYS AS IDENTITY` on PostgreSQL; `BIGINT AUTO_INCREMENT` on MySQL; `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite) where identifiers are never exposed to clients.
 - **Foreign Key Constraints and Cascade Rules**:
   - Never omit foreign key constraints.
   - Default to `ON DELETE RESTRICT` for financial, user, and critical parent records to prevent accidental cascading data wipes.
@@ -54,18 +55,22 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
      CREATE INDEX idx_tasks_workspace_status_created 
      ON tasks (workspace_id, status, created_at DESC);
      ```
-3. **Covering Indexes (`INCLUDE`)**:
+3. **Covering Indexes (`INCLUDE`)** — **PostgreSQL / SQL Server dialect**:
    - For frequent high-throughput reads, include projection columns to enable Index-Only Scans:
      ```sql
+     -- PostgreSQL (also SQL Server, spelled INCLUDE) — appends payload columns to the B-Tree leaf
      CREATE INDEX idx_users_email_covering 
      ON users (email) INCLUDE (id, role, password_hash);
      ```
-4. **Partial / Filtered Indexes**:
+   - **MySQL / SQLite have no `INCLUDE` clause**: append the projection columns to the index key instead (`ON users (email, id, role, password_hash)` on MySQL; SQLite gains the `COVERING INDEX` plan from the same key-only form). The extra key columns widen the index and join conditions must still lead, so prefer it only when the read path dominates.
+4. **Partial / Filtered Indexes** — **PostgreSQL / SQLite dialect**:
    - Save disk space and memory by indexing only the active subset of a table:
      ```sql
+     -- PostgreSQL (also SQLite, which supports the same partial-index form)
      CREATE INDEX idx_orders_unprocessed 
      ON orders (created_at) WHERE status IN ('PENDING', 'PROCESSING');
      ```
+   - **MySQL has no filtered indexes**: use a composite index whose leading column is the state discriminator (`ON orders (status, created_at)`) and keep the `WHERE` clause in the query so the range stays usable.
 
 ---
 
@@ -82,7 +87,9 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
 3. **Defense-in-Depth Policies**:
    - Structure policies to read user tenancy from validated session claims rather than client-supplied inputs:
      ```sql
-     -- Supabase / Postgres RLS policy pattern
+     -- Supabase / Postgres RLS policy pattern.
+     -- auth.uid() is Supabase Auth ONLY: on plain PostgreSQL replace it with a
+     -- per-transaction session setting such as current_setting('app.current_user_id')::uuid.
      CREATE POLICY "Users can only read documents in their workspace"
      ON documents FOR SELECT
      USING (
@@ -131,15 +138,16 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
 ---
 
 ### 5. Auditability and Deletion Semantics
-1. **Standard Audit Columns**:
+1. **Standard Audit Columns** (engine-native types shown side by side; the PostgreSQL forms are not portable):
    - Every mutable table must include:
-     - `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
-     - `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
-     - `created_by UUID REFERENCES users(id)` (if applicable)
+     - `created_at` — PostgreSQL/Supabase: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`; MySQL: `TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`; SQLite: `TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
+     - `updated_at` — same type and default as `created_at`, refreshed by the application or an engine trigger
+     - `created_by` — PostgreSQL/Supabase: `UUID REFERENCES users(id)`; MySQL/SQLite: `CHAR(36)` or the engine-native integer key of your users table (if applicable)
 2. **Soft-Delete vs Tombstoning vs Hard Delete**:
-   - **Soft-Delete (`deleted_at TIMESTAMPTZ NULL`)**:
-     - *Caution*: Soft-deletes break standard unique constraints. If using soft-deletes, define unique indexes with a partial filter:
+   - **Soft-Delete (`deleted_at` null until deletion; same type as `created_at`)**:
+     - *Caution*: Soft-deletes break standard unique constraints. If using soft-deletes, define unique indexes with a partial filter — **PostgreSQL / SQLite dialect** — or emulate it on MySQL with a nullable discriminator column kept `NULL` while live:
        ```sql
+       -- PostgreSQL (also SQLite): partial unique index
        CREATE UNIQUE INDEX uq_users_workspace_email 
        ON users (workspace_id, email) WHERE deleted_at IS NULL;
        ```

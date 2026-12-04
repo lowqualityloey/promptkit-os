@@ -17,14 +17,18 @@ Transform uncommitted workspace diffs into clean, atomic, high-signal Convention
 ## 5-Phase Commit Protocol
 
 ```text
-┌─────────────────────────────────────────────────────────────┐
-│                   PK:COMMIT LIFECYCLE                       │
-├──────────────┬──────────────┬──────────────┬────────────────┤
-│ Phase 1:     │ Phase 2:     │ Phase 3:     │ Phase 4:       │
-│ Context      │ Atomic Group │ Conventional │ Developer      │
-│ Preparation  │ & Staging    │ Message Spec │ Confirmation   │
-└──────────────┴──────────────┴──────────────┴────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                           PK:COMMIT LIFECYCLE                                │
+├──────────────┬──────────────┬──────────────┬───────────────┬─────────────────┤
+│ Phase 1:     │ Phase 2:     │ Phase 3:     │ Phase 4:      │ Phase 5:        │
+│ Context      │ Atomic Group │ Conventional │ Examples &    │ Developer       │
+│ Preparation  │ & Staging    │ Message Spec │ Rubric        │ Confirmation    │
+│              │ (+ staged    │              │ (reference    │ & Execution     │
+│              │ index scan)  │              │ only)         │                 │
+└──────────────┴──────────────┴──────────────┴───────────────┴─────────────────┘
 ```
+
+Phases 1–3 produce and inspect the commit; Phase 4 is reference material (no action); Phase 5 is the only phase that writes the commit. Staging happens exactly once, in Phase 2 — Phase 5 never re-stages.
 
 ---
 
@@ -34,6 +38,7 @@ Transform uncommitted workspace diffs into clean, atomic, high-signal Convention
 2. **Review Untracked Files**: Inspect untracked files (`??` in `git status -s`). Ensure scratch scripts or build output folders are added to `.gitignore` rather than accidentally committed.
 3. **Quality Gate Verification (Evidence-Gated Oracle Gate)**: 
    - You MUST physically execute the project verification command matching the task ceremony tier (`fast` for Level 0, `fast` + `required` for Level 1, full tiers for Level 2/3) and observe `exit code 0` before staging.
+   - These commands run against the **working tree**, not the index: when a file has staged and unstaged edits at once, a green run proves nothing about the staged subset. Either verify the exact staged snapshot separately, or state plainly that the evidence covers the working tree only and does not attest the commit's contents.
    - **Bounded Retry & Escape Hatch**: If verification fails, apply a maximum of 2 automated repairs. If prerequisites are unavailable or the 3rd attempt fails, trigger the Escape Hatch: log the blocker as a halting callout (borderless `---` + `>` blockquote by default; `[!WARNING]` only when `card-style: gfm`) and HALT immediately without staging or committing.
 
 ### Controlled & Release-Critical Work Commit Gate
@@ -67,10 +72,18 @@ If a session touched multiple layers, propose splitting into sequential commits:
 **Staging Rule**:
 Explicitly stage only the files relevant to the active atomic concern. Avoid blind `git add .` when multi-concern changes are present.
 
+Stage exactly once, here in Phase 2. Staging is local and reversible, so it does not need developer confirmation; it is also the moment the index snapshot the scans run against is fixed. Do not stage again later — if the index changes after inspection, the Phase 5 gate halts and sends you back to this phase.
+
 **Pre-Commit Secret & Hygiene Scan:**
 Run the local harness preflight first: `bash <kit>/scripts/check-harness-security.sh <project>` (PowerShell: `pwsh -File <kit>/scripts/check-harness-security.ps1 -Root <project>`), resolving `<kit>` from `PROMPTKIT.md`. Review its redacted advisory findings; missing/incomplete checks are not a clean bill of health. See `docs/HARNESS-PREFLIGHT.md` in the kit. This working-tree scan does not replace the staged-index checks below.
 
-Immediately after staging and before commit construction, perform a mandatory scan of the staged index for accidental secrets or debug probes (Time-of-Check to Time-of-Use safety):
+Immediately after staging and before commit construction, perform a mandatory scan of the staged index for accidental secrets or debug probes, and record the index identity so Phase 5 can prove nothing changed after inspection (Time-of-Check to Time-of-Use safety). These checks inspect the **staged index** (`git diff --cached`), not the working tree — with unstaged modifications present, a clean working-tree check says nothing about what would actually be committed:
+
+```bash
+git write-tree
+```
+
+Record the printed tree hash. It is the fingerprint of exactly what the commit would contain: if the index is unchanged at Phase 5, `git write-tree` reproduces this hash; if anything was staged, unstaged out of the index, or re-staged since, the hash differs, and the staged-index scans must be re-run before committing.
 
 1. **Staged Content Secret Scan** (known credential-pattern checks — advisory coverage, not proof of absence):
    From the project root, run the kit scanner for your shell:
@@ -212,16 +225,23 @@ docs(adrs): record decision to adopt UUIDv7 for primary keys
 
 1. Present the staged files and the complete proposed commit message to the developer.
 2. If multiple concerns exist, explain the proposed commit sequence.
-3. Upon developer confirmation, run the commit command:
+3. **Staged-Index Integrity Gate (TOCTOU)**: before committing, prove the index still holds what Phase 2 inspected. Recompute the fingerprint and compare it with the recorded value:
     ```bash
-    git add <staged-files>
+    git write-tree   # must equal the hash recorded in Phase 2
+    git diff --cached --stat   # must show only the reviewed files
+    ```
+    - **Identical fingerprint**: the reviewed index is what will be committed; continue.
+    - **Different fingerprint**: something was staged or unstaged after inspection. Do not commit. Return to Phase 2, re-run all three staged-index scans against the new index, record the new fingerprint, and repeat this gate.
+    - Never "fix" a mismatch by re-staging at this point: that would commit unscanned content.
+4. Upon developer confirmation, run the commit command — no staging, because the index was already verified in Phase 2 and re-verified above:
+    ```bash
     git commit -m "<subject>" -m "<body-paragraphs>"
     ```
     Exception: inside an explicitly authorized `pk:auto` run (`--until pr` / `--full`), the declared run boundary satisfies the confirmation requirement for commits within that run; commit evidence is recorded and the draft PR serves as the human review checkpoint (see Action Authority Model in `protocols/code-quality-gate.md`).
 
     **AI attribution gate** (only when `PROMPTKIT.md` declares `ai-attribution: off`): before committing, validate the exact message with `bash scripts/check-ai-attribution.sh --root . --message-file <draft>` (or `.ps1`). Exit `1` names the matched prohibited AI signature and remediation — rewrite the message, or surface the conflict with a required notice rather than silently dropping it. Read-only; the opt-in `commit-msg` hook (`scripts/install-attribution-hook.sh`) enforces the same check at commit time. A missing or `host-default` preference skips this gate.
-4. Confirm commit creation with `git log -n 1 --stat`.
-5. **Dual-Compatible Telemetry Status Card & Interactive Handoff**: Conclude the turn by displaying the status card and invoking the native interactive selection tool (skip the decorative card only when PROMPTKIT.md declares `status-cards: off`; halts still fire):
+5. Confirm commit creation with `git log -n 1 --stat`.
+6. **Dual-Compatible Telemetry Status Card & Interactive Handoff**: Conclude the turn by displaying the status card and invoking the native interactive selection tool (skip the decorative card only when PROMPTKIT.md declares `status-cards: off`; halts still fire):
    - 📊 Milestone: `M2: Core Features` `[■■■■■□□□□□]` 42% (5/12)
    - 🎯 Active: `TASK-04: Tenant CRUD` (Committed)
    - 🟢 Quality Gate: Clean (`5/5 ACs ✓` · `🔒 7 Invariants`)

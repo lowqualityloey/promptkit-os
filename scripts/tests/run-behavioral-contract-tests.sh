@@ -1030,9 +1030,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -2886,7 +2886,46 @@ assert_contains "templates/code-review-checklist.md" 'Prioritize `PROMPTKIT\.md`
 assert_contains "templates/code-review-checklist.md" 'Signals only — investigate whether the smell causes concrete' 'Review checklist frames Fowler smells as investigation signals'
 assert_contains "templates/code-review-checklist.md" 'N/A - no UI surface' 'Review checklist scopes accessibility conditionally to UI surfaces'
 
+# ---------------------------------------------------------------------------
+# Scenario BA: Workflow Audit Batch 1 (#864-#867)
+# Pins the documentation-contract fixes: data-engine PK/collision wording,
+# ambient-credential CSRF scope, WebAuthn counter semantics, commit staging
+# chronology, and the doctor read-only/--fix contract.
+# ---------------------------------------------------------------------------
+
 echo ""
+echo "📌 Scenario BA: Workflow Audit Batch 1 (#864-#867)"
+
+assert_contains "workflows/data.md" 'Opaque, non-sequential client-exposed IDs' 'Data separates CUID2 from time-sortable keys'
+assert_contains "workflows/data.md" 'deliberately [*]not[*] k-sortable' 'Data states CUID2 is not k-sortable'
+assert_contains "workflows/data.md" 'practically collision-resistant [(]collision probability is negligible, not zero[)]' 'Data replaces collision-free with collision-resistant'
+assert_contains "workflows/data.md" 'PostgreSQL / SQL Server dialect' 'Data scopes INCLUDE covering indexes to their dialects'
+assert_contains "workflows/data.md" 'MySQL / SQLite have no' 'Data names the INCLUDE-free engines'
+assert_contains "workflows/data.md" 'auth[.]uid[(][)] is Supabase Auth ONLY' 'Data scopes auth.uid() to Supabase Auth'
+assert_contains "workflows/data.md" 'SQLite: .*TEXT NOT NULL DEFAULT' 'Data gives the SQLite audit-column equivalent'
+assert_contains "workflows/auth.md" 'Ambient-credential routes are the CSRF surface' 'Auth scopes CSRF to ambient-credential routes'
+assert_contains "workflows/auth.md" 'HMAC-signed webhooks are likewise exempt' 'Auth exempts HMAC-signed webhooks from CSRF'
+assert_contains "workflows/auth.md" 'risk signal, not a cloning defense' 'Auth reframes signature counters as a risk signal'
+assert_contains "workflows/auth.md" 'legitimately report .0. on every assertion' 'Auth allows zero-counter non-counting authenticators'
+assert_contains "workflows/auth.md" 'Policy driven by the relying party' 'Auth hands counter regressions to RP policy'
+assert_contains "docs/recipes/auth-session.md" 'bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable' 'Auth recipe matches the CSRF ambient-credential scope'
+assert_contains "workflows/commit.md" 'Phase 5 is the only phase that writes the commit' 'Commit lifecycle diagram documents all five phases'
+assert_contains "workflows/commit.md" 'Stage exactly once, here in Phase 2' 'Commit stages exactly once in Phase 2'
+assert_contains "workflows/commit.md" 'Staged-Index Integrity Gate [(]TOCTOU[)]' 'Commit verifies the staged index before committing'
+assert_contains "workflows/commit.md" 'git write-tree' 'Commit fingerprints the index with git write-tree'
+assert_contains "workflows/commit.md" 'no staging, because the index was already verified' 'Commit Phase 5 no longer re-stages'
+assert_contains "workflows/doctor.md" 'Read-Only by Default, .*Is the Only Write' 'Doctor states the read-only default with --fix as the only write'
+assert_contains "workflows/doctor.md" 'append a managed host directive block that is missing' 'Doctor limits --fix to re-emitting a missing directive block'
+assert_contains "workflows/doctor.md" 'Fail-closed containment [(]v2[.]9[.]1, N01[)]' 'Doctor documents the fail-closed containment guardrails'
+assert_contains "workflows/route.md" 'Read-only-by-default audit' 'Router row matches the read-only-by-default contract'
+assert_contains "docs/WORKFLOW-MAP.md" 'is the only permitted write' 'Workflow map states the sole permitted doctor write'
+assert_not_contains "workflows/data.md" 'collision-free' 'Data no longer claims collision-free IDs'
+assert_not_contains "workflows/auth.md" 'Verify signature counters to prevent credential cloning' 'Auth no longer claims counters prevent cloning'
+assert_not_contains "workflows/commit.md" 'git add <staged-files>' 'Commit Phase 5 no longer re-stages files'
+assert_not_contains "workflows/doctor.md" 'diagnoses; it never repairs' 'Doctor no longer claims it never repairs at all'
+assert_not_contains "workflows/doctor.md" 'both read-only' 'Doctor no longer says both commands are read-only'
+
+
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="

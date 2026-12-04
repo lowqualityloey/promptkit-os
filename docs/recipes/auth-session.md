@@ -18,11 +18,11 @@ Operational security invariants and canonical implementation patterns for browse
   - **Browser**: Session tokens must be stored in `HttpOnly; Secure; SameSite=Lax` (or `Strict`) cookies. Never store session or refresh tokens in `localStorage` or `sessionStorage` (vulnerable to XSS).
   - **Machine/Mobile**: Bearer tokens are reserved for native apps, CLIs, and service accounts passing `Authorization: Bearer <token>` headers.
 - **Server-Side Signature Verification**:
-  - Route middleware and endpoints must cryptographically verify session tokens on every request. Never trust unverified client-side state or unvalidated JWT payloads.
+  - Endpoints must verify session tokens cryptographically on every request. Never trust client-side state or unvalidated JWT payloads.
 - **Single-Use Refresh & Family Revocation**:
-  - Refresh tokens must rotate on every exchange via atomic conditional consumption (single transaction or conditional write). If two concurrent requests present the same token or an already-used refresh token is presented, at most one exchange can succeed; any failed consumption triggers **Automatic Family Invalidation** revoking all sessions in that token family immediately.
-- **CSRF Defense on State Mutations**:
-  - Cookie-authenticated state mutations (`POST`, `PUT`, `DELETE`) must verify `Origin`/`Referer` headers or validate anti-CSRF tokens alongside `SameSite` cookies.
+  - Refresh tokens must rotate on every exchange via atomic conditional consumption (single transaction or conditional write). Concurrent exchange of the same token, or replay of an already-used one, lets at most one succeed; any failed consumption triggers **Automatic Family Invalidation** revoking that token family immediately.
+- **CSRF Defense on Ambient-Credential State Mutations**:
+  - Cookie-authenticated state mutations (`POST`, `PUT`, `PATCH`, `DELETE`) must verify `Origin`/`Referer` headers or validate anti-CSRF tokens alongside `SameSite` cookies. Scope this to routes where the browser attaches the credential itself; bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable (see `workflows/auth.md`).
 
 ---
 
@@ -127,10 +127,10 @@ export async function rotateRefreshToken(
 
 ## 4. Anti-Patterns & Failure Modes
 
-- **LocalStorage Tokens**: Storing auth tokens in `localStorage` invites instant XSS exfiltration.
-- **Client-Decoded Claims**: Trusting `jwt.decode()` in the browser without server cryptographic verification.
-- **Unbounded Refresh Tokens**: Non-expiring tokens without single-use rotation or revocation tables.
-- **Non-Atomic Token Exchange**: Reading `used=false`, marking used, and creating a successor in separate non-transactional awaits allows concurrent exchanges to mint multiple valid successors without triggering reuse detection.
+- **LocalStorage Tokens**: Storing auth tokens in `localStorage` invites XSS exfiltration.
+- **Client-Decoded Claims**: Trusting `jwt.decode()` in the browser without server-side verification.
+- **Unbounded Refresh Tokens**: Non-expiring tokens with no single-use rotation or revocation table.
+- **Non-Atomic Token Exchange**: Reading `used=false`, marking used, and creating a successor in separate awaits lets concurrent exchanges mint multiple successors undetected.
 - **Silent Fallback to Guest**: Masking expired tokens by silently treating users as unauthenticated rather than returning 401.
 
 ---
@@ -138,6 +138,6 @@ export async function rotateRefreshToken(
 ## 5. Verification Checklist
 
 - [ ] Auth cookies enforce `HttpOnly`, `Secure` (prod), and `SameSite=Lax/Strict`.
-- [ ] No tokens stored in `localStorage` or `sessionStorage`.
+- [ ] No tokens stored in `localStorage`/`sessionStorage`.
 - [ ] Refresh token consumption and rotation are atomic (single transaction or conditional write); concurrent exchanges cannot issue multiple successors and reuse revokes the entire family.
 - [ ] Protected endpoints reject invalid sessions with 401.
