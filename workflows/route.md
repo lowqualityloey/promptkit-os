@@ -48,7 +48,7 @@ Classify before executing any request with the PromptKit OS 4-level ceremony mod
 - **Applicability**: Conceptual questions, explanations, documentation typos, formatting, syntax lookups, and tiny non-risky single-line tweaks.
 - **Expected Behavior**: `understand → change → verify`
 - **Verification Tier**: `fast` verification only (e.g. syntax check, markdown/link check, or `tsc --noEmit`).
-- **Ceremony**: Direct execution. Zero task records, no GitHub issue required, no state tracking overhead. Single atomic commit.
+- **Ceremony**: Direct execution. Zero task records, no GitHub issue required, no state tracking overhead. A change that actually edits the tree ends in one atomic commit; an informational-only request (an answer, explanation, or diagnosis with no edits) produces **no commit at all**.
 
 ### Level 1 — Standard (Lightweight Workflow & Targeted Verification)
 - **Applicability**: Ordinary localized bug fixes, small self-contained features, or localized refactoring without schema, auth, or breaking contract risks.
@@ -67,6 +67,7 @@ Classify before executing any request with the PromptKit OS 4-level ceremony mod
 - **Expected Behavior**: `provenance → authorization → evaluation → full verify → release notes → human approval`
 - **Verification Tier**: Full test suite + release candidate evaluation (`pk:ship`) + QA review + security scan.
 - **Ceremony**: Uses full release candidate evaluation, contract impact evidence (`pk:ship`), QA review, and explicit human authorization boundaries before tagging, publishing, or deploying.
+- **Level 2 vs Level 3 boundary (public contracts)**: a public contract change is Level 2 when it is additive or non-breaking for existing clients — a new optional field, a new endpoint, or a documented deprecation with a migration window. It escalates to Level 3 when it breaks or release-couples that contract: removing or renaming a field, endpoint, status code, or error envelope existing clients depend on, or shipping any contract change as part of a tagged release or production deployment.
 
 ### Evidence-Gated Verification Matrix
 
@@ -122,6 +123,7 @@ To eliminate cognitive confusion, duplicate context loads, and conflicting instr
   - *Data Safety Check*: If the primary task touches tables or columns, enforce `workflows/data.md` Expand-Contract invariants without replacing the primary workflow.
   - *Quality Gate Check*: All primary workflows terminate at `protocols/code-quality-gate.md` for machine-verified oracle compliance.
   - *Security Check*: If auth or secrets are touched, attach `workflows/auth.md` invariants as supporting constraints.
+- **Sequential Orchestration**: `pk:auto` runs subordinate stages one after another (classify → plan → implement → verify → hand off), never two competing primary workflows at once. A concern that looks parallel is a Supporting Check, not a second primary.
 - **Rule**: Never load multiple parallel primary workflow files in a single turn. Declare `Primary: <workflow>` and list active `Supporting Checks: [<protocol/workflow>]`.
 
 4d. **JIT Stack Playbook Discovery & Injection**:

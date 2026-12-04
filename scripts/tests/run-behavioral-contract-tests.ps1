@@ -1049,8 +1049,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -2673,6 +2673,46 @@ Assert-NotContains "workflows/auth.md" 'Verify signature counters to prevent cre
 Assert-NotContains "workflows/commit.md" 'git add <staged-files>' "Commit Phase 5 no longer re-stages files"
 Assert-NotContains "workflows/doctor.md" 'diagnoses; it never repairs' "Doctor no longer claims it never repairs at all"
 Assert-NotContains "workflows/doctor.md" 'both read-only' "Doctor no longer says both commands are read-only"
+
+Write-Host "`n📌 Scenario BB: Workflow Contract Audit Batch 2 (#868-#870)" -ForegroundColor Cyan
+
+Assert-Contains "workflows/api.md" 'deterministic total order' "API requires a deterministic total order for pagination"
+Assert-Contains "workflows/api.md" 'full ordering tuple' "API cursor encodes the full ordering tuple"
+Assert-Contains "workflows/api.md" 'WHERE [(]created_at, id[)] < [(]\$cursorCreatedAt, \$cursorId[)]' "API keyset predicate carries both ordering columns"
+Assert-Contains "workflows/api.md" 'rows sharing a millisecond are skipped or returned twice' "API names the equal-timestamp skip/duplicate failure"
+Assert-NotContains "workflows/api.md" 'Use time-sortable cursor keys' "API no longer paginates on a single time key"
+Assert-Contains "workflows/perf.md" '`EXPLAIN ANALYZE` executes the statement' "Perf warns that EXPLAIN ANALYZE executes the statement"
+Assert-Contains "workflows/perf.md" 'EXPLAIN [(]ANALYZE, BUFFERS[)] UPDATE' "Perf shows the rollback-wrapped analyze form"
+Assert-Contains "workflows/perf.md" 'ROLLBACK;' "Perf rollback wrapper closes the transaction"
+Assert-Contains "workflows/perf.md" 'trap .rm -f -- "\$capture_file". EXIT INT TERM' "Perf cleans the capture file with a trap"
+Assert-Contains "workflows/perf.md" 'icacls' "Perf documents the Windows ACL hardening"
+Assert-Contains "workflows/perf.md" 'read-only statement, or on the rollback-wrapped form' "Perf Phase 2 limits analyze to read-only statements"
+Assert-Contains "workflows/checkpoint.md" 'Milestone Closeout' "Checkpoint distinguishes the milestone closeout form"
+Assert-Contains "workflows/checkpoint.md" 'dirty tree is permitted and expected' "Checkpoint permits a dirty tree for handoffs"
+Assert-Contains "workflows/checkpoint.md" 'A dirty tree is not a defect at this checkpoint' "Checkpoint Phase 3 records uncommitted state as-is"
+Assert-Contains "workflows/checkpoint.md" 'handoff_ready. [(]mid-session handoff' "Checkpoint example uses the handoff_ready state"
+Assert-NotContains "workflows/checkpoint.md" 'milestone sign-off pending' "Checkpoint example no longer records a false blocker"
+Assert-NotContains "workflows/checkpoint.md" '`tsc --noEmit` exit 0' "Checkpoint example no longer claims an unrun tsc pass"
+Assert-Contains "workflows/route.md" 'informational-only request' "Route qualifies the Level 0 commit rule"
+Assert-Contains "workflows/route.md" 'no commit at all' "Route states informational L0 produces no commit"
+Assert-Contains "workflows/route.md" 'Level 2 vs Level 3 boundary [(]public contracts[)]' "Route pins the Level 2 vs Level 3 contract boundary"
+Assert-Contains "workflows/route.md" 'Sequential Orchestration' "Route documents pk:auto sequential orchestration"
+Assert-Contains "workflows/route.md" 'never two competing primary workflows at once' "Route forbids parallel competing primary workflows"
+Assert-Contains "workflows/auto.md" 'Run test suite [(]default: 30s[)]' "Auto diagram marks the timeout as a default"
+Assert-NotContains "workflows/auto.md" 'timeout: 30s' "Auto diagram no longer states a hard timeout"
+Assert-Contains "workflows/debug.md" 'seeded and replayable' "Debug requires seeded, replayable jitter"
+Assert-Contains "workflows/debug.md" 'unseeded `Math[.]random[(][)]`' "Debug rejects unseeded Math.random jitter"
+Assert-Contains "workflows/debug.md" 'stability plus relevance' "Debug defines the smallest stable reproduction"
+Assert-Contains "workflows/debug.md" 'not proof that every line is independently load-bearing' "Debug does not demand proof for every boilerplate line"
+Assert-NotContains "workflows/debug.md" 'every remaining element is load-bearing' "Debug retires the all-elements-load-bearing bar"
+Assert-Contains "workflows/fix.md" 'never stages and never commits' "Fix states pk:fix never stages or commits"
+Assert-Contains "workflows/fix.md" 'owns staging' "Fix assigns staging to pk:commit"
+Assert-NotContains "workflows/fix.md" 'Handoff & Atomic Conventional Commit' "Fix Step 7 no longer implies committing"
+Assert-NotContains "workflows/fix.md" 'Changes staged cleanly via `pk:commit`' "Fix completion no longer requires a commit"
+Assert-Contains "workflows/refactor.md" 'Conditional Dual-Run' "Refactor marks Stage 3 as conditional"
+Assert-Contains "workflows/refactor.md" 'must migrate live production callers incrementally' "Refactor limits Stage 3 to live-caller migration"
+Assert-Contains "workflows/refactor.md" 'Long-term product feature flags are out of scope' "Refactor excludes product flags from Stage 4 cleanup"
+Assert-NotContains "workflows/refactor.md" 'Remove feature toggles, deprecation warnings' "Refactor no longer demands removing all feature toggles"
 
 
 

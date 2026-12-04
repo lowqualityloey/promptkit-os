@@ -43,17 +43,26 @@ Before analyzing code, establish a repeatable benchmark loop under controlled co
    - Treat raw profiler output as sensitive. Redirect stdout and stderr to a private, access-restricted file outside the repository; do not display or paste raw output into shared terminals, chat, tool logs, or CI logs. Redact before displaying, sharing, or saving an excerpt, then remove the raw capture (`rm -f -- "$capture_file"`, as `templates/perf-audit-template.md` spells out). On POSIX, create a private capture with `capture_file=$(mktemp "${TMPDIR:-/tmp}/promptkit-perf.XXXXXX")` (which creates an owner-only file); if `TMPDIR` is set, confirm that directory is outside the repository.
    - Run a minimal, reproducible benchmark command with output redirected to that capture:
      ```bash
-     capture_file=$(mktemp "${TMPDIR:-/tmp}/promptkit-perf.XXXXXX")
+     capture_file=$(mktemp "${TMPDIR:-/tmp}/promptkit-perf.XXXXXX")   # owner-only 0600, outside the repo
+     trap 'rm -f -- "$capture_file"' EXIT INT TERM                # cleanup even on error or early exit
      # API endpoint benchmark:
      autocannon -c 50 -d 20s http://localhost:3000/api/v1/workspaces >"$capture_file" 2>&1
 
      # Bundle size analysis:
      pnpm build --analyze >"$capture_file" 2>&1
      ```
+     `trap` removes the capture on normal exit, error, or interrupt; `mktemp` creates it owner-only, so the redaction rule below is the only remaining exposure. On Windows/PowerShell, create a private directory and restrict its ACL before writing: `$dir = Join-Path $env:TEMP "promptkit-perf-$(New-Guid)"; New-Item -ItemType Directory $dir | Out-Null; icacls $dir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null; $capture = Join-Path $dir 'capture.log'`. Remove it with `Remove-Item -Recurse -Force $dir` when done, and never write the capture into the repository or a shared/world-readable temp path.
      For a database plan, run this query through the database client with stdout and stderr redirected to `"$capture_file"`:
      ```sql
      EXPLAIN (ANALYZE, BUFFERS, TIMING, COSTS) SELECT ...;
      ```
+   - **`EXPLAIN ANALYZE` executes the statement.** It runs the query and discards the rows, so an unguarded `EXPLAIN ANALYZE` on `INSERT`, `UPDATE`, `DELETE`, or any side-effecting function performs the write. Never do it against production or unverified data. Either wrap the statement in a transaction you roll back afterwards (on a non-production target):
+     ```sql
+     BEGIN;
+     EXPLAIN (ANALYZE, BUFFERS) UPDATE ...;
+     ROLLBACK;
+     ```
+     or use plain `EXPLAIN`, which returns the plan without executing the statement. Read-only `SELECT` statements are the only form safe to analyze directly.
    - Record exact initial values: p50, p95, p99 latency, throughput (req/s), memory RSS, or bundle bytes.
 
 ---
@@ -62,7 +71,7 @@ Before analyzing code, establish a repeatable benchmark loop under controlled co
 Isolate the exact layer responsible for the degradation. Do not assume where the bottleneck lies:
 
 1. **Database & Storage Layer**:
-   - Run `EXPLAIN (ANALYZE, BUFFERS)`:
+   - Run `EXPLAIN (ANALYZE, BUFFERS)` on a read-only statement, or on the rollback-wrapped form above when the statement mutates:
      - Check for `Seq Scan` on large tables (missing composite or covering indexes).
      - Check `Buffers: shared hit vs read` (excessive disk I/O indicates un-indexed filters or un-cached working sets).
      - Check for N+1 query patterns: multiple roundtrips inside loops instead of batch fetching or joins.

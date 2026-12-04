@@ -158,7 +158,7 @@ declare -A BASELINE=(
 # Every fragment is backtick-free so the same list can be quoted literally by
 # both shells.
 POLICY_ANCHORS=(
-    'workflows/route.md|Direct execution. Zero task records|bfb62859635b83d7'
+    'workflows/route.md|Direct execution. Zero task records|33400d7a9b1552bb'
     'workflows/route.md|Natural workflow routing|164e9e3470607701'
     'workflows/route.md|Requires a Local Task Record|cef964ae7430feb8'
     'workflows/route.md|Uses full release candidate evaluation|8edb52f8602095c1'

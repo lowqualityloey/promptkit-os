@@ -43,8 +43,8 @@ Always redact credentials, tokens, passwords, auth headers, and PII before displ
 │          No red loop = No Phase 2. Do not hypothesize yet.       │
 ├──────────────────────────────────────────────────────────────────┤
 │ Phase 2: Reproduce & Minimize                                    │
-│          Cut inputs/config until every remaining item is load-   │
-│          bearing (removing it turns the loop green).             │
+│          Reduce to a smallest stable reproduction and record     │
+│          what each retained element contributes to failing.      │
 ├──────────────────────────────────────────────────────────────────┤
 │ Phase 3: Formulate Falsifiable Hypotheses                        │
 │          3-5 ranked predictions: "If X is cause, changing Y..."  │
@@ -91,7 +91,7 @@ Construct a feedback loop using the first viable option from this hierarchy:
 - **Speed**: Target execution in < 3 seconds (skip unrelated init, narrow test scope).
 - **Sharpness**: Assert the exact user-reported symptom, not merely "didn't crash".
 - **Determinism**: For flaky or race condition bugs, increase reproduction rate (loop trigger 100x, add load, narrow timing windows).
-- **Concurrency Chaos Jitter**: For intermittent async or race-condition defects, widen the timing window by injecting random micro-delay jitter (`await new Promise(r => setTimeout(r, Math.random() * 50))`) or executing parallel stress loops (`Promise.all(Array.from({length: 50}, ...))`) until reproduction is 100% deterministic. **Stress-safety bound**: escalate stress volume only when the defect remains intermittent and the target is safe and permitted to stress — never against production, paid or rate-limited third-party APIs, or shared environments.
+- **Concurrency Chaos Jitter (seeded and replayable)**: For intermittent async or race-condition defects, widen the timing window with a **recorded delay schedule**, not blind randomness. Prefer deterministic barriers first (`await Promise.all([...])`, explicit ordering promises, a fixed interleaving table); when jitter is genuinely needed, seed it and log the seed so a failing run replays exactly — e.g. `const jitter = mulberry32(seed); await new Promise(r => setTimeout(r, Math.floor(jitter() * 50)))` — and re-run with the recorded seed before declaring the reproduction deterministic. Do **not** use unseeded `Math.random()` in a reproduction loop: it makes the failure unreplayable and the evidence worthless. Parallel stress loops (`Promise.all(Array.from({length: 50}, ...))`) are allowed under the same seeding rule. **Stress-safety bound**: escalate stress volume only when the defect remains intermittent and the target is safe and permitted to stress — never against production, paid or rate-limited third-party APIs, or shared environments.
 
 #### Phase 1 Completion Gate
 - [ ] You have identified **one single command** (script path, test run, or curl).
@@ -105,10 +105,10 @@ Construct a feedback loop using the first viable option from this hierarchy:
 
 1. **Verify Exact Symptom**:
    - Confirm the failure mode matches what the user described (correct error message, expected status code, exact visual glitch), not a nearby unrelated error.
-2. **Minimize to Load-Bearing Core**:
-   - Strip away inputs, parameters, callers, database rows, configuration, and middleware **one at a time**.
-   - Re-run the Phase 1 loop after each reduction.
-   - Stop when **every remaining element is load-bearing**: removing any single remaining line, parameter, or dependency causes the loop to pass (turn green).
+2. **Minimize to a Smallest Stable Reproduction**:
+   - The bar is **stability plus relevance**, not proof that every line is independently load-bearing. A reproduction qualifies when it (a) fails with the exact reported symptom, (b) produces the same failure on three consecutive runs — or a recorded failure rate for a genuinely nondeterministic bug — and (c) exercises the real code path at the suspected seam rather than a stub that bypasses it.
+   - Strip away inputs, parameters, callers, database rows, configuration, and middleware **one at a time**, re-running the Phase 1 loop after each reduction. Keep required scaffolding (bootstrap, schema setup, fixture loading, imports) without proving each line individually necessary: it exists to reach the defect, not to cause it.
+   - Stop when every remaining **task-relevant** element is load-bearing: removing it either turns the loop green or replaces the reported failure with a different one. Record what was removed and what each retained element contributes.
 
 ---
 
@@ -202,7 +202,7 @@ Before closing the debugging session:
 | :--- | :--- | :--- |
 | **Shotgun Debugging** | Changing random lines hoping an error disappears. | Halt. Build a tight feedback loop and rank 3 hypotheses first. |
 | **Symptom Masking** | Wrapping errors in empty `try/catch` or slapping `?.` null-coalescing. | Identify *why* the value was null via the 5 Whys. |
-| **Un-minimized Repro** | Debugging against huge databases or full UI stacks with 50 moving parts. | Cut inputs/config until every remaining line is load-bearing. |
+| **Un-minimized Repro** | Debugging against huge databases or full UI stacks with 50 moving parts. | Reduce to a smallest stable reproduction; strip task-irrelevant inputs and config. |
 | **Untagged Probe Leaks** | Scattering ad-hoc `console.log` lines that accidentally get committed. | Mandate `[DEBUG-xxxx]` prefixes and run grep before committing. |
 | **Shallow Seam Mocking** | Writing a unit test that mocks out the exact faulty subsystem. | Write the test at the integration boundary where the defect actually manifested. |
 | **Destructive Resets** | Running `DROP`, `TRUNCATE`, or `rm -rf` without explicit approval. | Trigger mandatory STOP AND VERIFY procedure. |
