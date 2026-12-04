@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-04 at `94a5a4c`, the #876 pre-v2.10.1 consistency pass (MySQL generated soft-delete discriminator in `data.md`, the auth-recipe cookie ladder and CSRF scope, the Level 2/Level 3 contract boundary across nine surfaces, the `pk:doctor --fix` wording, universal UI gate precision in `design-system.md`, and the canonical review axes in `subagent-delegation.md`); directives stay 2,383 Balanced and 1,440 Lite, the batch moved the full workflow set 133,976 → 134,578 tok (+602) and core-six 37,742 → 37,790 tok (+48), with `pk:fix` at 11,722/10,779 tok and `pk:plan` at 21,483/20,540 tok, and the previous anchor was `0a83a2b` (#871 workflow contract audit); the `pk:ship` payload 18,270/17,327 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, and the Level 3 ceremony at 13,847 tok / band 14,826–19,327 are unchanged (review checklist 1,534 → 1,581 tok). Prior anchor `b52e64f` (#855); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-04 at `94a5a4c`, the #876 pre-v2.10.1 consistency pass (MySQL generated soft-delete discriminator in `data.md`, the auth-recipe cookie ladder and CSRF scope, the Level 2/Level 3 contract boundary across nine surfaces, the `pk:doctor --fix` wording, universal UI gate precision in `design-system.md`, and the canonical review axes in `subagent-delegation.md`); directives stay 2,383 Balanced and 1,440 Lite, the batch moved the full workflow set 133,976 → 134,582 tok (+606) and core-six 37,742 → 37,794 tok (+52), with `pk:fix` at 11,722/10,779 tok and `pk:plan` at 21,483/20,540 tok, and the previous anchor was `0a83a2b` (#871 workflow contract audit); the `pk:ship` payload 18,270/17,327 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, and the Level 3 ceremony at 13,847 tok / band 14,826–19,327 are unchanged (review checklist 1,534 → 1,581 tok). Prior anchor `b52e64f` (#855); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (134,578 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (134,582 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -40,8 +40,8 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
-| Core-six Lite subset | 6 | **37,790 tok** |
-| Full workflow set | 26 | **134,578 tok** |
+| Core-six Lite subset | 6 | **37,794 tok** |
+| Full workflow set | 26 | **134,582 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 

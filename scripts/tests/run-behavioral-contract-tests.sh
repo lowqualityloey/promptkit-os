@@ -3064,6 +3064,10 @@ assert_contains "protocols/subagent-delegation.md" "Fowler.s 12 code smells [(]a
 assert_not_contains "protocols/subagent-delegation.md" 'Spec Fidelity vs Fowler Code Smells' "Delegation no longer invents the non-canonical axis pair"
 assert_not_contains "protocols/subagent-delegation.md" 'Subagent 2 [(]Technical Standards[)]' "Delegation no longer labels Axis 2 Technical Standards"
 
+assert_contains "workflows/route.md" 'breaking or release-coupled public contract/API changes' "Route Level 3 applicability names breaking or release-coupled contracts"
+assert_not_contains "workflows/route.md" 'high-impact public contract/API changes' "Route no longer uses the vague high-impact wording"
+assert_contains "protocols/subagent-delegation.md" 'including substantial multi-subsystem PRs, which classify as Level 2[+] under' "Delegation matrix admits multi-subsystem PRs at Level 2+"
+assert_not_contains "protocols/subagent-delegation.md" 'For a substantial Level 2/3 pull request' "Delegation Pattern B no longer gates on an unqualified substantial PR"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

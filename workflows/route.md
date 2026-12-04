@@ -63,7 +63,7 @@ Classify before executing any request with the PromptKit OS 4-level ceremony mod
 - **Ceremony**: Requires a Local Task Record at `docs/tasks/<task-id>.md` and formal specification (`pk:plan`, `pk:data`, `pk:auth`, `pk:api`). The Task Record is authoritative for scope, acceptance criteria, dependencies, non-goals, and verification conditions before implementation begins.
 
 ### Level 3 — Release-Critical (Full Provenance & Evaluation)
-- **Applicability**: Release candidates, production deployments, high-impact public contract/API changes, tag generation, or critical security updates.
+- **Applicability**: Release candidates, production deployments, breaking or release-coupled public contract/API changes, tag generation, or critical security updates.
 - **Expected Behavior**: `provenance → authorization → evaluation → full verify → release notes → human approval`
 - **Verification Tier**: Full test suite + release candidate evaluation (`pk:ship`) + QA review + security scan.
 - **Ceremony**: Uses full release candidate evaluation, contract impact evidence (`pk:ship`), QA review, and explicit human authorization boundaries before tagging, publishing, or deploying.
