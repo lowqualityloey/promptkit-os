@@ -1030,9 +1030,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -2924,6 +2924,55 @@ assert_not_contains "workflows/auth.md" 'Verify signature counters to prevent cr
 assert_not_contains "workflows/commit.md" 'git add <staged-files>' 'Commit Phase 5 no longer re-stages files'
 assert_not_contains "workflows/doctor.md" 'diagnoses; it never repairs' 'Doctor no longer claims it never repairs at all'
 assert_not_contains "workflows/doctor.md" 'both read-only' 'Doctor no longer says both commands are read-only'
+
+# ---------------------------------------------------------------------------
+# Scenario BB: Workflow Contract Audit Batch 2 (#868-#870)
+# Pins the cursor total-order contract, the EXPLAIN ANALYZE execution guardrail,
+# milestone-closeout vs mid-session checkpoints, the Level 0 commit qualifier,
+# the Level 2/3 contract boundary, pk:auto sequencing, seeded jitter, pk:fix
+# handoff ownership, and conditional Strangler Fig / transitional-toggle cleanup.
+# ---------------------------------------------------------------------------
+
+echo ""
+echo "📌 Scenario BB: Workflow Contract Audit Batch 2 (#868-#870)"
+
+assert_contains "workflows/api.md" 'deterministic total order' 'API requires a deterministic total order for pagination'
+assert_contains "workflows/api.md" 'full ordering tuple' 'API cursor encodes the full ordering tuple'
+assert_contains "workflows/api.md" 'WHERE [(]created_at, id[)] < [(]\$cursorCreatedAt, \$cursorId[)]' 'API keyset predicate carries both ordering columns'
+assert_contains "workflows/api.md" 'rows sharing a millisecond are skipped or returned twice' 'API names the equal-timestamp skip/duplicate failure'
+assert_not_contains "workflows/api.md" 'Use time-sortable cursor keys' 'API no longer paginates on a single time key'
+assert_contains "workflows/perf.md" '`EXPLAIN ANALYZE` executes the statement' 'Perf warns that EXPLAIN ANALYZE executes the statement'
+assert_contains "workflows/perf.md" 'EXPLAIN [(]ANALYZE, BUFFERS[)] UPDATE' 'Perf shows the rollback-wrapped analyze form'
+assert_contains "workflows/perf.md" 'ROLLBACK;' 'Perf rollback wrapper closes the transaction'
+assert_contains "workflows/perf.md" 'trap .rm -f -- "\$capture_file". EXIT INT TERM' 'Perf cleans the capture file with a trap'
+assert_contains "workflows/perf.md" 'icacls' 'Perf documents the Windows ACL hardening'
+assert_contains "workflows/perf.md" 'read-only statement, or on the rollback-wrapped form' 'Perf Phase 2 limits analyze to read-only statements'
+assert_contains "workflows/checkpoint.md" 'Milestone Closeout' 'Checkpoint distinguishes the milestone closeout form'
+assert_contains "workflows/checkpoint.md" 'dirty tree is permitted and expected' 'Checkpoint permits a dirty tree for handoffs'
+assert_contains "workflows/checkpoint.md" 'A dirty tree is not a defect at this checkpoint' 'Checkpoint Phase 3 records uncommitted state as-is'
+assert_contains "workflows/checkpoint.md" 'handoff_ready. [(]mid-session handoff' 'Checkpoint example uses the handoff_ready state'
+assert_not_contains "workflows/checkpoint.md" 'milestone sign-off pending' 'Checkpoint example no longer records a false blocker'
+assert_not_contains "workflows/checkpoint.md" '`tsc --noEmit` exit 0' 'Checkpoint example no longer claims an unrun tsc pass'
+assert_contains "workflows/route.md" 'informational-only request' 'Route qualifies the Level 0 commit rule'
+assert_contains "workflows/route.md" 'no commit at all' 'Route states informational L0 produces no commit'
+assert_contains "workflows/route.md" 'Level 2 vs Level 3 boundary [(]public contracts[)]' 'Route pins the Level 2 vs Level 3 contract boundary'
+assert_contains "workflows/route.md" 'Sequential Orchestration' 'Route documents pk:auto sequential orchestration'
+assert_contains "workflows/route.md" 'never two competing primary workflows at once' 'Route forbids parallel competing primary workflows'
+assert_contains "workflows/auto.md" 'Run test suite [(]default: 30s[)]' 'Auto diagram marks the timeout as a default'
+assert_not_contains "workflows/auto.md" 'timeout: 30s' 'Auto diagram no longer states a hard timeout'
+assert_contains "workflows/debug.md" 'seeded and replayable' 'Debug requires seeded, replayable jitter'
+assert_contains "workflows/debug.md" 'unseeded `Math[.]random[(][)]`' 'Debug rejects unseeded Math.random jitter'
+assert_contains "workflows/debug.md" 'stability plus relevance' 'Debug defines the smallest stable reproduction'
+assert_contains "workflows/debug.md" 'not proof that every line is independently load-bearing' 'Debug does not demand proof for every boilerplate line'
+assert_not_contains "workflows/debug.md" 'every remaining element is load-bearing' 'Debug retires the all-elements-load-bearing bar'
+assert_contains "workflows/fix.md" 'never stages and never commits' 'Fix states pk:fix never stages or commits'
+assert_contains "workflows/fix.md" 'owns staging' 'Fix assigns staging to pk:commit'
+assert_not_contains "workflows/fix.md" 'Handoff & Atomic Conventional Commit' 'Fix Step 7 no longer implies committing'
+assert_not_contains "workflows/fix.md" 'Changes staged cleanly via `pk:commit`' 'Fix completion no longer requires a commit'
+assert_contains "workflows/refactor.md" 'Conditional Dual-Run' 'Refactor marks Stage 3 as conditional'
+assert_contains "workflows/refactor.md" 'must migrate live production callers incrementally' 'Refactor limits Stage 3 to live-caller migration'
+assert_contains "workflows/refactor.md" 'Long-term product feature flags are out of scope' 'Refactor excludes product flags from Stage 4 cleanup'
+assert_not_contains "workflows/refactor.md" 'Remove feature toggles, deprecation warnings' 'Refactor no longer demands removing all feature toggles'
 
 
 echo "📊 Behavioral Contract Verification Summary"

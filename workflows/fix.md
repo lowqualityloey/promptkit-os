@@ -43,7 +43,7 @@ Before applying any fix, classify the task using the PromptKit OS ceremony model
 │ Step 4: Surgical Fix Implementation                        │
 │ Step 5: Detour Entry, Failure Classification & Restore     │
 │ Step 6: Evidence-Gated Verification & Escape Hatch         │
-│ Step 7: Handoff & Atomic Conventional Commit               │
+│ Step 7: Handoff to Review & Commit                          │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -142,13 +142,13 @@ Before writing or editing code:
 
 ---
 
-### Step 7: Handoff & Atomic Conventional Commit
+### Step 7: Handoff to Review & Commit
 
-Once verified, hand off to downstream workflows. `pk:route` owns the canonical sequence; this workflow follows it rather than replacing it:
+**Completion definition**: `pk:fix` is complete when the fix is verified and the working tree is review-ready — not when a commit exists. `pk:fix` never stages and never commits; staging and commit-message authorship belong to `pk:commit`, and the audit belongs to `pk:review`. `pk:route` owns the canonical sequence; this workflow follows it rather than replacing it:
 
 - **Pre-commit review (`pk:review` → `pk:commit`)**: the canonical sequence for Level 2 and Level 3 controlled changes. Complete the review audit across Spec Fidelity and Technical Standards on the resolved working-tree or staged diff — select the mode per `pk:review` — before creating the commit.
-- **`pk:commit`**: Stage single-concern files and format atomic Conventional Commit (`fix(scope): concise summary`). Include root cause context in commit body.
-- **Post-commit branch/PR review**: reviewing an already-committed local or PR branch. On Level 1 fixes where `pk:fix` committed earlier, an optional post-commit `pk:review` re-audit applies instead of rewriting history; this is a Level-1-only exception to the router's `pk:review` → `pk:commit` order, recorded in the commit or PR evidence.
+- **`pk:commit`**: owns staging. It stages the single-concern files and formats the atomic Conventional Commit (`fix(scope): concise summary`) with root cause context in the body. Never perform that staging inside `pk:fix`.
+- **Post-commit branch/PR review**: reviewing an already-committed local or PR branch. On Level 1 fixes committed through `pk:commit` before review ran, an optional post-commit `pk:review` re-audit applies instead of rewriting history; this is a Level-1-only exception to the router's `pk:review` → `pk:commit` order, recorded in the commit or PR evidence.
 - **`pk:pr`**: Compile test evidence and update PR description.
 - **`pk:ship`**: Evaluate candidate for production release if Level 3 Release-Critical.
 - **`pk:debug`**: Hand off immediately if the fix fails or reveals an unknown deeper defect.
@@ -162,5 +162,5 @@ Once verified, hand off to downstream workflows. `pk:route` owns the canonical s
 - [ ] Minimal surgical fix applied without unrelated scope creep.
 - [ ] Verification required by the task's ceremony level passes (Step 6 `fast` / `required` / `extended` tiers). Regression test added when the defect is behaviorally testable and an appropriate test seam exists.
 - [ ] Detour bookkeeping (Step 5) satisfied when this fix ran mid-task: parent continuation captured before the detour, failure classified into exactly one verdict, detour verification recorded, and the parent's next action and remaining acceptance criteria restored on exit — or the blocker, pending stop condition, and resume condition recorded when unresolved.
-- [ ] Changes staged cleanly via `pk:commit` with atomic Conventional Commit message.
+- [ ] Handoff is explicit: the diff is review-ready and `pk:review` / `pk:commit` are named as the next steps. No staging or commit is performed by `pk:fix`; the atomic Conventional Commit belongs to `pk:commit`.
 - [ ] **Dual-Compatible Telemetry Status Card**: Conclude with a 3-line telemetry status card (`> 📊 **Milestone**: ... \n> 🎯 **Active**: ... \n> 🟢 **Quality Gate**: ...`). Add a `> [!TIP]` recommending `pk:commit` or downstream verification only when no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active. Every human callout block must include an explicit action hint (`👉 Reply: Type '...'` or `👉 Action: Press Enter to accept Option 1 ...`). When multiple next steps exist, invoke native interactive selection tools (e.g. `ask_question`) as your final tool call with Option 1 `(Recommended)` so the developer can navigate with arrow keys and confirm with `Enter`. If PROMPTKIT.md declares `status-cards: off`, skip the decorative card; halts still fire. Bounded to closed-set operational choices: for open intent questions (MVP scope, architecture direction, auth or deployment needs), ask in the context window instead — see the Picker routing rule in `workflows/plan.md`.

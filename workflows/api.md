@@ -80,22 +80,20 @@ Never return ad-hoc strings or inconsistent error formats. All applicable `4xx` 
 
 ### 3. Pagination, Filtering, and Sorting
 1. **Cursor-Based Pagination (Default for Feeds & Large Datasets)**:
-   - Use time-sortable cursor keys (`createdAt` or ID) instead of offset limits:
+   - Paginate on a **deterministic total order** with a stable, unique tie-breaker: `(createdAt, id)` for time-ordered feeds, never `createdAt` alone. The cursor is an opaque token that encodes the **full ordering tuple** of the last row returned:
      ```typescript
-     // Query Parameters
-     // GET /api/v1/documents?limit=25&cursor=doc_01h8x4v...
-     
+     // ORDER BY created_at DESC, id DESC
+     // Cursor payload: { createdAt: "2026-01-01T00:00:00Z", id: "doc_01h8x4v..." }
+     // GET /api/v1/documents?limit=25&cursor=eyJjcmVhdGVkQXQiOi...
+     //
+     // Next page: WHERE (created_at, id) < ($cursorCreatedAt, $cursorId)
      // Response Payload
      {
        "data": [ ... ],
-       "pagination": {
-         "limit": 25,
-         "hasMore": true,
-         "nextCursor": "doc_01h8x9p..."
-       }
+       "pagination": { "limit": 25, "hasMore": true, "nextCursor": "eyJjcmVhdGVkQXQiOi..." }
      }
      ```
-   - Benefit: Eliminates missing or duplicated records when items are inserted while a user scrolls.
+   - **Equal timestamps are the failure mode**: a non-unique sort key makes the order non-deterministic, so rows sharing a millisecond are skipped or returned twice at page boundaries. Encoding `id` in the cursor keeps the order total and the sequence stable while new rows are inserted.
 2. **Offset-Based Pagination**:
    - Use `page` and `pageSize` strictly for traditional administrative tables requiring page number navigation.
 3. **Structured Query Filters & Sorters**:

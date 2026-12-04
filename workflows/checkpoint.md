@@ -9,7 +9,8 @@ Eliminate AI context window degradation, token lag, and instruction drift during
 ---
 
 ## Preconditions & When to Checkpoint
-- **Milestone Completion**: A project milestone, epic, or major feature phase has completed; state must be synchronized to `docs/STATE.md` and working changes staged/committed before advancing to the next milestone.
+- **Milestone Closeout** (advancing to the next milestone): a project milestone, epic, or major feature phase has completed. State must be synchronized to `docs/STATE.md` and the completed work **staged and committed before advancing** — the tree carried forward is clean, and the record shows what shipped. This is the only checkpoint form that requires a commit.
+- **Dirty-Tree Rule (Mid-Session / Handoff Checkpoints)**: at every non-closeout trigger below, a **dirty tree is permitted and expected**. Record exactly what is uncommitted — modified, staged, and untracked files, and why they are intentional — and do not stage or commit merely to satisfy the checkpoint. The receiver resumes from the recorded state, not from a commit.
 - **Context Saturation**: The active chat session has exceeded 20-30 turns, or the assistant is exhibiting token lag or memory drift.
 - **Task Switch / Boundary**: The developer is switching tasks, ending work for the day, or handing off to another engineer or agent.
 
@@ -156,6 +157,7 @@ The Preliminary SemVer Candidate is not an Approved Release Version. A checkpoin
 ### Phase 3: Pre-Handover Hygiene Scan
 
 Record the complete workspace state before switching sessions, including intentional uncommitted changes:
+- **A dirty tree is not a defect at this checkpoint.** This is the mid-session/handoff form: capture uncommitted work exactly as it stands instead of tidying it into a commit. Only a milestone-closeout checkpoint requires the completed work to be committed first (see Preconditions).
 - Verify no secrets (`.env`, tokens) were left untracked in working files.
 - Verify whether temporary debug logging probes (`[DEBUG-xxxx]`) need cleanup or are intentionally active for the next turn.
 - If there are uncommitted changes that represent a stable milestone, suggest running `pk:commit` before starting the new session; otherwise preserve them explicitly in the checkpoint record.
@@ -300,7 +302,7 @@ Read the canonical records above, reconcile any discrepancy, and confirm before 
 
 - 📊 Milestone: M2: Auth & Invitations `[■■■■■■■■□□]` 8/10 (80%) — source: `docs/STATE.md`
 - 🎯 Active: TASK-304-invite-verification (In Progress)
-- 🟢 Quality Gate: 12 passed, 0 failed · `tsc --noEmit` exit 0
+- 🟢 Quality Gate: 12 passed, 0 failed · `tsc --noEmit` not run this session (see §4)
 
 ---
 > ### 💡NEXT STEPS (Type number & Enter):
@@ -318,23 +320,23 @@ Ordinary task, so the optional release-evaluation fragment (§7) is omitted — 
 - **Task ID**: `TASK-304-invite-verification`
 - **Task Record (canonical)**: `docs/tasks/TASK-304-invite-verification.md` · **Specification**: `docs/auth/email-verification-matrix.md`
 - **Checkpoint / Handoff Records**: `docs/tasks/TASK-304-invite-verification.checkpoint-1.md` · no handoff record yet
-- **Approval Boundary**: human approved the `email_verified_at` migration and the 403 barrier shape in `docs/tasks/TASK-304-invite-verification.md` §1; the M2 milestone sign-off is **not** granted, so no commit or PR action is authorized.
+- **Approval Boundary**: human approved the `email_verified_at` migration and the 403 barrier shape in `docs/tasks/TASK-304-invite-verification.md` §1; the M2 milestone sign-off is **not** granted, so no commit or PR action is authorized until `AC-2`/`AC-3` are complete and the sign-off is reviewed.
 - **Sender → Intended Receiver**: `Antigravity (executor)` → `fresh session`
 - **Branch / Validated Revision**: `feature/email-verification` @ `9312b1a`
 - **Changed Files**: `db/migrations/20260906_add_email_verified_at.sql` (committed at `9312b1a`), `docs/auth/email-verification-matrix.md` (committed), `tests/auth/verify-email.test.ts` (committed), `src/server/actions/invite.ts` (uncommitted, untouched)
 
 ## 2. Objective, Milestone, and Execution State
 - **Milestone / Objective**: M2: Auth & Invitations — unverified invitees are rejected at the server action.
-- **Execution State**: `awaiting_review`
+- **Execution State**: `handoff_ready` (mid-session handoff, not a milestone closeout)
 - **Completed**: migration `email_verified_at` added; auth matrix updated; unit tests added.
 - **Remaining**: `AC-2` — enforce the barrier inside `inviteUser`; `AC-3` — integration test for the 403 path.
 - **Acceptance Criteria**: `AC-2` server rejects unverified invitees; `AC-3` `tests/auth/invite-verification.test.ts` asserts `ERR_EMAIL_UNVERIFIED`.
 - **Locked Technical Invariants (Do Not Undo)**: unverified users receive 403 `ERR_EMAIL_UNVERIFIED`; verification reads the server session, never client props.
 
 ## 3. Blockers, Pending Human Actions, and Resume Condition
-- **Blockers and Resume Conditions**: milestone sign-off pending — owner: human approver; evidence: `docs/tasks/TASK-304-invite-verification.md` §5 `awaiting_review`.
-- **Pending Human Actions**: decide the M2 milestone sign-off.
-- **Resume Condition**: the human accepts the recorded migration and matrix, or names a change; until then no commit, PR, or milestone advance.
+- **Blockers and Resume Conditions**: none identified — nothing blocks the next action. Resume requires the Receiver Validation below to pass against `9312b1a` with `src/server/actions/invite.ts` uncommitted.
+- **Pending Human Actions**: M2 milestone sign-off — due only after `AC-3` passes; it does not gate the next implementation step.
+- **Resume Condition**: receiver confirms the revision and the four changed files; the session may then implement `AC-2` but must not commit, open a PR, or advance the milestone.
 - **Scope and Approval Constraints**: stay inside `docs/tasks/TASK-304-invite-verification.md` scope; the 403 contract change needs a Scope Change Record, not an inline edit.
 
 ## 4. Verification Evidence
@@ -350,7 +352,7 @@ Ordinary task, so the optional release-evaluation fragment (§7) is omitted — 
 - [ ] **Revision**: workspace is at `9312b1a` with `invite.ts` uncommitted, or the difference is recorded.
 - [ ] **Changed files**: the four files above match the working tree.
 - [ ] **Acceptance and invariants**: `AC-2`/`AC-3` and the 403 contract are understood.
-- [ ] **Blockers**: sign-off is still pending and the resume condition is unchanged.
+- [ ] **Blockers**: none recorded, and the milestone sign-off is still a pending human action rather than a precondition for `AC-2`.
 - [ ] **Next action**: the single `inviteUser` barrier action is accepted without scope expansion.
 ```
 ````

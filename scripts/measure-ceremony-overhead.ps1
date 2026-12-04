@@ -115,7 +115,7 @@ $Baseline = [ordered]@{
 # Every fragment is backtick-free so the same list can be quoted literally by
 # both shells.
 $PolicyAnchors = @(
-    @{ File = "workflows/route.md"; Phrase = "Direct execution. Zero task records"; Hash = "bfb62859635b83d7" },
+    @{ File = "workflows/route.md"; Phrase = "Direct execution. Zero task records"; Hash = "33400d7a9b1552bb" },
     @{ File = "workflows/route.md"; Phrase = "Natural workflow routing"; Hash = "164e9e3470607701" },
     @{ File = "workflows/route.md"; Phrase = "Requires a Local Task Record"; Hash = "cef964ae7430feb8" },
     @{ File = "workflows/route.md"; Phrase = "Uses full release candidate evaluation"; Hash = "8edb52f8602095c1" },

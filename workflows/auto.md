@@ -194,7 +194,7 @@ The authorization checkpoint must remain resolvable after `docs/STATE.md` compac
                                   │
                                   ▼ (Micro-checkpoint to docs/STATE.md)
                    [ Phase 4: Test Oracle & Remediation ]
-                   Run test suite (timeout: 30s)
+                   Run test suite (default: 30s)
                                   │
                        All tests passing?
                        ├── No (Strikes 1-2) ──> Surgical pk:fix (Source only)

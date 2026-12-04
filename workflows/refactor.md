@@ -46,9 +46,9 @@ This workflow covers code-changing structural refactors at Levels 1–3. Level 0
 │          Map prerequisite dependencies. If a change breaks  │
 │          the build, REVERT immediately and fix the blocker. │
 ├─────────────────────────────────────────────────────────────┤
-│ Stage 3: Strangler Fig Seam (Parallel Dual-Run)             │
-│          Build the new implementation behind an interface   │
-│          adapter alongside legacy code. Avoid big-bangs.    │
+│ Stage 3: Strangler Fig Seam (Conditional Dual-Run)          │
+│          Only for incremental migration of live callers.    │
+│          Adapter alongside legacy; never a big-bang.        │
 ├─────────────────────────────────────────────────────────────┤
 │ Stage 4: Zero-Diff Verification & Dead Code Elimination     │
 │          Assert output parity against the Golden Master;    │
@@ -92,8 +92,11 @@ Large refactorings fail when agents attempt to change everything at once. Use th
 3. **Execute Prerequisites First**: Refactor the leaf prerequisite, verify all tests pass, and commit atomically (`pk:commit`). These Mikado intermediate commits are execution checkpoints under the task's authorized execution boundary, not a substitute for review; keep working-tree and final-branch review explicit for the task's ceremony level before `pk:pr`.
 4. **Retry the Target**: Return to the parent transformation now that the blocker has been cleanly separated. Bound the recursion: maximum 3 prerequisite levels per target and 2 retries of the same target — a third failure halts with the canonical `> [!WARNING]` `### 🚫BLOCKED:` callout per `protocols/telemetry-cards.md` and the Mikado graph recorded as evidence.
 
-### Stage 3: Strangler Fig Seam (Parallel Implementation)
-For multi-file or cross-module refactors, never execute a destructive "big-bang" overwrite:
+### Stage 3: Strangler Fig Seam (Conditional Dual-Run)
+
+Apply this stage **only when the refactor must migrate live production callers incrementally** — a deployed public interface, a data shape external consumers read, or a module used across independently released services. Skip it for internal code with a single call site, code not yet deployed, or a change contained in one deployable unit: after Stage 1 pins behavior, those go straight to Stage 4.
+
+When it does apply, never execute a destructive "big-bang" overwrite:
 
 1. **Define the Interface / Port**:
    - Create a clean abstraction (e.g. `interface OrderRepository` or `type PaymentAdapter`).
@@ -115,9 +118,9 @@ For multi-file or cross-module refactors, never execute a destructive "big-bang"
 1. **Assert Behavioral Invariants**:
    - Run the Golden Master / Characterization suite against the refactored code.
    - Verify that output diff is strictly zero.
-2. **Purge Transitional Infrastructure**:
-   - Remove feature toggles, deprecation warnings, and transitional adapter shims.
-   - Delete the legacy implementation files.
+2. **Purge Refactoring Transitional Infrastructure**:
+   - Remove the temporary toggles, adapters, deprecation shims, and legacy implementations **this refactor introduced**.
+   - **Long-term product feature flags are out of scope.** A flag that stages a user-facing rollout, entitlement, or experiment is a product decision with its own lifecycle; deleting it here would remove a capability rather than dead code. Distinguish by intent: if removing it eliminates a user-facing behavior, it is a product flag, not refactoring scaffolding.
 3. **Static Analysis & Typecheck**:
    - Run linter and typechecker (`tsc --noEmit`, `mypy`, `cargo check`) to ensure no orphan exports or unused variables remain.
 4. **Commit Atomically**:
@@ -163,5 +166,5 @@ Before closing a `pk:refactor` task, verify:
 - [ ] **Atomic Green Commits**: Every intermediate commit built and passed tests cleanly (Mikado compliance).
 - [ ] **Code Simplification Enforced**: Flattened pass-through indirection, collapsed single-implementation abstractions, and linearized nested conditionals with guard clauses.
 - [ ] **No Opportunistic Bug Fixes**: Any unrelated defects spotted were filed separately, not mixed into the refactoring diff.
-- [ ] **No Dead Code**: Obsolete functions, unused imports, and transitional feature toggles have been completely removed.
+- [ ] **No Dead Code**: Obsolete functions, unused imports, and the *refactoring* toggles, adapters, and shims introduced by this change are fully removed — long-term product feature flags are explicitly out of scope.
 - [ ] **Clean Lint & Typecheck**: Zero new linter warnings, zero loose `any` casts, and 100% typecheck pass.
