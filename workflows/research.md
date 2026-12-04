@@ -73,6 +73,9 @@ Evaluate 2 to 4 realistic options, always including the baseline:
 ### Step 3: Multi-Vector Comparative Matrix
 Audit all candidates across engineering dimensions:
 
+> [!NOTE]
+> **Illustrative cells, not evidence.** The figures below — star counts such as `50k+ stars`, license labels such as `Approved (Apache 2.0)`, and migration estimates such as `2-3 days per engineer` — are placeholders showing the shape of the matrix. Replace each with a cited source plus access date, or label it explicitly as an estimate or unverified. An uncited figure is an unverified claim, not a finding.
+
 | Evaluation Dimension | Candidate A (Baseline) | Candidate B: [Name] | Candidate C: [Name] |
 | :--- | :--- | :--- | :--- |
 | **Type Safety & DX** | Partial / Manual | End-to-end inferred | High / Strict |

@@ -44,7 +44,7 @@ Phases 1–2 are passive discovery (manifests, runners, existing checks). Phase 
 3. Greenfield (zero tests): record `N/A - no existing suite` and proceed to interview.
 
 ### Phase 2: Interview (Type-B, budgeted)
-1. Ask the operator for the 3–7 behaviors that prove the app works.
+1. Ask the operator for the 3–7 behaviors that prove the app works. A small library, single-purpose CLI, or tiny prototype that genuinely exposes fewer than three meaningful behaviors may instead document **1–2 deterministic checks with explicit rationale in the verification map** — do not pad artificial checks to reach three.
 2. Record each as Given/When/Then in the Task Record.
 3. Confirm the `verify/` path and runner in the host profile before generating.
 
@@ -61,7 +61,7 @@ Phases 1–2 are passive discovery (manifests, runners, existing checks). Phase 
 ---
 
 ## Completion Criteria
-- [ ] Project-local verification artifact exists with ≥3 deterministic behavior checks.
+- [ ] Project-local verification artifact exists with ≥3 deterministic behavior checks, **or** 1–2 checks plus explicit rationale in the verification map when a small library, single-purpose CLI, or prototype genuinely has fewer than three meaningful behaviors.
 - [ ] One deliberate red/green cycle demonstrated with recorded evidence (break procedure, non-zero exit, restored zero exit).
 - [ ] Existing suites incorporated, never replaced (or `N/A - no existing suite` recorded).
 - [ ] Host profile records the surface as the preferred done-gate target.
