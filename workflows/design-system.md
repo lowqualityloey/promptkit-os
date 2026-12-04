@@ -411,17 +411,17 @@ observing the rendered result.
 
 These hold on every surface mode, ceremony level, and stack. No brand system, external design skill, or aesthetic brief lifts them; they are the accessibility, reflow, honesty, performance, and evidence floor.
 
-- [ ] **Contrast Compliance**: Normal text passes $\ge 4.5:1$ and large text/UI controls pass $\ge 3.0:1$ in both light and dark themes.
-- [ ] **Focus Replacement**: No `outline-none` without an immediate `:focus-visible:ring-2` replacement.
+- [ ] **Contrast Compliance (WCAG SC 1.4.3 vs 1.4.11)**: Under SC 1.4.3 normal text passes $\ge 4.5:1$ and large text $\ge 3.0:1$; under SC 1.4.11 non-text UI components and their state indicators pass $\ge 3.0:1$ against adjacent colors, excluding inactive components and unmodified user-agent appearances. Both hold in light and dark themes.
+- [ ] **Focus Replacement**: No focus outline is removed without an immediate, visible `:focus-visible` replacement (e.g. `:focus-visible:ring-2` in Tailwind, or the stack/platform equivalent).
 - [ ] **Accessible Icon Buttons**: Every icon-only button includes an `aria-label`; decorative icons have `aria-hidden="true"`.
-- [ ] **Semantic Elements**: Buttons use `<button>`, links use `<a>`/`<Link>`; zero `<div onClick>`.
+- [ ] **Semantic Elements**: Buttons use `<button>`, links use `<a>`/`<Link>`; zero `<div onClick>` (or the stack/platform equivalent for native semantic controls).
 - [ ] **Form Hygiene**: Paste is never blocked; fields have `autocomplete`, shared hit targets, and inline error recovery.
 - [ ] **Touch Targets**: Primary interactive targets provide ~$44 \times 44\text{px}$ hit area where practical (AA floor $24 \times 24\text{px}$, SC 2.5.8; inline text links exempt) with adequate finger spacing.
 - [ ] **Mobile Reflow**: Zero horizontal scroll leaks (`min-w-0` on flex/grid children), viewport uses `dvh`, and bottom nav respects safe-area insets.
 - [ ] **Honest Copy**: Copy contains zero fabricated metrics, fake customer counts, or invented social proof.
 - [ ] **Applicability-Based State Contract**: Interactive components explicitly implement all states applicable to their role (default + focus-visible universally; hover/active for pointer-interactive; disabled when disableable; loading/error/success for async/stateful controls).
 - [ ] **Compositor-First Motion**: Never animate layout-affecting properties; `transform`/`opacity` preferred, `color`/`background-color`/`border-color` permitted for feedback; no `transition: all`; `prefers-reduced-motion` honored.
-- [ ] **Figma Blindspots Remediated**: Static pixel widths replaced with fluid reflow, ~44×44px touch targets verified, and loading skeletons / empty states implemented.
+- [ ] **Figma Blindspots Remediated**: When translating a static mockup, replace fixed pixel widths with fluid reflow and verify ~44×44px touch targets. Add loading skeletons and empty states only for surfaces where async loading or empty states actually apply.
 - [ ] **React Performance (React stacks; N/A otherwise)**: Conditionals use ternary (`? : null`); derived state is computed during render; no nested inline components.
 - [ ] **Third-Party Components Vetted**: Each catalog component inherits tokens and passes a11y, single-family, and license gates with human approval evidenced.
 - [ ] **Rendered UI Evidence**: Complete the scoped browser check and evidence record in `protocols/rendered-ui-evidence.md` for affected routes, viewport sizes, and interaction states.

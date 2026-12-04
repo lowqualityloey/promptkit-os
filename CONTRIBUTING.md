@@ -12,8 +12,8 @@ When contributing to PromptKit OS, adhere to the following core principles:
 2. **Ceremony Model Alignment**: Follow PromptKit OS's 4-level task ceremony model defined in [`workflows/route.md`](./workflows/route.md):
    - **Level 0 (Direct)**: Trivial questions, doc fixes, formatting.
    - **Level 1 (Standard)**: Localized fixes and small self-contained features modifying source files directly without Task Record overhead.
-   - **Level 2 (Controlled)**: Relational schema/data migrations, auth, permissions, breaking API contracts, or multi-component changes requiring a Local Task Record (`docs/tasks/<task-id>.md`).
-   - **Level 3 (Release-Critical)**: Production releases, tag generation, or high-impact public contract changes requiring release candidate evaluation (`pk:ship`) and human approval.
+   - **Level 2 (Controlled)**: Relational schema/data migrations, auth, permissions, additive or otherwise non-breaking public contracts, or multi-component changes requiring a Local Task Record (`docs/tasks/<task-id>.md`).
+   - **Level 3 (Release-Critical)**: Production releases, tag generation, or breaking/release-coupled public contract changes requiring release candidate evaluation (`pk:ship`) and human approval.
 3. **Atomic Conventional Commits**: Every change set must be staged as single-concern atomic commits following Conventional Commits format (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `chore:`). See [`workflows/commit.md`](./workflows/commit.md).
 4. **Behavioral Contract & Parity**: Script fixes must maintain full behavioral parity between Linux/macOS (`init.sh`, Bash scripts) and Windows (`init.ps1`, PowerShell scripts).
 5. **Non-Destructive Safety**: Setup scripts and workflows must preserve existing user content, fail loudly on malformed or duplicate marker blocks, and leave original files byte-for-byte unchanged on failure.

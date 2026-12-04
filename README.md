@@ -90,7 +90,7 @@ npx promptkit-os@latest --lite
 
 ### 2. Configure & Work Normally
 
-The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). Run `pk:onboard` for a guided setup interview (Balanced profile) and verify any install anytime with `pk:doctor` (a read-only audit that reports drift and never writes).
+The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). Run `pk:onboard` for a guided setup interview (Balanced profile) and verify any install anytime with `pk:doctor` — read-only by default; its sole opt-in write is `--fix`, which re-emits a missing managed host directive block and never upgrades or repairs anything else.
 
 You do not need to memorize commands — prompt your agent naturally (*"The checkout endpoint is returning 500 errors"*) and PromptKit routes it to the right ceremony level and workflow (`pk:route`).
 
@@ -181,8 +181,8 @@ Every task is routed through four ceremony levels before work begins — using t
 
 - **Level 0 — Direct**: Questions, explanations, doc typos, formatting, or syntax lookups. Zero overhead.
 - **Level 1 — Standard**: Localized bug fixes or small self-contained features. Level 1 does NOT require a Task Record file (`docs/tasks/<task-id>.md`).
-- **Level 2 — Controlled**: Schema, auth, multi-component, or public contract changes. Level 2 Requires a canonical Local Task Record at `docs/tasks/<task-id>.md` before implementation.
-- **Level 3 — Release-Critical**: Releases, deployments, high-impact contract changes. Level 3 Requires Level 2 evidence and Task Record readiness, plus human authorization.
+- **Level 2 — Controlled**: Relational schema, auth, permissions, and multi-component work; includes additive or non-breaking public contract changes. Level 2 requires a canonical Local Task Record at `docs/tasks/<task-id>.md` before implementation.
+- **Level 3 — Release-Critical**: Releases, deployments, and tag generation; includes breaking or release-coupled contract changes. Level 3 requires Level 2 evidence and Task Record readiness, plus human authorization.
 
 For authoritative Level 0–3 classification, escalation, downgrade, and Task Record rules, see [`workflows/route.md`](./workflows/route.md).
 
@@ -190,7 +190,7 @@ For authoritative Level 0–3 classification, escalation, downgrade, and Task Re
 
 The core instruction layer stays small; workflows, stack playbooks, and boundary recipes load only when triggered:
 
-- **Balanced** profile: ~2,383 tok static footprint (~94% static saving vs. ~37.7k current core-subset baseline; 2,500 tok budget cap)
+- **Balanced** profile: ~2,383 tok static footprint (~94% static saving vs. ~37.8k current core-subset baseline; 2,500 tok budget cap)
 - **Lite** profile: ~1,440 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
 
 These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,383 proxy vs 2,393 `cl100k_base`; Lite 1,440 vs 1,469, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).

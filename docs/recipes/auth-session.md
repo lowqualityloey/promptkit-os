@@ -8,19 +8,19 @@ description: Cookie vs Bearer lifecycles, route guards, and refresh token rotati
 
 # Authentication & Session Boundary Recipe
 
-Operational security invariants and canonical implementation patterns for browser sessions and programmatic API authentication.
+Security invariants and canonical patterns for browser sessions and API authentication.
 
 ---
 
 ## 1. Non-Negotiable Invariants
 
 - **Storage Isolation by Client**:
-  - **Browser**: Session tokens must be stored in `HttpOnly; Secure; SameSite=Lax` (or `Strict`) cookies. Never store session or refresh tokens in `localStorage` or `sessionStorage` (vulnerable to XSS).
-  - **Machine/Mobile**: Bearer tokens are reserved for native apps, CLIs, and service accounts passing `Authorization: Bearer <token>` headers.
+  - **Browser**: Store session tokens in `HttpOnly` cookies, `Secure` in production, defaulting to `SameSite=Lax`; use `Strict` when auth and navigation flows need no cross-site delivery. Permit `SameSite=None; Secure` only when a genuine cross-site OAuth/OIDC callback or federation flow requires it, with a short explicit expiration plus independent CSRF, `state`, and `nonce` checks (see `workflows/auth.md`). Never keep session or refresh tokens in `localStorage`/`sessionStorage` (XSS-exfiltratable).
+  - **Machine/Mobile**: Bearer tokens are reserved for native apps, CLIs, and service accounts using `Authorization: Bearer <token>`.
 - **Server-Side Signature Verification**:
-  - Endpoints must verify session tokens cryptographically on every request. Never trust client-side state or unvalidated JWT payloads.
+  - Verify session tokens cryptographically on every request; never trust client state or unvalidated JWT payloads.
 - **Single-Use Refresh & Family Revocation**:
-  - Refresh tokens must rotate on every exchange via atomic conditional consumption (single transaction or conditional write). Concurrent exchange of the same token, or replay of an already-used one, lets at most one succeed; any failed consumption triggers **Automatic Family Invalidation** revoking that token family immediately.
+  - Refresh tokens must rotate on every exchange via atomic conditional consumption. Concurrent exchange or replay of an already-used token lets at most one succeed; any failed consumption triggers immediate **Automatic Family Invalidation** of that family.
 - **CSRF Defense on Ambient-Credential State Mutations**:
   - Cookie-authenticated state mutations (`POST`, `PUT`, `PATCH`, `DELETE`) must verify `Origin`/`Referer` headers or validate anti-CSRF tokens alongside `SameSite` cookies. Scope this to routes where the browser attaches the credential itself; bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable (see `workflows/auth.md`).
 
@@ -33,14 +33,8 @@ Operational security invariants and canonical implementation patterns for browse
 ```typescript
 export const SESSION_COOKIE = "app_session";
 
-export function setSessionCookie(headers: Headers, token: string, isProd: boolean): void {
-  const parts = [
-    `${SESSION_COOKIE}=${token}`,
-    "Path=/",
-    "Max-Age=604800", // 7 days
-    "HttpOnly",
-    "SameSite=Lax",
-  ];
+export function setSessionCookie(headers: Headers, token: string, isProd: boolean) {
+  const parts = [`${SESSION_COOKIE}=${token}`, "Path=/", "Max-Age=604800", "HttpOnly", "SameSite=Lax"];
   if (isProd) parts.push("Secure");
   headers.append("Set-Cookie", parts.join("; "));
 }
@@ -61,14 +55,12 @@ export async function authenticateRequest(
   verify: (raw: string) => Promise<SessionPrincipal | null>
 ): Promise<SessionPrincipal> {
   let token: string | null = null;
-
   if (authHeader?.startsWith("Bearer ")) {
     token = authHeader.slice(7).trim();
   } else if (cookieHeader) {
     const match = cookieHeader.match(new RegExp(`(?:^|; )${SESSION_COOKIE}=([^;]*)`));
     if (match) token = decodeURIComponent(match[1]);
   }
-
   if (!token) throw new Error("UNAUTHORIZED: Missing credentials");
   const principal = await verify(token);
   if (!principal) throw new Error("UNAUTHORIZED: Invalid or expired token");
@@ -80,7 +72,7 @@ export async function authenticateRequest(
 
 ```typescript
 export type RotationResult =
-  | { status: "success"; successorTokenId: string; familyId: string }
+  | { status: "success"; successorTokenId: string }
   | { status: "reuse_detected"; familyId: string }
   | { status: "family_revoked"; familyId: string }
   | { status: "not_found" };
@@ -94,16 +86,10 @@ export async function rotateRefreshToken(
   }
 ): Promise<string> {
   const result = await store.consumeAndRotate(tokenId);
+  if (result.status === "not_found") throw new Error("UNAUTHORIZED: Unknown token");
+  if (result.status === "family_revoked") throw new Error("UNAUTHORIZED: Token family is revoked");
 
-  if (result.status === "not_found") {
-    throw new Error("UNAUTHORIZED: Unknown token");
-  }
-
-  if (result.status === "family_revoked") {
-    throw new Error("UNAUTHORIZED: Token family is revoked");
-  }
-
-  // Invariant: Failed consumption due to prior use triggers immediate family invalidation
+  // Prior use triggers immediate family invalidation
   if (result.status === "reuse_detected") {
     await store.revokeFamily(result.familyId);
     throw new Error("SECURITY_ALERT: Token reuse detected; family revoked");
@@ -113,31 +99,31 @@ export async function rotateRefreshToken(
 }
 ```
 
-> **Transaction Atomicity Invariant**: Token consumption and successor creation must occur in a single atomic transaction or conditional write (e.g. `UPDATE ... WHERE id = $1 AND used = false`). Non-atomic reads and writes allow concurrent exchanges to mint duplicate valid successors.
+> **Atomicity Invariant**: Consumption and successor creation must share one atomic transaction or conditional write (e.g. `UPDATE ... WHERE id = $1 AND used = false`); separate reads and writes let concurrent exchanges mint duplicate successors.
 
 ---
 
 ## 3. Framework Adaptations
 
-- **Next.js App Router**: Await `cookies()` in Server Components/Route Handlers. Check sessions in middleware before route rendering.
-- **Express / Fastify**: Read cookies via `req.cookies`, verify, and attach `req.user`. Return HTTP 401 on failure.
-- **Go / Python**: In Go, use `http.Cookie` with `HttpOnly: true`. In FastAPI, extract via `Cookie(None)` and `Depends()`.
+- **Next.js**: Await `cookies()` in Server Components/Route Handlers; check sessions in middleware before rendering.
+- **Express / Fastify**: Read `req.cookies`, verify, attach `req.user`; return 401 on failure.
+- **Go / Python**: Go `http.Cookie{HttpOnly: true}`; FastAPI `Cookie(None)` + `Depends()`.
 
 ---
 
 ## 4. Anti-Patterns & Failure Modes
 
-- **LocalStorage Tokens**: Storing auth tokens in `localStorage` invites XSS exfiltration.
-- **Client-Decoded Claims**: Trusting `jwt.decode()` in the browser without server-side verification.
-- **Unbounded Refresh Tokens**: Non-expiring tokens with no single-use rotation or revocation table.
-- **Non-Atomic Token Exchange**: Reading `used=false`, marking used, and creating a successor in separate awaits lets concurrent exchanges mint multiple successors undetected.
-- **Silent Fallback to Guest**: Masking expired tokens by silently treating users as unauthenticated rather than returning 401.
+- **LocalStorage Tokens**: XSS exfiltration.
+- **Client-Decoded Claims**: Trusting `jwt.decode()` client-side.
+- **Unbounded Refresh Tokens**: No single-use rotation or revocation table.
+- **Non-Atomic Token Exchange**: Separate await steps let concurrent exchanges mint multiple successors.
+- **Silent Fallback to Guest**: Masking expiry as guest instead of 401.
 
 ---
 
 ## 5. Verification Checklist
 
-- [ ] Auth cookies enforce `HttpOnly`, `Secure` (prod), and `SameSite=Lax/Strict`.
+- [ ] Auth cookies enforce `HttpOnly`, `Secure` (prod), and `SameSite=Lax` by default; `Strict` where flows allow; `None; Secure` only for required cross-site callbacks, with independent CSRF/`state`/`nonce`.
 - [ ] No tokens stored in `localStorage`/`sessionStorage`.
-- [ ] Refresh token consumption and rotation are atomic (single transaction or conditional write); concurrent exchanges cannot issue multiple successors and reuse revokes the entire family.
+- [ ] Rotation is atomic (single transaction or conditional write); concurrent exchanges cannot mint multiple successors, and reuse revokes the family.
 - [ ] Protected endpoints reject invalid sessions with 401.

@@ -16,7 +16,7 @@ PromptKit OS governs agent behavior through markdown instructions, and it is fre
 | **2 — Auditable on demand** | An installed project, when someone runs it | `pk:doctor` and the validation scripts shipped in `.promptkit/scripts/` | Read-only audit and measurement: report rot, drift, version skew, token budgets, ceremony baselines. Never blocks. The sole opt-in write is `pk:doctor --fix`, limited to re-emitting a missing managed host directive block | **Dormant.** Nothing schedules, hooks, or invokes these; they run only when the user or the agent chooses to. |
 | **3 — Advisory directive** | The host agent's context window | The managed directive block injected into `AGENTS.md` / `CLAUDE.md` / host files | Direct the agent: ceremony levels, workflow routing, context economy, checkpoint discipline. No executor exists | **Always present** (that is the product), and **always advisory**: whether the agent follows it is decided by the host assistant, not by PromptKit OS. |
 
-The ladder is strictly ordered by enforcement strength, and it **descends** as it leaves the kit repository: CI can reject a commit; `pk:doctor` can only report; the directive can only instruct.
+The ladder is strictly ordered by enforcement strength, and it **descends** as it leaves the kit repository: CI can reject a commit; `pk:doctor` reports by default and, only under explicit `--fix`, re-emits a missing managed host directive block; the directive can only instruct.
 
 ---
 
@@ -38,7 +38,7 @@ The kit's own CI is the only place where PromptKit OS governance is *mechanicall
 
 An installed project carries the kit at `.promptkit/`, and with it the audit surface:
 
-- **`pk:doctor`** — a read-only audit of host directives, engine version, ignore-state, docs drift, intake provenance, and submodule registration. It reports rot and never writes ([`README.md`](../README.md)). It is the engine-run self-audit: meaningful exactly when someone runs it, and silent otherwise.
+- **`pk:doctor`** — a read-only-by-default audit of host directives, engine version, ignore-state, docs drift, intake provenance, and submodule registration. It reports rot and, absent the explicit `--fix` opt-in, writes nothing; `--fix` only re-emits a missing managed host directive block and never upgrades, stages, commits, or repairs other findings ([`README.md`](../README.md)). It is the engine-run self-audit: meaningful exactly when someone runs it, and silent otherwise.
 - **Validation and measurement scripts** — `validate-execution-control`, `validate-workflow-invocation`, `measure-tokens`, `measure-ceremony-overhead`, `check-changelog-entry`, and the rest of `.promptkit/scripts/` are shipped to the installed project and *can* be run there (for example, to check the project's own Task Records or token budgets). They are the same scripts CI runs in the kit repo — but in a user project **nothing schedules them**. No hook, no pipeline, no pre-commit wiring exists by default; the courier and the installer stage the files and stop.
 
 Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present and honest, and using them is a choice made per session.

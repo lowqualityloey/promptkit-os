@@ -26,8 +26,8 @@ Before applying any fix, classify the task using the PromptKit OS ceremony model
 
 - **Level 0 — Direct Fix (Direct)**: Documentation typos, formatting, syntax lookups, and tiny 1-line non-risky tweaks — zero overhead. Direct execution: `understand → change → fast verify → atomic commit`. Zero Task Records, no GitHub issue required, no state tracking overhead.
 - **Level 1 — Standard Fix (Standard)**: Localized, low-risk bug fix, code smell cleanup, or single-component repair without schema, auth, authorization, public contract, or multi-component risks. Modifies source files using natural workflow routing (`pk:fix` $\rightarrow$ `pk:test` $\rightarrow$ `pk:commit`) with lightweight inline tracking. Does **not** require a Task Record file (`docs/tasks/<task-id>.md`).
-- **Level 2 — Controlled Fix (Controlled)**: High-risk fix involving relational schema/data migrations, auth/permissions, breaking public API contracts, or multi-component architectural changes. Requires a canonical Local Task Record at `docs/tasks/<task-id>.md` and formal specification before implementation.
-- **Level 3 — Release-Critical Fix**: Production emergency patch or release candidate fix. Requires Level 2 evidence plus candidate evaluation (`pk:ship`), QA review, contract impact evidence, and explicit human authorization.
+- **Level 2 — Controlled Fix (Controlled)**: High-risk fix involving relational schema/data migrations, auth/permissions, additive or otherwise non-breaking public API contracts, or multi-component architectural changes. Requires a canonical Local Task Record at `docs/tasks/<task-id>.md` and formal specification before implementation.
+- **Level 3 — Release-Critical Fix**: Production emergency patch, release candidate fix, or breaking/release-coupled public contract change. Requires Level 2 evidence plus candidate evaluation (`pk:ship`), QA review, contract impact evidence, and explicit human authorization.
 
 ---
 
