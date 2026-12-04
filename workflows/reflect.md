@@ -102,8 +102,8 @@ Summarize next steps:
 
 ## Completion Criteria
 - `./notes/progress-journal.md` is updated with a high-fidelity retro entry.
-- Major architectural decisions are documented as ADRs under `./docs/adrs/`.
-- `./notes/learning-plan.md` and `./notes/skill-matrix.md` reflect current progress and upcoming goals.
+- Major architectural decisions are documented as ADRs under `./docs/adrs/`, or explicitly recorded as `N/A — no new ADR` when the session produced no architectural decision.
+- `./notes/learning-plan.md` and `./notes/skill-matrix.md` reflect current progress and upcoming goals, or explicitly record `N/A — no competency or learning-plan change` when nothing changed.
 - Developer has clear clarity on their next engineering spike or milestone.
 - Unreviewed retros stay `pending review`: no journal append certifies them, and no competency advancement is recorded.
 - Close the turn with the Dual-Compatible Telemetry Status Card ([`protocols/telemetry-cards.md`](../protocols/telemetry-cards.md)) when enabled (`status-cards: off` suppresses it; halts still fire).

@@ -2974,6 +2974,36 @@ assert_contains "workflows/refactor.md" 'must migrate live production callers in
 assert_contains "workflows/refactor.md" 'Long-term product feature flags are out of scope' 'Refactor excludes product flags from Stage 4 cleanup'
 assert_not_contains "workflows/refactor.md" 'Remove feature toggles, deprecation warnings' 'Refactor no longer demands removing all feature toggles'
 
+# ---------------------------------------------------------------------------
+# Scenario BC: Workflow Contract Audit Batch 3 (#871)
+# Pins the universal-vs-aesthetic UI gate split, the <3 behavior-check
+# exception with rationale, conditional ADR/competency updates, and the
+# illustrative-labeling note on the research comparison matrix.
+# ---------------------------------------------------------------------------
+
+echo ""
+echo "📌 Scenario BC: Workflow Contract Audit Batch 3 (#871)"
+
+assert_contains "workflows/design-system.md" '### [(]A[)] Universal Non-Negotiables' 'Design separates the universal UI gate group'
+assert_contains "workflows/design-system.md" '### [(]B[)] Default Anti-Slop Aesthetics' 'Design separates the default aesthetic gate group'
+assert_contains "workflows/design-system.md" 'universal contract that no brief lifts' 'Design states no brief lifts the universal gates'
+assert_contains "workflows/design-system.md" 'No brand system, external design skill, or aesthetic brief lifts them' 'Design exempts brand and external skills only from aesthetics'
+assert_contains "workflows/design-system.md" 'House defaults, subordinate to a confirmed brand system' 'Design subordinates aesthetic defaults to a brand system'
+assert_contains "workflows/design-system.md" 'No Italic Titles .* not a universal gate' 'Design marks upright headings as an aesthetic default'
+assert_contains "workflows/design-system.md" 'Headings are upright [(]no italic titles[)] by default' 'Design checklist qualifies upright headings by default'
+assert_contains "workflows/design-system.md" 'may choose a different gradient/glass treatment' 'Design checklist subordinates gradient and glass limits'
+assert_contains "workflows/design-system.md" 'explicitly waived with the system stack' 'Design preserves the type-pairing waiver'
+assert_not_contains "workflows/design-system.md" 'Headings are upright [(]no italic titles[)];' 'Design checklist no longer states upright headings unconditionally'
+assert_contains "workflows/verify-bootstrap.md" '1–2 deterministic checks with explicit rationale in the verification map' 'Verify-bootstrap allows a reasoned one-to-two-check surface'
+assert_contains "workflows/verify-bootstrap.md" 'do not pad artificial checks' 'Verify-bootstrap forbids padding checks to reach the floor'
+assert_contains "workflows/verify-bootstrap.md" '1–2 checks plus explicit rationale' 'Verify-bootstrap completion criteria carry the exception'
+assert_contains "workflows/verify-bootstrap.md" 'One deliberate red/green cycle demonstrated' 'Verify-bootstrap keeps the mechanized red/green requirement'
+assert_contains "workflows/reflect.md" 'N/A — no new ADR' 'Reflect allows an explicit no-ADR result'
+assert_contains "workflows/reflect.md" 'N/A — no competency or learning-plan change' 'Reflect allows an explicit no-competency-change result'
+assert_contains "workflows/reflect.md" 'Unreviewed retros stay .pending review.' 'Reflect preserves the pending-review guardrail'
+assert_contains "workflows/research.md" 'Illustrative cells, not evidence' 'Research labels matrix figures as illustrative'
+assert_contains "workflows/research.md" 'cited source plus access date' 'Research requires sources and access dates'
+assert_contains "workflows/research.md" 'An uncited figure is an unverified claim' 'Research states that uncited figures are unverified'
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

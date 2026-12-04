@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-04 at `a225d17`, the #868–#870 workflow contract audit (deterministic cursor pagination in `api.md`, guarded `EXPLAIN ANALYZE` capture in `perf.md`, milestone-closeout versus mid-session checkpoint semantics in `checkpoint.md`, Level 0 and Level 2/Level 3 boundaries plus sequential `pk:auto` in `route.md`, seeded jitter and reproduction scope in `debug.md`, and the `pk:fix`/`pk:refactor` handoff boundaries); directives stay 2,383 Balanced and 1,440 Lite, the batch moved the full workflow set 131,766 → 133,390 tok (+1,624) and core-six 36,930 → 37,742 tok (+812), and the previous anchor was `b2d085d` (#864–#867 workflow documentation audit); `pk:fix` is 11,703/10,760 tok, `pk:plan` 21,471/20,528 tok, and the `pk:ship` payload 18,270/17,327 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, and the Level 3 ceremony at 13,847 tok / band 14,826–19,327 are unchanged (review checklist 1,534 → 1,581 tok). Prior anchor `b52e64f` (#855); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-04 at `a225d17`, the #868–#870 workflow contract audit (deterministic cursor pagination in `api.md`, guarded `EXPLAIN ANALYZE` capture in `perf.md`, milestone-closeout versus mid-session checkpoint semantics in `checkpoint.md`, Level 0 and Level 2/Level 3 boundaries plus sequential `pk:auto` in `route.md`, seeded jitter and reproduction scope in `debug.md`, and the `pk:fix`/`pk:refactor` handoff boundaries); directives stay 2,383 Balanced and 1,440 Lite, the batch moved the full workflow set 131,766 → 133,390 tok (+1,624) and core-six 36,930 → 37,742 tok (+812), and the previous anchor was `b2d085d` (#864–#867 workflow documentation audit); `pk:fix` is 11,703/10,760 tok, `pk:plan` 21,471/20,528 tok, and the `pk:ship` payload 18,270/17,327 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, and the Level 3 ceremony at 13,847 tok / band 14,826–19,327 are unchanged (review checklist 1,534 → 1,581 tok). An uncommitted #871 workflow contract audit (`design-system.md` universal versus aesthetic UI gates, `verify-bootstrap.md` reasoned 1–2-check exception, `reflect.md` conditional ADR/competency criteria, and `research.md` illustrative-figure labeling) moves the full workflow set 133,390 → 133,976 tok (+586) while core-six stays 37,742 tok, and the anchor restates to that batch once it lands. Prior anchor `b52e64f` (#855); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (133,390 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (133,976 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -41,7 +41,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
 | Core-six Lite subset | 6 | **37,742 tok** |
-| Full workflow set | 26 | **133,390 tok** |
+| Full workflow set | 26 | **133,976 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 

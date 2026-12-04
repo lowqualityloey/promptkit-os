@@ -165,7 +165,7 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
    - If the user did not provide real metrics, use authentic qualitative descriptions, placeholders (`"—"`, `[metric to confirm]`), or select a layout that does not rely on metric counters.
 
 5. **Banned Subtle AI Tells**:
-   - **No Italic Titles**: Headings and display titles must stay roman/upright (`font-style: normal`). Italicized buzzwords (`Built to <em>think</em>`) are an unmistakable AI tell. Express emphasis through font weight or color.
+   - **No Italic Titles — *default anti-slop aesthetic, not a universal gate***: Headings and display titles stay roman/upright (`font-style: normal`) by default. Italicized buzzwords (`Built to <em>think</em>`) are an unmistakable AI tell, so keep the upright default unless a confirmed brand system, an editorial art direction, or an active external design skill explicitly directs italic display type. Express emphasis through font weight or color.
    - **No Hand-Drawn Fake Chrome**: Never draw fake browser address bars (URL pills with red/yellow/green traffic-light dots) or fake phone frames. Real screenshots sit matte in a clean `<figure>` with a 1px hairline border.
    - **No Uniform Pill Syndrome**: Use intentional geometric radii (`rounded-md` or `rounded-lg`). Reserve `rounded-full` strictly for avatar circles and status dots.
 
@@ -399,7 +399,7 @@ When no `DESIGN.md` exists, UI work still ships finished — restraint plus a de
 
 ## 📋 UI Delivery Gate Checklist
 
-Before marking any UI task complete, verify all criteria pass:
+Before marking any UI task complete, verify every applicable criterion. The checklist is split by whether a rule can be waived: **(A)** is the universal contract that no brief lifts; **(B)** is the house aesthetic default that a confirmed brand system or an active external design skill may deliberately override.
 
 For browser-rendered UI, follow `protocols/rendered-ui-evidence.md` for the
 proportionate browser check and evidence record. Apply it to the routes and
@@ -407,8 +407,10 @@ states affected by the change; shared shell, navigation, typography, or token
 changes may affect every route. Static checks and source review do not replace
 observing the rendered result.
 
-- [ ] **Visual Floor Enforced**: Replaced default framework tab favicon (no blank-tab or Next.js triangle default); applied a single Iconify family across interactive controls where icons exist (text-only controls remain complete without icons).
-- [ ] **Aesthetic Craft**: Palette is derived from brand identity; no generic blue/purple AI gradients, no decorative emoji, and glass/glow is limited to 1–2 elements.
+### (A) Universal Non-Negotiables
+
+These hold on every surface mode, ceremony level, and stack. No brand system, external design skill, or aesthetic brief lifts them; they are the accessibility, reflow, honesty, performance, and evidence floor.
+
 - [ ] **Contrast Compliance**: Normal text passes $\ge 4.5:1$ and large text/UI controls pass $\ge 3.0:1$ in both light and dark themes.
 - [ ] **Focus Replacement**: No `outline-none` without an immediate `:focus-visible:ring-2` replacement.
 - [ ] **Accessible Icon Buttons**: Every icon-only button includes an `aria-label`; decorative icons have `aria-hidden="true"`.
@@ -416,15 +418,22 @@ observing the rendered result.
 - [ ] **Form Hygiene**: Paste is never blocked; fields have `autocomplete`, shared hit targets, and inline error recovery.
 - [ ] **Touch Targets**: Primary interactive targets provide ~$44 \times 44\text{px}$ hit area where practical (AA floor $24 \times 24\text{px}$, SC 2.5.8; inline text links exempt) with adequate finger spacing.
 - [ ] **Mobile Reflow**: Zero horizontal scroll leaks (`min-w-0` on flex/grid children), viewport uses `dvh`, and bottom nav respects safe-area insets.
-- [ ] **Compositor-First Motion**: Never animate layout-affecting properties; `transform`/`opacity` preferred, `color`/`background-color`/`border-color` permitted for feedback; no `transition: all`; `prefers-reduced-motion` honored.
-- [ ] **React Performance (React stacks; N/A otherwise)**: Conditionals use ternary (`? : null`); derived state is computed during render; no nested inline components.
-- [ ] **Figma Blindspots Remediated**: Static pixel widths replaced with fluid reflow, ~44×44px touch targets verified, and loading skeletons / empty states implemented.
-- [ ] **Applicability-Based State Contract**: Interactive components explicitly implement all states applicable to their role (default + focus-visible universally; hover/active for pointer-interactive; disabled when disableable; loading/error/success for async/stateful controls).
 - [ ] **Honest Copy**: Copy contains zero fabricated metrics, fake customer counts, or invented social proof.
+- [ ] **Applicability-Based State Contract**: Interactive components explicitly implement all states applicable to their role (default + focus-visible universally; hover/active for pointer-interactive; disabled when disableable; loading/error/success for async/stateful controls).
+- [ ] **Compositor-First Motion**: Never animate layout-affecting properties; `transform`/`opacity` preferred, `color`/`background-color`/`border-color` permitted for feedback; no `transition: all`; `prefers-reduced-motion` honored.
+- [ ] **Figma Blindspots Remediated**: Static pixel widths replaced with fluid reflow, ~44×44px touch targets verified, and loading skeletons / empty states implemented.
+- [ ] **React Performance (React stacks; N/A otherwise)**: Conditionals use ternary (`? : null`); derived state is computed during render; no nested inline components.
+- [ ] **Third-Party Components Vetted**: Each catalog component inherits tokens and passes a11y, single-family, and license gates with human approval evidenced.
+- [ ] **Rendered UI Evidence**: Complete the scoped browser check and evidence record in `protocols/rendered-ui-evidence.md` for affected routes, viewport sizes, and interaction states.
+
+### (B) Default Anti-Slop Aesthetics
+
+House defaults, subordinate to a confirmed brand system, `Persuade` / `Experience` Surface Mode direction, or an active external design skill (see **Surface Mode gate** and **External Design Skill Delegation**). Override them deliberately, never silently — and never to escape (A).
+
+- [ ] **Visual Floor Enforced**: Replaced default framework tab favicon (no blank-tab or Next.js triangle default); applied a single Iconify family across interactive controls where icons exist (text-only controls remain complete without icons).
+- [ ] **Aesthetic Craft**: Palette is derived from brand identity; no generic blue/purple AI gradients, no decorative emoji, and glass/glow is limited to 1–2 elements. An accepted brand system or external design skill may choose a different gradient/glass treatment; generic blue/purple AI gradients remain slop.
 - [ ] **5% Signal Accent (utility surfaces)**: On `Operate` / `Read` surfaces saturated accent is confined to $<5\%$ of viewport area with no decorative gradient floods; on `Persuade` / `Experience` surfaces the accepted brand system governs accent share instead.
-- [ ] **Typography & AI Tells**: Headings are upright (no italic titles); `tabular-nums` enabled on data/counters; no hand-drawn browser chrome.
+- [ ] **Typography & AI Tells**: Headings are upright (no italic titles) by default, unless a confirmed brand system or active external design skill directs otherwise; `tabular-nums` enabled on data/counters; no hand-drawn browser chrome.
 - [ ] **Single Icon Family**: All UI icons derive from a single cohesive set via Iconify (`simple-icons` for tech marks); consistency applies to icons that exist, without requiring icons on approved text-only controls.
 - [ ] **Favicon Declared**: Every shipped page has a favicon per the stated rule; no blank-tab default.
 - [ ] **Type Pairing Resolved**: One pairing proposed-and-accepted, or explicitly waived with the system stack.
-- [ ] **Third-Party Components Vetted**: Each catalog component inherits tokens and passes a11y, single-family, and license gates with human approval evidenced.
-- [ ] **Rendered UI Evidence**: Complete the scoped browser check and evidence record in `protocols/rendered-ui-evidence.md` for affected routes, viewport sizes, and interaction states.
