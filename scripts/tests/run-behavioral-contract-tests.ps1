@@ -1049,8 +1049,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -2736,6 +2736,66 @@ Assert-Contains "workflows/reflect.md" 'Unreviewed retros stay .pending review.'
 Assert-Contains "workflows/research.md" 'Illustrative cells, not evidence' "Research labels matrix figures as illustrative"
 Assert-Contains "workflows/research.md" 'cited source plus access date' "Research requires sources and access dates"
 Assert-Contains "workflows/research.md" 'An uncited figure is an unverified claim' "Research states that uncited figures are unverified"
+
+
+
+# Scenario BD: Pre-v2.10.1 Contract Consistency (#876)
+# Behavior pinned by issue #876: MySQL soft-delete uniqueness, auth-recipe SameSite alignment,
+# Level 2 vs Level 3 public-contract classification, doctor --fix documentation, universal UI
+# checklist precision, and canonical subagent review axes.
+
+Assert-Contains "workflows/data.md" 'MySQL 8[.]0[+] / 8[.]4 LTS' "Data names the supported MySQL versions for the discriminator strategy"
+Assert-Contains "workflows/data.md" 'GENERATED ALWAYS AS [(]IF[(]deleted_at IS NULL, 1, NULL[)][)] STORED' "Data ships the non-NULL-while-live generated discriminator"
+Assert-Contains "workflows/data.md" "non-.NULL. while the row is live" "Data documents the discriminator inversion that prevents duplicate actives"
+Assert-Contains "workflows/data.md" "workspace_id., .email.[)] are .NOT NULL." "Data requires NOT NULL key columns for the MySQL uniqueness guarantee"
+Assert-Contains "workflows/data.md" 'collation plus the application.s normalization rules' "Data ties email uniqueness to collation and normalization"
+Assert-Contains "workflows/data.md" 'duplicate [*][*]active[*][*] row is rejected' "Data requires a real-engine duplicate-active rejection case"
+Assert-Contains "workflows/data.md" 'deleted record.s email can be re-created' "Data requires a real-engine post-delete re-creation case"
+Assert-Contains "workflows/data.md" "Naive Soft-Deletes[*][*] [|] Collisions" "Data keeps the Naive Soft-Deletes anti-pattern row"
+Assert-Contains "workflows/data.md" 'Naive Soft-Deletes.*generated discriminator' "Data anti-pattern row carries the MySQL discriminator remedy"
+Assert-NotContains "workflows/data.md" "kept .NULL. while live" "Data no longer recommends the inverted nullable discriminator"
+Assert-Contains "docs/recipes/auth-session.md" "Permit .SameSite=None; Secure. only when a genuine cross-site" "Auth recipe aligns conditional None; Secure with the auth workflow"
+Assert-Contains "docs/recipes/auth-session.md" "defaulting to .SameSite=Lax." "Auth recipe states Lax as the default"
+Assert-Contains "docs/recipes/auth-session.md" ".None; Secure. only for required cross-site callbacks" "Auth recipe checklist repeats the SameSite ladder"
+Assert-Contains "docs/recipes/auth-session.md" 'bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable' "Auth recipe preserves the Scenario BA CSRF scope line"
+Assert-NotContains "docs/recipes/auth-session.md" "SameSite=Lax/Strict" "Auth recipe no longer requires Lax/Strict only"
+Assert-Contains "workflows/route.md" 'Breaking or release-coupled public contract changes, releases, tags' "Route Level 3 summary includes breaking and release-coupled contracts"
+Assert-Contains "workflows/route.md" 'additive or non-breaking contract work to Level 2 [(]Controlled[)]' "Route escalation routes additive contracts to Level 2"
+Assert-Contains "workflows/route.md" 'or multi-component changes .*Level 2 [(]Controlled[)]' "Route decision list keeps Level 2 as the controlled tier for multi-component work"
+Assert-Contains "workflows/route.md" 'Schema, auth, additive or otherwise non-breaking public contract' "Route decision list qualifies Level 2 contract scope"
+Assert-Contains "workflows/api.md" 'Additive or otherwise non-breaking public contract work is Level 2' "API preconditions classify additive contracts as Level 2"
+Assert-Contains "workflows/api.md" 'Breaking or release-coupled contract work is Level 3' "API preconditions escalate breaking contracts to Level 3"
+Assert-Contains "workflows/plan.md" 'breaking/release-coupled public contract changes' "Plan Level 3 owns breaking contracts"
+Assert-Contains "workflows/plan.md" 'Level 2 [(]Controlled[)].*additive or otherwise non-breaking public contracts' "Plan Level 2 owns additive contracts"
+Assert-Contains "workflows/fix.md" 'Level 2 — Controlled Fix .*additive or otherwise non-breaking public API contracts' "Fix Level 2 owns additive contracts"
+Assert-Contains "workflows/fix.md" 'Level 3 — Release-Critical Fix.*breaking/release-coupled' "Fix Level 3 owns breaking contracts"
+Assert-Contains "docs/WORKFLOW-MAP.md" 'Level 2 — Controlled .*additive or otherwise non-breaking public contracts' "Workflow map Level 2 owns additive contracts"
+Assert-Contains "docs/WORKFLOW-MAP.md" 'Level 3 — Release-Critical [(]Release Work[)].*breaking/release-coupled' "Workflow map Level 3 owns breaking contracts"
+Assert-Contains "CONTRIBUTING.md" 'Level 2 [(]Controlled[)].*additive or otherwise non-breaking public contracts' "Contributing Level 2 owns additive contracts"
+Assert-Contains "CONTRIBUTING.md" 'Level 3 [(]Release-Critical[)].*breaking/release-coupled' "Contributing Level 3 owns breaking contracts"
+Assert-Contains "QUICKSTART.md" 'Level 2 — Controlled[*][*] [|] Relational schemas, auth, additive/non-breaking contracts' "Quickstart Level 2 owns additive contracts"
+Assert-Contains "QUICKSTART.md" 'Level 3 — Release-Critical.*breaking/release-coupled contracts' "Quickstart Level 3 owns breaking contracts"
+Assert-Contains "docs/COMPARISONS.md" 'Level 2 [(]Controlled[)].*additive or non-breaking public API contracts' "Comparisons Level 2 owns additive contracts"
+Assert-Contains "docs/COMPARISONS.md" 'Level 3 [(]Release-Critical[)].*breaking or release-coupled' "Comparisons Level 3 owns breaking contracts"
+Assert-Contains "README.md" "read-only by default; its sole opt-in write is .--fix." "README states the doctor default and sole write"
+Assert-NotContains "README.md" 'reports drift and never writes' "README no longer claims doctor never writes"
+Assert-Contains "README.md" 'additive or non-breaking public contract changes' "README Level 2 owns additive or non-breaking public contracts"
+Assert-Contains "README.md" 'breaking or release-coupled contract changes' "README Level 3 owns breaking and release-coupled contracts"
+Assert-Contains "QUICKSTART.md" 'writes nothing unless you pass `--fix`' "Quickstart states doctor writes nothing without --fix"
+Assert-NotContains "QUICKSTART.md" 'reports rot without writing' "Quickstart no longer claims doctor never writes"
+Assert-Contains "docs/ENFORCEMENT.md" ".pk:doctor. reports by default and, only under explicit .--fix." "Enforcement ladder scopes the doctor write"
+Assert-Contains "docs/ENFORCEMENT.md" 'never upgrades, stages, commits, or repairs other findings' "Enforcement limits --fix to the directive block"
+Assert-NotContains "docs/ENFORCEMENT.md" 'It reports rot and never writes' "Enforcement no longer claims doctor never writes"
+Assert-Contains "workflows/design-system.md" 'WCAG SC 1[.]4[.]3 vs 1[.]4[.]11' "Design splits text and non-text contrast criteria"
+Assert-Contains "workflows/design-system.md" 'excluding inactive components and unmodified user-agent appearances' "Design carries the SC 1.4.11 applicability exclusions"
+Assert-Contains "workflows/design-system.md" 'or the stack/platform equivalent' "Design qualifies web examples as stack-portable"
+Assert-Contains "workflows/design-system.md" 'only for surfaces where async loading or empty states actually apply' "Design scopes skeletons and empty states"
+Assert-NotContains "workflows/design-system.md" 'large text/UI controls pass' "Design no longer merges large text with UI controls"
+Assert-Contains "protocols/subagent-delegation.md" "Spec Fidelity. [+] .Standards & Code Quality" "Delegation matrix uses the canonical review-axis names"
+Assert-Contains "protocols/subagent-delegation.md" 'Level 0/1 default to a single reviewer in the primary context' "Delegation matrix carries the L0/L1 single-reviewer default"
+Assert-Contains "protocols/subagent-delegation.md" "Fowler.s 12 code smells [(]as investigation signals[)]" "Delegation Pattern B names Axis 2 canonically"
+Assert-NotContains "protocols/subagent-delegation.md" 'Spec Fidelity vs Fowler Code Smells' "Delegation no longer invents the non-canonical axis pair"
+Assert-NotContains "protocols/subagent-delegation.md" 'Subagent 2 [(]Technical Standards[)]' "Delegation no longer labels Axis 2 Technical Standards"
 
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan

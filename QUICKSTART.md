@@ -71,7 +71,7 @@ git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit
 
 **What this does**: Creates core `docs/` directories (`tasks/`, `specs/`, `adrs/`, `tests/`), scaffolds `PROMPTKIT.md` and `docs/STATE.md`, asks where tasks live (`tracking: local|github|jira|linear` — Jira/Linear manual import), advises MCP (or CLI fallback), and injects the lightweight directive router into your AI assistant configuration (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.).
 
-**Verify the install**: prompt your agent with `pk:doctor` — a read-only audit (host directives, engine version, ignore-state, docs drift, intake provenance, submodule registration) that reports rot without writing.
+**Verify the install**: prompt your agent with `pk:doctor` — a read-only audit (host directives, engine version, ignore-state, docs drift, intake provenance, submodule registration) that reports rot. It writes nothing unless you pass `--fix`, whose only effect is re-emitting a missing managed host directive block.
 
 ### Updating PromptKit
 
@@ -242,8 +242,8 @@ PromptKit OS automatically adjusts ceremony to match task risk:
 |:---|:---|:---|:---|
 | **Level 0 — Direct** | Questions, explanations, README typos, syntax lookups | `understand → change → verify` | Direct execution; no task record |
 | **Level 1 — Standard** | Ordinary bug fixes, localized component changes | `understand → plan → implement → test → review` | Natural workflow (`pk:debug`); inline planning |
-| **Level 2 — Controlled** | Relational schemas, auth, breaking contracts, risk | `task record → plan → implement → verify` | Task Record (`docs/tasks/`), spec (`pk:plan`) |
-| **Level 3 — Release-Critical** | Releases, production deploys, tag generation | `provenance → evaluation → QA → approval` | Candidate evaluation (`pk:ship`), human approval |
+| **Level 2 — Controlled** | Relational schemas, auth, additive/non-breaking contracts, risk | `task record → plan → implement → verify` | Task Record (`docs/tasks/`), spec (`pk:plan`) |
+| **Level 3 — Release-Critical** | Releases, production deploys, tag generation, breaking/release-coupled contracts | `provenance → evaluation → QA → approval` | Candidate evaluation (`pk:ship`), human approval |
 
 ---
 

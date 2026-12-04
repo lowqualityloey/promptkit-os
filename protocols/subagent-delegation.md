@@ -38,7 +38,7 @@ Evaluate your upcoming task against this triage before executing:
 | **Broad Codebase Survey** (inspecting >3 files or unfamiliar folders) | **Subagent** | Keeps raw file dumps out of the parent conversation. |
 | **External Documentation / Web Search** (API docs, GitHub issues) | **Subagent** | Eliminates long HTML/markdown search dumps. |
 | **Parallel Risk Spikes** (evaluating Library A vs Library B) | **Subagent (Parallel)** | Read-only evaluation fans out in **Balanced** and above when the host supports concurrent subagents; a benchmark that must write to the workspace is a write wave and stays Turbo-gated. |
-| **Two-Axis PR Audits** (Spec Fidelity vs Fowler Code Smells) | **Subagent (Parallel)** | Independent, unbiased reviews in `pk:review`; both axes are read-only, so Balanced may run them concurrently. |
+| **Two-Axis PR Audits** (`Spec Fidelity` + `Standards & Code Quality`) | **Subagent (Parallel)**, Level 2/3 only | Independent, unbiased reviews in `pk:review`; both axes are read-only, so Balanced may run them concurrently. Level 0/1 default to a single reviewer in the primary context (`workflows/review.md`). |
 | **Independent Verification** (Level 2/3 Controlled) | **Subagent (Single-Pass)** | Eliminates author confirmation bias; single-pass audit contract; no child-agent delegation; max 15-line synthesis. |
 | **Long-Running Test / Linter Runs** (full CI simulation) | **Subagent / Task** | Prevents terminal scrollback from cluttering context. |
 | **Direct User Interaction & Alignments** | **Main Thread Only** | Subagents must never prompt the human developer directly. |
@@ -54,7 +54,7 @@ After the matrix, decide one more thing: does the delegated work **write** anyth
 
 A subagent task is **read-only** when its brief forbids tracked-file edits, mutating shell commands, installs, migrations, commits, and pushes, and requires it to return findings only. Read-only fan-out is allowed in **Balanced** and above — no Turbo profile, no `--experimental` acknowledgement, and no wave pre-flight checklist — because disjoint readers share no mutable state:
 
-- **Allowed fan-out**: broad codebase surveys, external documentation / API research, independent review axes (Spec Fidelity and Technical Standards), candidate evaluation in `pk:spike`, and option gathering during `pk:brainstorm`.
+- **Allowed fan-out**: broad codebase surveys, external documentation / API research, independent review axes (`Spec Fidelity` and `Standards & Code Quality`) on Level 2/3 work — Level 0/1 keeps a single reviewer in the primary context — candidate evaluation in `pk:spike`, and option gathering during `pk:brainstorm`.
 - **Disjoint read scopes**: give each child explicit allowed and excluded paths so two children never contest the same interpretation of one file.
 - **Parent owns synthesis**: children return the compact 5–15 line report, and the parent alone merges findings, talks to the human, and decides.
 - **No worktree, no checklist**: the isolation machinery exists for concurrent **edits**. Read-only children need neither an isolated worktree nor the wave pre-flight checklist.
@@ -114,9 +114,9 @@ When running `pk:spike` to evaluate competing architectures (read-only evaluatio
 ```
 
 ### Pattern B: Dual-Axis Review
-When running `pk:review` on a substantial pull request:
-1. **Subagent 1 (Spec Fidelity)**: Compares modified files against `docs/specs/` to catch missing requirements or scope creep.
-2. **Subagent 2 (Technical Standards)**: Audits diff against Fowler's 12 code smells, security hygiene, and `DESIGN.md`.
+Level 0/1 work defaults to a single reviewer in the primary context. For a substantial Level 2/3 pull request, split `pk:review` into its two canonical axes:
+1. **Subagent 1 (`Spec Fidelity`)**: Compares modified files against `docs/specs/` to catch missing requirements or scope creep.
+2. **Subagent 2 (`Standards & Code Quality`)**: Audits the diff against Fowler's 12 code smells (as investigation signals), security hygiene, and `DESIGN.md`.
 3. **Claims-Audit Duty**: Both reviewers enumerate verifiable claims in the Task Record and PR body, re-verifying each against the diff and recorded exit codes before synthesizing findings.
 4. **Parent Agent**: Merges both reports side-by-side into the final PR review.
 

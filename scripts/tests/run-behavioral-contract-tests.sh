@@ -1030,9 +1030,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~37.7k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -3004,6 +3004,66 @@ assert_contains "workflows/reflect.md" 'Unreviewed retros stay .pending review.'
 assert_contains "workflows/research.md" 'Illustrative cells, not evidence' 'Research labels matrix figures as illustrative'
 assert_contains "workflows/research.md" 'cited source plus access date' 'Research requires sources and access dates'
 assert_contains "workflows/research.md" 'An uncited figure is an unverified claim' 'Research states that uncited figures are unverified'
+
+
+# Scenario BD: Pre-v2.10.1 Contract Consistency (#876)
+# Behavior pinned by issue #876: MySQL soft-delete uniqueness, auth-recipe SameSite alignment,
+# Level 2 vs Level 3 public-contract classification, doctor --fix documentation, universal UI
+# checklist precision, and canonical subagent review axes.
+
+assert_contains "workflows/data.md" 'MySQL 8[.]0[+] / 8[.]4 LTS' "Data names the supported MySQL versions for the discriminator strategy"
+assert_contains "workflows/data.md" 'GENERATED ALWAYS AS [(]IF[(]deleted_at IS NULL, 1, NULL[)][)] STORED' "Data ships the non-NULL-while-live generated discriminator"
+assert_contains "workflows/data.md" 'non-`NULL` while the row is live' "Data documents the discriminator inversion that prevents duplicate actives"
+assert_contains "workflows/data.md" '`workspace_id`, `email`[)] are `NOT NULL`' "Data requires NOT NULL key columns for the MySQL uniqueness guarantee"
+assert_contains "workflows/data.md" 'collation plus the application.s normalization rules' "Data ties email uniqueness to collation and normalization"
+assert_contains "workflows/data.md" 'duplicate [*][*]active[*][*] row is rejected' "Data requires a real-engine duplicate-active rejection case"
+assert_contains "workflows/data.md" "deleted record.s email can be re-created" "Data requires a real-engine post-delete re-creation case"
+assert_contains "workflows/data.md" 'Naive Soft-Deletes[*][*] [|] Collisions' "Data keeps the Naive Soft-Deletes anti-pattern row"
+assert_contains "workflows/data.md" 'Naive Soft-Deletes.*generated discriminator' "Data anti-pattern row carries the MySQL discriminator remedy"
+assert_not_contains "workflows/data.md" 'kept `NULL` while live' "Data no longer recommends the inverted nullable discriminator"
+assert_contains "docs/recipes/auth-session.md" 'Permit `SameSite=None; Secure` only when a genuine cross-site' "Auth recipe aligns conditional None; Secure with the auth workflow"
+assert_contains "docs/recipes/auth-session.md" 'defaulting to `SameSite=Lax`' "Auth recipe states Lax as the default"
+assert_contains "docs/recipes/auth-session.md" '`None; Secure` only for required cross-site callbacks' "Auth recipe checklist repeats the SameSite ladder"
+assert_contains "docs/recipes/auth-session.md" 'bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable' "Auth recipe preserves the Scenario BA CSRF scope line"
+assert_not_contains "docs/recipes/auth-session.md" 'SameSite=Lax/Strict' "Auth recipe no longer requires Lax/Strict only"
+assert_contains "workflows/route.md" 'Breaking or release-coupled public contract changes, releases, tags' "Route Level 3 summary includes breaking and release-coupled contracts"
+assert_contains "workflows/route.md" 'additive or non-breaking contract work to Level 2 [(]Controlled[)]' "Route escalation routes additive contracts to Level 2"
+assert_contains "workflows/route.md" 'or multi-component changes .*Level 2 [(]Controlled[)]' "Route decision list keeps Level 2 as the controlled tier for multi-component work"
+assert_contains "workflows/route.md" 'Schema, auth, additive or otherwise non-breaking public contract' "Route decision list qualifies Level 2 contract scope"
+assert_contains "workflows/api.md" 'Additive or otherwise non-breaking public contract work is Level 2' "API preconditions classify additive contracts as Level 2"
+assert_contains "workflows/api.md" 'Breaking or release-coupled contract work is Level 3' "API preconditions escalate breaking contracts to Level 3"
+assert_contains "workflows/plan.md" 'breaking/release-coupled public contract changes' "Plan Level 3 owns breaking contracts"
+assert_contains "workflows/plan.md" 'Level 2 [(]Controlled[)].*additive or otherwise non-breaking public contracts' "Plan Level 2 owns additive contracts"
+assert_contains "workflows/fix.md" 'Level 2 — Controlled Fix .*additive or otherwise non-breaking public API contracts' "Fix Level 2 owns additive contracts"
+assert_contains "workflows/fix.md" 'Level 3 — Release-Critical Fix.*breaking/release-coupled' "Fix Level 3 owns breaking contracts"
+assert_contains "docs/WORKFLOW-MAP.md" 'Level 2 — Controlled .*additive or otherwise non-breaking public contracts' "Workflow map Level 2 owns additive contracts"
+assert_contains "docs/WORKFLOW-MAP.md" 'Level 3 — Release-Critical [(]Release Work[)].*breaking/release-coupled' "Workflow map Level 3 owns breaking contracts"
+assert_contains "CONTRIBUTING.md" 'Level 2 [(]Controlled[)].*additive or otherwise non-breaking public contracts' "Contributing Level 2 owns additive contracts"
+assert_contains "CONTRIBUTING.md" 'Level 3 [(]Release-Critical[)].*breaking/release-coupled' "Contributing Level 3 owns breaking contracts"
+assert_contains "QUICKSTART.md" 'Level 2 — Controlled[*][*] [|] Relational schemas, auth, additive/non-breaking contracts' "Quickstart Level 2 owns additive contracts"
+assert_contains "QUICKSTART.md" 'Level 3 — Release-Critical.*breaking/release-coupled contracts' "Quickstart Level 3 owns breaking contracts"
+assert_contains "docs/COMPARISONS.md" 'Level 2 [(]Controlled[)].*additive or non-breaking public API contracts' "Comparisons Level 2 owns additive contracts"
+assert_contains "docs/COMPARISONS.md" 'Level 3 [(]Release-Critical[)].*breaking or release-coupled' "Comparisons Level 3 owns breaking contracts"
+assert_contains "README.md" 'read-only by default; its sole opt-in write is `--fix`' "README states the doctor default and sole write"
+assert_not_contains "README.md" 'reports drift and never writes' "README no longer claims doctor never writes"
+assert_contains "README.md" 'additive or non-breaking public contract changes' "README Level 2 owns additive or non-breaking public contracts"
+assert_contains "README.md" 'breaking or release-coupled contract changes' "README Level 3 owns breaking and release-coupled contracts"
+assert_contains "QUICKSTART.md" 'writes nothing unless you pass `--fix`' "Quickstart states doctor writes nothing without --fix"
+assert_not_contains "QUICKSTART.md" 'reports rot without writing' "Quickstart no longer claims doctor never writes"
+assert_contains "docs/ENFORCEMENT.md" '`pk:doctor` reports by default and, only under explicit `--fix`' "Enforcement ladder scopes the doctor write"
+assert_contains "docs/ENFORCEMENT.md" 'never upgrades, stages, commits, or repairs other findings' "Enforcement limits --fix to the directive block"
+assert_not_contains "docs/ENFORCEMENT.md" 'It reports rot and never writes' "Enforcement no longer claims doctor never writes"
+assert_contains "workflows/design-system.md" 'WCAG SC 1[.]4[.]3 vs 1[.]4[.]11' "Design splits text and non-text contrast criteria"
+assert_contains "workflows/design-system.md" 'excluding inactive components and unmodified user-agent appearances' "Design carries the SC 1.4.11 applicability exclusions"
+assert_contains "workflows/design-system.md" 'or the stack/platform equivalent' "Design qualifies web examples as stack-portable"
+assert_contains "workflows/design-system.md" 'only for surfaces where async loading or empty states actually apply' "Design scopes skeletons and empty states"
+assert_not_contains "workflows/design-system.md" 'large text/UI controls pass' "Design no longer merges large text with UI controls"
+assert_contains "protocols/subagent-delegation.md" 'Spec Fidelity[`] [+] [`]Standards & Code Quality' "Delegation matrix uses the canonical review-axis names"
+assert_contains "protocols/subagent-delegation.md" 'Level 0/1 default to a single reviewer in the primary context' "Delegation matrix carries the L0/L1 single-reviewer default"
+assert_contains "protocols/subagent-delegation.md" "Fowler.s 12 code smells [(]as investigation signals[)]" "Delegation Pattern B names Axis 2 canonically"
+assert_not_contains "protocols/subagent-delegation.md" 'Spec Fidelity vs Fowler Code Smells' "Delegation no longer invents the non-canonical axis pair"
+assert_not_contains "protocols/subagent-delegation.md" 'Subagent 2 [(]Technical Standards[)]' "Delegation no longer labels Axis 2 Technical Standards"
+
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

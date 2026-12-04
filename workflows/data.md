@@ -145,12 +145,26 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
      - `created_by` — PostgreSQL/Supabase: `UUID REFERENCES users(id)`; MySQL/SQLite: `CHAR(36)` or the engine-native integer key of your users table (if applicable)
 2. **Soft-Delete vs Tombstoning vs Hard Delete**:
    - **Soft-Delete (`deleted_at` null until deletion; same type as `created_at`)**:
-     - *Caution*: Soft-deletes break standard unique constraints. If using soft-deletes, define unique indexes with a partial filter — **PostgreSQL / SQLite dialect** — or emulate it on MySQL with a nullable discriminator column kept `NULL` while live:
+     - *Caution*: Soft-deletes break standard unique constraints. A `UNIQUE` index only constrains the rows it can see, so the uniqueness rule must apply to live rows alone — via a partial unique index on **PostgreSQL / SQLite**, or a generated discriminator column on **MySQL 8.0+ / 8.4 LTS**:
        ```sql
        -- PostgreSQL (also SQLite): partial unique index
        CREATE UNIQUE INDEX uq_users_workspace_email 
        ON users (workspace_id, email) WHERE deleted_at IS NULL;
        ```
+
+       MySQL has no filtered indexes, and a `UNIQUE` index permits multiple `NULL` values. The discriminator must therefore be **non-`NULL` while the row is live and `NULL` once it is deleted** — the inverse of "keep it `NULL` while live", which would admit duplicate active rows:
+
+       ```sql
+       -- MySQL 8.0+ / 8.4 LTS: 1 while live, NULL when deleted
+       ALTER TABLE users
+         ADD COLUMN is_active TINYINT
+           GENERATED ALWAYS AS (IF(deleted_at IS NULL, 1, NULL)) STORED,
+         ADD UNIQUE KEY uq_users_workspace_email (workspace_id, email, is_active);
+       ```
+
+     - The guarantee holds only while the key columns (`workspace_id`, `email`) are `NOT NULL`. Email equality follows the column's collation plus the application's normalization rules, so verify the intended case sensitivity in a test instead of assuming it.
+     - Validate against the project's actual supported MySQL version (8.0+ / 8.4 LTS — not the EOL 5.7 series) rather than an engine the deployment does not run.
+     - Make the host project's real-engine suite (§6, Pillar 6) prove three cases: a duplicate **active** row is rejected under the intended case sensitivity, a deleted record's email can be re-created, and multiple historical deleted rows may coexist.
    - **Tombstoning / Status State Machine**:
      - Prefer explicit domain statuses (`ACTIVE`, `SUSPENDED`, `ARCHIVED`) over generic boolean deletion flags.
    - **Compliance Purges**:
@@ -202,7 +216,7 @@ Indexes accelerate reads at the cost of write latency and disk memory. Every ind
 | Anti-Pattern | Risk | Remedy |
 | :--- | :--- | :--- |
 | **Unindexed Foreign Keys** | Full table scans during JOINs and parent deletions. | Confirm the production engine's foreign-key index behavior; add an explicit B-Tree index only where that engine does not create one (PostgreSQL / Supabase do not by default). |
-| **Naive Soft-Deletes** | Collisions with unique constraints on re-created records. | Use partial unique indexes with `WHERE deleted_at IS NULL`. |
+| **Naive Soft-Deletes** | Collisions with unique constraints on re-created records. | On PostgreSQL / SQLite use a partial unique index with `WHERE deleted_at IS NULL`; on MySQL 8.0+ add a generated discriminator that is non-`NULL` while live and `NULL` when deleted to the unique key, with `NOT NULL` key columns. |
 | **PostgreSQL JSONB Dumping** | Bypasses schema constraints, indexability, and relational integrity. | Normalize relational data; reserve JSONB for truly polymorphic attributes. |
 | **In-Memory SQLite Testing** | False confidence in CI; hides concurrency, JSON, index, and RLS behavior that the production engine would expose. | Test against a real instance of the project's actual production engine via Docker or Testcontainers; do not substitute SQLite for PostgreSQL or MySQL. |
 | **Implicit Read-Modify-Write** | Concurrency race conditions resulting in negative balances or double bookings. | Use atomic SQL updates, or explicit `FOR UPDATE` row locks on engines that support them. |

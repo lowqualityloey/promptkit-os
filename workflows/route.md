@@ -99,11 +99,11 @@ The 4-level ceremony model refines the earlier ceremony classes. Protocols and t
    - Assess incoming prompts for risk indicators: database schema changes, authentication/security logic, public API contract changes, multi-component scope, or release/tagging commands.
    - If no risk indicators and request is trivial or informational → **Level 0 (Direct)**.
    - Localized bug fix or small single-component feature → **Level 1 (Standard)**.
-   - Schema, auth, public contract, or multi-component changes → **Level 2 (Controlled)**.
-   - Release, tag, publication, or production deployment → **Level 3 (Release-Critical)**.
+   - Schema, auth, additive or otherwise non-breaking public contract, or multi-component changes → **Level 2 (Controlled)**.
+   - Breaking or release-coupled public contract changes, releases, tags, publication, or production deployment → **Level 3 (Release-Critical)**.
 
 2. **Task Escalation / Upgrade**:
-   - If work initiated at Level 0 or Level 1 expands to affect persistent data, authorization, public contracts, or multiple components, the agent **must escalate** the task to Level 2 (Controlled) or Level 3 (Release-Critical) before writing further code.
+   - If work initiated at Level 0 or Level 1 expands to affect persistent data, authorization, public contracts, or multiple components, the agent **must escalate** before writing further code: additive or non-breaking contract work to Level 2 (Controlled), breaking or release-coupled contract work (and any release action) to Level 3 (Release-Critical).
    - Announce the escalation briefly: `[PromptKit OS: Escalating to Level 2 (Controlled) due to schema/auth impact]`.
 
 3. **Task Downgrade & Safety Boundaries**:
