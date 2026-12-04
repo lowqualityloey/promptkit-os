@@ -21,8 +21,8 @@ Operational security invariants and canonical implementation patterns for browse
   - Route middleware and endpoints must cryptographically verify session tokens on every request. Never trust unverified client-side state or unvalidated JWT payloads.
 - **Single-Use Refresh & Family Revocation**:
   - Refresh tokens must rotate on every exchange via atomic conditional consumption (single transaction or conditional write). If two concurrent requests present the same token or an already-used refresh token is presented, at most one exchange can succeed; any failed consumption triggers **Automatic Family Invalidation** revoking all sessions in that token family immediately.
-- **CSRF Defense on State Mutations**:
-  - Cookie-authenticated state mutations (`POST`, `PUT`, `DELETE`) must verify `Origin`/`Referer` headers or validate anti-CSRF tokens alongside `SameSite` cookies.
+- **CSRF Defense on Ambient-Credential State Mutations**:
+  - Cookie-authenticated state mutations (`POST`, `PUT`, `PATCH`, `DELETE`) must verify `Origin`/`Referer` headers or validate anti-CSRF tokens alongside `SameSite` cookies. Scope this to routes where the browser attaches the credential itself; bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable (see `workflows/auth.md`).
 
 ---
 

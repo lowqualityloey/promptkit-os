@@ -6,19 +6,31 @@ Trigger anytime with: `pk:doctor`
 No aliases: the spec registers none, and any bare `pk:` alias would first have to join the alias allowlist in `scripts/validate-references.sh` (and its `.ps1` twin) plus the orphan-trigger check, which requires zero warnings.
 
 ## Mission
-One command checks hosts × engine version × branch freshness × ignore-state × docs-drift × state-freshness × intake-record provenance × submodule registration, scoped by install-mode, and reports exactly what rotted: a stale engine, missing host directive blocks, a project branch behind its upstream, unexpectedly ignored managed paths, diverged state stores, a bloated or stale state projection, an unresolvable intake record, an unregistered `.promptkit` gitlink. "pk stopped working and nobody noticed" becomes impossible. `pk:doctor` diagnoses; it never repairs.
+One command checks hosts × engine version × branch freshness × ignore-state × docs-drift × state-freshness × intake-record provenance × submodule registration, scoped by install-mode, and reports exactly what rotted: a stale engine, missing host directive blocks, a project branch behind its upstream, unexpectedly ignored managed paths, diverged state stores, a bloated or stale state projection, an unresolvable intake record, an unregistered `.promptkit` gitlink. "pk stopped working and nobody noticed" becomes impossible.
+
+`pk:doctor` **diagnoses by default and repairs nothing** except one narrow, explicit case: `--fix` re-emits a *missing managed host directive block*. It never upgrades, stages, commits, edits docs or `docs/STATE.md`, or repairs any other finding. Everything else is reported with its remediation and left to the owning workflow.
 
 ## Level
-**Level 2 (Controlled).** A new workflow is a public contract surface under [`docs/adrs/0002-workflow-lifecycle-policy.md`](../docs/adrs/0002-workflow-lifecycle-policy.md) (proposed SemVer impact `minor`). The workflow is **read-only**: it observes and reports, following the Phase 1 framing of [`workflows/sync.md`](./sync.md).
+**Level 2 (Controlled).** A new workflow is a public contract surface under [`docs/adrs/0002-workflow-lifecycle-policy.md`](../docs/adrs/0002-workflow-lifecycle-policy.md) (proposed SemVer impact `minor`). The workflow is **read-only by default**: it observes and reports, following the Phase 1 framing of [`workflows/sync.md`](./sync.md). The single opt-in write is the `--fix` directive repair described below.
 
 ## Non-Overlap (ADR 0002 Gate Record)
-- [`workflows/sync.md`](./sync.md) **repairs/updates** the engine (disk re-read, directive re-injection, upgrade execution per #545); `pk:doctor` only *reports* drift and never fetches, pulls, upgrades, or rewrites a directive.
+- [`workflows/sync.md`](./sync.md) **repairs/updates** the engine (disk re-read, directive re-injection, upgrade execution per #545); `pk:doctor` never fetches, pulls, or upgrades, and never rewrites an *existing* directive. Its only write is narrower than sync's: `--fix` re-emits a managed directive block that is **missing entirely**. Repairing, refreshing, or upgrading a directive that is present but stale belongs to sync.
 - [`workflows/verify-bootstrap.md`](./verify-bootstrap.md) generates a verification surface for the *host application* (greenfield `verify/` scaffolding); `pk:doctor` audits *PromptKit's own installed governance* (engine, host directive files, ignore rules, state stores, intake record paths), not the host app's test coverage.
 - [`workflows/route.md`](./route.md) classifies a task and routes to a workflow and ceremony level; `pk:doctor` performs no routing and never reclassifies work.
 - `scripts/validate-references.sh` checks markdown reference integrity (files, links, triggers) and runs only in CI; `pk:doctor` runs in-session and audits installation health, not link targets.
 
-## Non-Negotiable Guardrail: Read-Only by Default
-`pk:doctor` reports; it never edits, stages, commits, or writes unless an explicit `--fix` is passed, and `--fix` is limited to re-emitting a host directive block. It never runs an upgrade; upgrade execution is owned by `workflows/sync.md` / #545. The engine is `scripts/check-doctor.sh` / `scripts/check-doctor.ps1` (twins), both read-only: allowed operations are exactly file reads plus `git check-ignore`, `rev-parse`, `rev-list`, `ls-files`, and `merge-base`.
+## Non-Negotiable Guardrail: Read-Only by Default, `--fix` Is the Only Write
+`pk:doctor` **runs read-only unless `--fix` is passed explicitly**. Without the flag it never edits, stages, commits, or writes anything: allowed operations are exactly file reads plus `git check-ignore`, `rev-parse`, `rev-list`, `ls-files`, and `merge-base`. The engine is `scripts/check-doctor.sh` / `scripts/check-doctor.ps1` (twins), and both implement this contract identically.
+
+With `--fix`, exactly one write is permitted, and only on one condition: **append a managed host directive block that is missing from an otherwise usable host file**. `--fix` never upgrades the engine, never stages, commits, pushes, or opens a PR, never edits docs or `docs/STATE.md`, and never repairs any other finding. Missing host *files* are not created, existing directive blocks are not rewritten, and every other check stays report-only even in fix mode. Upgrade execution is owned by `workflows/sync.md` / #545.
+
+**Fail-closed containment (v2.9.1, N01).** The `--fix` write path is guarded, so a repair can never be redirected outside the project root or follow a symlink:
+
+- Every component of the host path is checked; if **any** component is a symlink (including a dangling one), the check reports `INCOMPLETE` and writes nothing.
+- The host path is canonicalized and must resolve **inside** the project root (the directory holding `PROMPTKIT.md`, not the `.promptkit/` engine directory). A path that escapes the root — through `..`, a symlinked parent, or a pre-planted link — reports `INCOMPLETE` with the target untouched.
+- If the engine directive is not usable (unreadable or absent), no write is attempted and the host file is left as-is.
+
+These guardrails are fail-closed: an ambiguous path is a refusal, never a best-effort write.
 
 ---
 
@@ -51,7 +63,7 @@ One command checks hosts × engine version × branch freshness × ignore-state �
 
 ### Phase 2: The Eight Checks
 
-**1. hosts**: enumerate the expected host directive files from the declared profile; report `OK` when `<!-- PROMPTKIT_START -->` is present in each, `MISSING` when absent (remediation: re-run the installer). Scope by declared mode per Phase 1.
+**1. hosts**: enumerate the expected host directive files from the declared profile; report `OK` when `<!-- PROMPTKIT_START -->` is present in each, `MISSING` when absent (remediation: re-run the installer, or pass `--fix` to re-emit the missing managed directive block in place). Scope by declared mode per Phase 1. `--fix` applies to this row only; it is a no-op for every other row, and it refuses — reporting `INCOMPLETE` and writing nothing — when the host path is symlinked, resolves outside the project root, or the engine directive is unusable.
 
 **2. version**: delegate to [`workflows/sync.md`](./sync.md#engine-version-drift-audit)'s six-state table. The table's conditions are authoritative and the doctor implements them as written — including the bidirectional ancestry test that separates `diverged` from a strictly-ahead `ok` — so do not substitute a single `merge-base --is-ancestor` call of your own. Map its states into this workflow's vocabulary:
 
@@ -111,7 +123,7 @@ Status vocabulary: `OK` | `STALE` | `MISSING` | `IGNORED` | `DIVERGED` | `SKIP` 
 - [ ] Every `OK` row is backed by a check executed this run (Provenance Invariant); every non-executed check reads `SKIP(<reason>)`.
 - [ ] Exit code matches the contract above, including `IGNORED` → `0`, `INCOMPLETE` → `1`, and `2` only when nothing could run.
 - [ ] Mode-scoped expectations hold: no `MISSING` row for a workflow outside the declared profile.
-- [ ] Zero writes, stages, commits, or upgrades performed; with `--fix`, only a host directive block was re-emitted.
+- [ ] Read-only by default: without `--fix`, zero writes, stages, commits, or upgrades performed; with `--fix`, the only write was re-emitting a missing managed host directive block, and every symlinked or out-of-root host path reported `INCOMPLETE` with nothing written.
 - [ ] `scripts/check-doctor.sh` and `scripts/check-doctor.ps1` produce identical rows and exit codes for the same input.
 
 ## Related References

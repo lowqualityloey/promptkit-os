@@ -1049,8 +1049,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.0k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~36.8k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -2642,6 +2642,39 @@ Assert-Contains "workflows/review.md" 'Bounded excerpts from `PROMPTKIT\.md` and
 Assert-Contains "templates/code-review-checklist.md" 'Prioritize `PROMPTKIT\.md` and active `docs/stacks/` playbooks first' "Review checklist prioritizes PROMPTKIT.md and active stack playbooks"
 Assert-Contains "templates/code-review-checklist.md" 'Signals only — investigate whether the smell causes concrete' "Review checklist frames Fowler smells as investigation signals"
 Assert-Contains "templates/code-review-checklist.md" 'N/A - no UI surface' "Review checklist scopes accessibility conditionally to UI surfaces"
+
+Write-Host "`n📌 Scenario BA: Workflow Audit Batch 1 (#864-#867)" -ForegroundColor Cyan
+
+Assert-Contains "workflows/data.md" 'Opaque, non-sequential client-exposed IDs' "Data separates CUID2 from time-sortable keys"
+Assert-Contains "workflows/data.md" 'deliberately [*]not[*] k-sortable' "Data states CUID2 is not k-sortable"
+Assert-Contains "workflows/data.md" 'practically collision-resistant [(]collision probability is negligible, not zero[)]' "Data replaces collision-free with collision-resistant"
+Assert-Contains "workflows/data.md" 'PostgreSQL / SQL Server dialect' "Data scopes INCLUDE covering indexes to their dialects"
+Assert-Contains "workflows/data.md" 'MySQL / SQLite have no' "Data names the INCLUDE-free engines"
+Assert-Contains "workflows/data.md" 'auth[.]uid[(][)] is Supabase Auth ONLY' "Data scopes auth.uid() to Supabase Auth"
+Assert-Contains "workflows/data.md" 'SQLite: .*TEXT NOT NULL DEFAULT' "Data gives the SQLite audit-column equivalent"
+Assert-Contains "workflows/auth.md" 'Ambient-credential routes are the CSRF surface' "Auth scopes CSRF to ambient-credential routes"
+Assert-Contains "workflows/auth.md" 'HMAC-signed webhooks are likewise exempt' "Auth exempts HMAC-signed webhooks from CSRF"
+Assert-Contains "workflows/auth.md" 'risk signal, not a cloning defense' "Auth reframes signature counters as a risk signal"
+Assert-Contains "workflows/auth.md" 'legitimately report .0. on every assertion' "Auth allows zero-counter non-counting authenticators"
+Assert-Contains "workflows/auth.md" 'Policy driven by the relying party' "Auth hands counter regressions to RP policy"
+Assert-Contains "docs/recipes/auth-session.md" 'bearer-token API calls and HMAC-signed webhooks are not CSRF-vulnerable' "Auth recipe matches the CSRF ambient-credential scope"
+Assert-Contains "workflows/commit.md" 'Phase 5 is the only phase that writes the commit' "Commit lifecycle diagram documents all five phases"
+Assert-Contains "workflows/commit.md" 'Stage exactly once, here in Phase 2' "Commit stages exactly once in Phase 2"
+Assert-Contains "workflows/commit.md" 'Staged-Index Integrity Gate [(]TOCTOU[)]' "Commit verifies the staged index before committing"
+Assert-Contains "workflows/commit.md" 'git write-tree' "Commit fingerprints the index with git write-tree"
+Assert-Contains "workflows/commit.md" 'no staging, because the index was already verified' "Commit Phase 5 no longer re-stages"
+Assert-Contains "workflows/doctor.md" 'Read-Only by Default, .*Is the Only Write' "Doctor states the read-only default with --fix as the only write"
+Assert-Contains "workflows/doctor.md" 'append a managed host directive block that is missing' "Doctor limits --fix to re-emitting a missing directive block"
+Assert-Contains "workflows/doctor.md" 'Fail-closed containment [(]v2[.]9[.]1, N01[)]' "Doctor documents the fail-closed containment guardrails"
+Assert-Contains "workflows/route.md" 'Read-only-by-default audit' "Router row matches the read-only-by-default contract"
+Assert-Contains "docs/WORKFLOW-MAP.md" 'is the only permitted write' "Workflow map states the sole permitted doctor write"
+Assert-NotContains "workflows/data.md" 'collision-free' "Data no longer claims collision-free IDs"
+Assert-NotContains "workflows/auth.md" 'Verify signature counters to prevent credential cloning' "Auth no longer claims counters prevent cloning"
+Assert-NotContains "workflows/commit.md" 'git add <staged-files>' "Commit Phase 5 no longer re-stages files"
+Assert-NotContains "workflows/doctor.md" 'diagnoses; it never repairs' "Doctor no longer claims it never repairs at all"
+Assert-NotContains "workflows/doctor.md" 'both read-only' "Doctor no longer says both commands are read-only"
+
+
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
