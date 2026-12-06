@@ -27,12 +27,12 @@ try {
     }
 
     # Minimal stubs for the cross-tree targets the copied workflow files link to.
-    foreach ($sub in @("docs/adrs", "docs/internal", "docs/recipes", "docs/stacks", "docs/archive", "notes")) {
+    foreach ($sub in @("docs/adrs", "docs/internal", "docs/recipes", "docs/stacks", "docs/specs", "docs/archive", "notes")) {
         New-Item -ItemType Directory -Path (Join-Path $FixtureRoot $sub) -Force | Out-Null
     }
     $stubs = @(
         "docs/BENCHMARKS.md", "docs/TURBO-WAVES-GUIDE.md", "docs/WORKFLOW-MAP.md", "docs/MAXIMS.md", "docs/ENFORCEMENT.md",
-        "docs/HOST-CONFORMANCE.md",
+        "docs/HOST-CONFORMANCE.md", "docs/specs/issue-884-release-status-manifest.md",
         "docs/adrs/0002-workflow-lifecycle-policy.md", "docs/internal/release-evaluation.md",
         "docs/recipes/auto-phrase-boundary-sheet.md", "docs/recipes/auto-wave-pause-resume.md",
         "docs/recipes/auto-waves-preflight-checklist.md", "docs/recipes/websocket-realtime.md", "docs/recipes/state-management.md",
