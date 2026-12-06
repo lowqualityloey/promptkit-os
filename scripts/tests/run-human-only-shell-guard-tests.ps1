@@ -469,7 +469,8 @@ Expect-Exit "settings path traversal fails closed" 2 $script:instRc
 Expect-Contains "traversal refusal explains itself" "escapes --root" $script:instOut
 Expect-Equal "traversal writes nothing outside the root" $false (Test-Path -LiteralPath (Join-Path $tmpRoot "outside.json"))
 
-Invoke-Installer $escape --install --settings "C:\outside.json"
+$absoluteSettings = [IO.Path]::GetFullPath((Join-Path $tmpRoot "outside.json"))
+Invoke-Installer $escape --install --settings $absoluteSettings
 Expect-Exit "absolute settings path fails closed" 2 $script:instRc
 Expect-Contains "absolute refusal explains itself" "must be relative" $script:instOut
 
