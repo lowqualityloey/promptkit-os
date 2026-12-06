@@ -60,7 +60,7 @@
   - **Evidence**: `scripts/tests/run-doctor-tests.sh` reports `Passed: 79 | Failed: 0 | Skipped: 0` and `scripts/tests/run-doctor-tests.ps1` reports `Passed: 79 | Failed: 0 | Skipped: 0`. The suite helper writes every host except `GEMINI.md`, preserving the #764 default; the split fixtures write `GEMINI.md` explicitly. Review regressions N29 (empty Engine SHA -> `INCOMPLETE`) and N30 (a symlinked `GEMINI.md` cannot grant `AGENTS.md` an intentional-split `SKIP`) run in both shells, with N30 skipped only where symlink creation is unavailable. The behavioral doctor fixture stamps `Engine: <version> (<sha>)` from the real engine HEAD because the all-host audit otherwise correctly returns `INCOMPLETE`; both behavioral suites then pass `1205 | 0`.
 - [x] **AC-5**: Documentation, changelog, benchmarks, and every repository gate are consistent at the final local head.
   - **Result**: Complete
-  - **Evidence**: `CHANGELOG.md` carries two `[Unreleased]` Added bullets for #882 and #880; `docs/BENCHMARKS.md` anchors at `f28302d` with the full workflow set at 136,811 tok and core-six at 38,192 tok; both strict token budgets remain `2,383/2,425` and `1,440/1,450`. `README.md`, `FAQ.md`, and the benchmark comparison table now use the measured rounded 38.2k core-six figure, and `workflows/test.md` Step 6 is numbered sequentially. The verification table below records every gate result on the reviewed working tree, and PR #889 carries the change for review.`
+  - **Evidence**: `CHANGELOG.md` carries two `[Unreleased]` Added bullets for #882 and #880; `docs/BENCHMARKS.md` anchors at `d0d9836` with the full workflow set at 136,811 tok and core-six at 38,192 tok; both strict token budgets remain `2,383/2,425` and `1,440/1,450`. `README.md`, `FAQ.md`, and the benchmark comparison table now use the measured rounded 38.2k core-six figure, and `workflows/test.md` Step 6 is numbered sequentially. The verification table below records every gate result on the reviewed working tree, and PR #889 carries the change for review.`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -134,17 +134,17 @@
 | Turbo bounds (Bash) | `bash scripts/measure-turbo-overhead.sh --strict` | `pk:ship` 21,904–38,792 tok, 1.14x–2.01x, PASS |
 | Changelog entry | `bash scripts/check-changelog-entry.sh --base origin/main --head HEAD` | `CHANGELOG_GATE\|PASS` |
 | AI attribution | `git log --format=%B origin/main..HEAD \| bash scripts/check-ai-attribution.sh --root . --stdin` | `AI_ATTRIBUTION\|SKIP\|host-default\|./PROMPTKIT.md` |
-| Shell lint | `shellcheck -S warning` over the changed shell files | no new findings; the same 12 pre-existing `SC2155`/`SC2337` warnings are present on `origin/main` |
+| Shell lint | `shellcheck -S warning` over the changed shell files | no new findings; the same 10 pre-existing warnings (1 `SC2155`, 9 `SC2337`) are present on `origin/main` |
 | PowerShell lint | `Invoke-ScriptAnalyzer` with `PSScriptAnalyzerSettings.psd1` | 0 findings |
 | Whitespace | `git diff origin/main...HEAD --check` | exit 0 |
-- **CI Evidence**: `Pull request #889 was opened from `fix/880-882-multi-host-stamp-sync`. A CI run starts when this final docs commit is pushed; the table above records the local gate results on the reviewed working tree. The prior PR #888 run 47627682515 passed 12/12.`
+- **CI Evidence**: `Pull request #889 was opened from `fix/880-882-multi-host-stamp-sync`. A CI run starts when the benchmark-anchor and final record commits are pushed; the table above records the local gate results on the reviewed working tree. The prior PR #888 run 47627682515 passed 12/12.`
 - **Review Evidence**: `Owner review identified four fixes: empty `Engine: v1.2.3 ()` SHAs matched as valid; a symlinked `GEMINI.md` could satisfy the intentional-split path; rounded core-six text still said 37.8k; and `workflows/test.md` Step 6 repeated `2.`. All four are fixed in both shells and the docs, with N29/N30 regressions. The earlier self-review also enforced duplicate-block `DIVERGED` for declared and undeclared splits.`
-- **Commit Evidence**: `f28302d` (multi-host stamp audit, split support, duplicate rejection, fixtures, and documentation), `86347b2` (behavioral healthy-fixture engine stamp), `8d49322` (benchmark restatement at 136,811 tok and 38,192 core-six), `fe14c3b` (initial record), `d0d9836` (review fixes and N29/N30), and this docs commit.`
+- **Commit Evidence**: `f28302d` (multi-host stamp audit, split support, duplicate rejection, fixtures, and documentation), `86347b2` (behavioral healthy-fixture engine stamp), `8d49322` (benchmark restatement at 136,811 tok and 38,192 core-six), `fe14c3b` (initial record), `d0d9836` (review fixes and N29/N30), `9023743` (record update), `be69eb6` (benchmark anchor restatement), and this final record commit.`
 - **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/889 targets main from fix/880-882-multi-host-stamp-sync; it was opened at d0d9836 with `Refs #880` and `Refs #882`, and CI was pending when this record was finalized. No merge, tag, release, or issue closure was performed.`
 - **Release Evidence**: `Not authorized.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
-- **Changed-File Summary**: `17 files across six commits: the two doctor twins, the two doctor fixture suites, the two behavioral suites, four workflow/specification surfaces, `docs/HOST-CONFORMANCE.md`, `CHANGELOG.md`, the benchmark restatement, `README.md`, `FAQ.md`, and this record.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 11:35 UTC`
+- **Changed-File Summary**: `17 files across eight commits: the two doctor twins, the two doctor fixture suites, the two behavioral suites, four workflow/specification surfaces, `docs/HOST-CONFORMANCE.md`, `CHANGELOG.md`, the benchmark restatement, `README.md`, `FAQ.md`, and this record.`
+- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 12:00 UTC`
 - **Completion Exception**: `None.`
