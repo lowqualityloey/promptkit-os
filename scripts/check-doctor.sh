@@ -760,9 +760,10 @@ is_canonical_task_id() {
 }
 
 check_docs_drift() {
+    local total_fields="${#SHARED_PROJECTION_FIELDS[@]}"
     local state_file="$kit_root/docs/STATE.md"
     if [[ ! -f "$state_file" ]]; then
-        emit 'docs-drift' 'SKIP(no STATE.md)' 'no docs/STATE.md' 'Create docs/STATE.md to enable the projection comparison'
+        emit 'docs-drift' 'SKIP(no STATE.md)' "no docs/STATE.md (coverage=0/$total_fields)" 'Create docs/STATE.md to enable the projection comparison'
         return 0
     fi
     local section
@@ -772,7 +773,7 @@ check_docs_drift() {
         f { print }
     ' "$state_file" 2>/dev/null || true)"
     if [[ -z "${section//[[:space:]]/}" ]]; then
-        emit 'docs-drift' 'SKIP(no execution-control projection)' 'docs/STATE.md has no 3A section' 'Populate 3A when using Controlled Work'
+        emit 'docs-drift' 'SKIP(no execution-control projection)' "docs/STATE.md has no 3A section (coverage=0/$total_fields)" 'Populate 3A when using Controlled Work'
         return 0
     fi
     local task_id task_record rec_rel rec_path rec_text pair p_label r_label p_val r_val compared
@@ -780,7 +781,7 @@ check_docs_drift() {
     task_id="$(proj_field "$section" 'Task ID')"
     task_record="$(proj_field "$section" 'Task Record')"
     if is_placeholder "$task_record" && is_placeholder "$task_id"; then
-        emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (no handoff.md and no Task Record)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (no handoff.md and no Task Record) (coverage=0/$total_fields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return 0
     fi
     rec_rel="$task_record"
@@ -788,27 +789,27 @@ check_docs_drift() {
         if is_canonical_task_id "$task_id"; then
             rec_rel="docs/tasks/$task_id.md"
         else
-            emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (Task ID is not a canonical task identifier)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+            emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (Task ID is not a canonical task identifier) (coverage=0/$total_fields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
             return 0
         fi
     fi
     if is_placeholder "$rec_rel" || [[ "$rec_rel" == /* || "$rec_rel" == *'..'* ]]; then
-        emit 'docs-drift' 'SKIP(no task record)' 'canonical Task Record path is absent or unusable' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record path is absent or unusable (coverage=0/$total_fields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return 0
     fi
     rec_path="$kit_root/$rec_rel"
     if [[ ! -f "$rec_path" || ! -r "$rec_path" ]]; then
-        emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $rec_rel" 'Create the referenced Task Record or fix its path'
+        emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $rec_rel (coverage=0/$total_fields)" 'Create the referenced Task Record or fix its path'
         return 0
     fi
     rec_text="$(cat -- "$rec_path")"
     local diff_count=0 diff_joined="" gap_joined=""
-    local record_concrete=0 total_fields=0 hints="" remedies="" detail remediation
+    local matched=0
+    local record_concrete=0 hints="" remedies="" detail remediation
     compared=0
     concrete_3a=0
     missing_detail=""
     for pair in "${SHARED_PROJECTION_FIELDS[@]}"; do
-        total_fields=$((total_fields + 1))
         IFS='|' read -r p_label r_label class <<< "$pair"
         p_val="$(proj_field "$section" "$p_label")"
         r_val="$(proj_field "$rec_text" "$r_label")"
@@ -847,6 +848,7 @@ check_docs_drift() {
             fi
             continue
         fi
+        compared=$((compared + 1))
         if [[ "$p_val" != "$r_val" ]]; then
             diff_count=$((diff_count + 1))
             if [[ -z "$diff_joined" ]]; then diff_joined="$p_label"; else diff_joined="$diff_joined; $p_label"; fi
@@ -865,11 +867,11 @@ check_docs_drift() {
                 fi
             fi
         else
-            compared=$((compared + 1))
+            matched=$((matched + 1))
         fi
     done
     if [[ "$diff_count" -gt 0 ]]; then
-        detail="projection disagrees with the canonical Task Record on $diff_joined (coverage=$compared/$total_fields)"
+        detail="projection disagrees with the canonical Task Record on $diff_joined (coverage=$compared/$total_fields matched=$matched/$total_fields diverged=$diff_count)"
         if [[ -n "$gap_joined" ]]; then detail="$detail; gaps: $gap_joined"; fi
         if [[ -n "$hints" ]]; then detail="$detail — $hints"; fi
         remediation="Reconcile 3A to the Task Record (the Task Record is authoritative)."

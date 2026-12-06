@@ -356,6 +356,7 @@ try {
     Invoke-Doctor -Root $root4
     Want-Status 0
     Want-Contains "docs-drift`tSKIP(no task record)"
+    Want-Contains 'coverage=0/10'
     Want-NotContains 'DIVERGED'
     Report-Scenario 'S4 no handoff and no Task Record -> docs-drift SKIP'
 
@@ -380,6 +381,7 @@ try {
     Invoke-Doctor -Root $root13
     Want-Status 0
     Want-Contains "docs-drift`tSKIP(no task record)"
+    Want-Contains 'coverage=0/10'
     Want-NotContains 'preserve'
     Want-NotContains 'TASK-<task-slug>'
     Want-NotContains 'DIVERGED'
@@ -406,6 +408,7 @@ try {
     Want-Status 0
     Want-Contains "docs-drift`tSKIP(no task record)"
     Want-Contains 'canonical Task Record not found at docs/tasks/TASK-2026-11-10-example.md'
+    Want-Contains 'coverage=0/10'
     Want-NotContains 'DIVERGED'
     Report-Scenario 'S14 canonical-but-missing Task ID -> truthful not-found path'
 
@@ -437,8 +440,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $root15 'docs/tasks/TASK-2026-01-01-s15.md'), $record15, $utf8)
     Invoke-Doctor -Root $root15
     Want-Status 1
-    Want-Contains "docs-drift`tDIVERGED(2/10: Next Action)"
-    Report-Scenario 'S15 angle-token record prose still compared -> DIVERGED(2/10: Next Action)'
+    Want-Contains "docs-drift`tDIVERGED(3/10: Next Action)"
+    Report-Scenario 'S15 angle-token record prose still compared -> DIVERGED(3/10: Next Action)'
 
     # S5 (Scenario 5): a Lite install is not flagged for Balanced-only workflows.
     Begin-Scenario
@@ -560,7 +563,7 @@ try {
     $shaN3 = Get-ShortSha (Join-Path $rootN3 '.promptkit')
     Write-Hosts $rootN3 $shaN3
 
-    # (a) 0/N: the only concrete shared field disagrees -> DIVERGED(0/10: Task ID)
+    # (a) one concrete pair disagrees -> DIVERGED(1/10): coverage counts the pair
     $stateN3a = @'
 # Project State
 - **Engine Version**: v1.2.3 @ __SHA__
@@ -577,10 +580,10 @@ try {
     [IO.File]::WriteAllText((Join-Path $rootN3 'docs/tasks/TASK-2026-01-01-n3.md'), $recN3a, $utf8)
     Invoke-Doctor -Root $rootN3
     Want-Status 1
-    Want-Contains "docs-drift`tDIVERGED(0/10: Task ID)"
-    Want-Contains 'coverage=0/10'
+    Want-Contains "docs-drift`tDIVERGED(1/10: Task ID)"
+    Want-Contains 'coverage=1/10 matched=0/10 diverged=1'
 
-    # (b) 1/N: Task ID agrees, Execution State disagrees -> DIVERGED(1/10)
+    # (b) two concrete pairs, one disagrees -> DIVERGED(2/10)
     $stateN3b = @'
 # Project State
 - **Engine Version**: v1.2.3 @ __SHA__
@@ -599,8 +602,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $rootN3 'docs/tasks/TASK-2026-01-01-n3.md'), $recN3b, $utf8)
     Invoke-Doctor -Root $rootN3
     Want-Status 1
-    Want-Contains "docs-drift`tDIVERGED(1/10: Execution State)"
-    Want-Contains 'coverage=1/10'
+    Want-Contains "docs-drift`tDIVERGED(2/10: Execution State)"
+    Want-Contains 'coverage=2/10 matched=1/10 diverged=1'
 
     # (c) no shared field concrete on either side -> SKIP, never OK
     $stateN3c = @'
@@ -623,6 +626,7 @@ try {
     Invoke-Doctor -Root $rootN3
     Want-Status 0
     Want-Contains "docs-drift`tSKIP(no comparable field)"
+    Want-Contains 'coverage=0/10'
     Want-NotContains "docs-drift`tOK"
     Want-NotContains 'DIVERGED'
 
@@ -649,8 +653,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $rootN3 'docs/tasks/TASK-2026-01-01-n3.md'), $recN3d, $utf8)
     Invoke-Doctor -Root $rootN3
     Want-Status 1
-    Want-Contains "docs-drift`tDIVERGED(2/10: Next Action; Owner / Current Actor)"
-    Want-NotContains "docs-drift`tDIVERGED(2/10: Task ID)"
+    Want-Contains "docs-drift`tDIVERGED(4/10: Next Action; Owner / Current Actor)"
+    Want-Contains 'coverage=4/10 matched=2/10 diverged=2'
+    Want-NotContains "docs-drift`tDIVERGED(4/10: Task ID)"
     # (#824) asymmetric labels name both sides in the detail and remediation
     Want-Contains 'STATE 3A "Owner / Current Actor" maps to Task Record "Current Actor"'
     Want-Contains 'Copy the record''s "Current Actor" value into 3A''s "Owner / Current Actor"'
@@ -716,7 +721,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $rootN3 'docs/tasks/TASK-2026-01-01-n3.md'), $recN3g, $utf8)
     Invoke-Doctor -Root $rootN3
     Want-Status 1
-    Want-Contains "docs-drift`tDIVERGED(2/10: Ceremony Level)"
+    Want-Contains "docs-drift`tDIVERGED(3/10: Ceremony Level)"
+    Want-Contains 'coverage=3/10 matched=2/10 diverged=1'
     Report-Scenario 'N3 docs-drift reports coverage: OK(n/N), PARTIAL(n/N), DIVERGED(n/N: fields)'
 
     # N20: coverage verdicts — OK only when every required field is concrete and
@@ -761,7 +767,52 @@ try {
     Want-Status 0
     Want-Contains "docs-drift`tPARTIAL(9/10)"
     Want-Contains 'Start Time (placeholder in Task Record)'
-    Report-Scenario 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail'
+
+    # 10/10 with exactly one concrete divergence: coverage stays 10/10 (#885).
+    Write-State $rootN20 $shaN20 'completed' $idN20
+    Write-Task $rootN20 $idN20 'completed'
+    $stateN20 = Join-Path $rootN20 'docs/STATE.md'
+    $stateTextN20 = [IO.File]::ReadAllText($stateN20, $utf8)
+    $stateTextN20 = $stateTextN20.Replace('- **Next Action**: `Complete fixture`', '- **Next Action**: `Ship something else`')
+    [IO.File]::WriteAllText($stateN20, $stateTextN20, $utf8)
+    Invoke-Doctor -Root $rootN20
+    Want-Status 1
+    Want-Contains "docs-drift`tDIVERGED(10/10: Next Action)"
+    Want-Contains 'coverage=10/10 matched=9/10 diverged=1'
+    Report-Scenario 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail, 10/10 divergence -> DIVERGED'
+
+    # N21: every early-return docs-drift SKIP names coverage=0/10 (#885).
+    Begin-Scenario
+    $rootN21 = New-Kit 'n21' 'balanced'
+    $shaN21 = Get-ShortSha (Join-Path $rootN21 '.promptkit')
+    Write-Hosts $rootN21 $shaN21
+    Invoke-Doctor -Root $rootN21
+    Want-Status 0
+    Want-Contains "docs-drift`tSKIP(no STATE.md)"
+    Want-Contains 'coverage=0/10'
+
+    $idN21 = 'TASK-2026-01-01-n21'
+    Write-State $rootN21 $shaN21 'in_progress' $idN21
+    $stateN21 = Join-Path $rootN21 'docs/STATE.md'
+    $stateTextN21 = [IO.File]::ReadAllText($stateN21, $utf8)
+    $stateTextN21 = $stateTextN21.Replace('- **Task ID**: `TASK-2026-01-01-n21`', '- **Task ID**: `not-a-task-id`')
+    $stateTextN21 = $stateTextN21.Replace('- **Task Record**: `docs/tasks/TASK-2026-01-01-n21.md`', '- **Task Record**: `docs/tasks/<task-id>.md`')
+    [IO.File]::WriteAllText($stateN21, $stateTextN21, $utf8)
+    Invoke-Doctor -Root $rootN21
+    Want-Status 0
+    Want-Contains "docs-drift`tSKIP(no task record)"
+    Want-Contains 'Task ID is not a canonical task identifier'
+    Want-Contains 'coverage=0/10'
+
+    Write-State $rootN21 $shaN21 'in_progress' $idN21
+    $stateTextN21 = [IO.File]::ReadAllText($stateN21, $utf8)
+    $stateTextN21 = $stateTextN21.Replace('- **Task Record**: `docs/tasks/TASK-2026-01-01-n21.md`', '- **Task Record**: `../outside.md`')
+    [IO.File]::WriteAllText($stateN21, $stateTextN21, $utf8)
+    Invoke-Doctor -Root $rootN21
+    Want-Status 0
+    Want-Contains 'canonical Task Record path is absent or unusable'
+    Want-Contains 'coverage=0/10'
+    Report-Scenario 'N21 early docs-drift SKIP paths name coverage=0/10'
 
     Begin-Scenario
     $rootN4 = New-HealthyKit 'n4' 'balanced'
@@ -1309,6 +1360,7 @@ try {
     Invoke-Doctor -Root $rootN10
     Want-Status 0
     Want-Contains "docs-drift`tSKIP(no execution-control projection)"
+    Want-Contains 'coverage=0/10'
     Want-NotContains 'INCOMPLETE(no comparable labels)'
     Report-Scenario 'N10 absent 3A section -> docs-drift SKIP'
 

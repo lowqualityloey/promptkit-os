@@ -760,22 +760,23 @@ function Test-CanonicalTaskId {
 }
 
 function Check-DocsDrift {
+    $totalFields = $sharedProjectionFields.Count
     $stateFile = Join-Path $kitRoot 'docs/STATE.md'
     if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
-        Emit 'docs-drift' 'SKIP(no STATE.md)' 'no docs/STATE.md' 'Create docs/STATE.md to enable the projection comparison'
+        Emit 'docs-drift' 'SKIP(no STATE.md)' "no docs/STATE.md (coverage=0/$totalFields)" 'Create docs/STATE.md to enable the projection comparison'
         return
     }
     $stateText = Get-Content -LiteralPath $stateFile -Raw
     $sectionMatch = [regex]::Match($stateText, '(?ms)^##\s+3A\.(.*?)(?=^##\s|\z)')
     $section = if ($sectionMatch.Success) { $sectionMatch.Groups[1].Value } else { '' }
     if ([string]::IsNullOrWhiteSpace($section)) {
-        Emit 'docs-drift' 'SKIP(no execution-control projection)' 'docs/STATE.md has no section 3A' 'Populate 3A when using Controlled Work'
+        Emit 'docs-drift' 'SKIP(no execution-control projection)' "docs/STATE.md has no section 3A (coverage=0/$totalFields)" 'Populate 3A when using Controlled Work'
         return
     }
     $taskId = Get-ProjectionField $section 'Task ID'
     $taskRecord = Get-ProjectionField $section 'Task Record'
     if ((Test-Placeholder $taskRecord) -and (Test-Placeholder $taskId)) {
-        Emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (no handoff.md and no Task Record)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        Emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (no handoff.md and no Task Record) (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return
     }
     $recRel = $taskRecord
@@ -783,17 +784,17 @@ function Check-DocsDrift {
         if (Test-CanonicalTaskId $taskId) {
             $recRel = "docs/tasks/$taskId.md"
         } else {
-            Emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (Task ID is not a canonical task identifier)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+            Emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (Task ID is not a canonical task identifier) (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
             return
         }
     }
     if ((Test-Placeholder $recRel) -or $recRel.StartsWith('/') -or $recRel.Contains('..')) {
-        Emit 'docs-drift' 'SKIP(no task record)' 'canonical Task Record path is absent or unusable' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record path is absent or unusable (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return
     }
     $recPath = Join-Path $kitRoot $recRel
     if (-not (Test-Path -LiteralPath $recPath -PathType Leaf) -or -not (Test-FileReadable $recPath)) {
-        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $recRel" 'Create the referenced Task Record or fix its path'
+        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $recRel (coverage=0/$totalFields)" 'Create the referenced Task Record or fix its path'
         return
     }
     $recText = Get-Content -LiteralPath $recPath -Raw
@@ -801,15 +802,14 @@ function Check-DocsDrift {
     $diffJoined = ''
     $gapJoined = ''
     $recordConcrete = $false
-    $totalFields = 0
     $hints = ''
     $remedies = ''
     $compared = 0
+    $matched = 0
     $concrete3a = $false
     $missingLabels = @()
     $missingDetail = ''
     foreach ($pair in $sharedProjectionFields) {
-        $totalFields++
         $parts = $pair.Split('|')
         $pLabel = $parts[0]
         $rLabel = $parts[1]
@@ -850,6 +850,7 @@ function Check-DocsDrift {
             }
             continue
         }
+        $compared++
         if ($pVal -ne $rVal) {
             $diffCount++
             if ($diffJoined) { $diffJoined += '; ' }
@@ -865,11 +866,11 @@ function Check-DocsDrift {
                 $remedies += "Copy the record's `"$rLabelName`" value into 3A's `"$pLabelName`"."
             }
         } else {
-            $compared++
+            $matched++
         }
     }
     if ($diffCount -gt 0) {
-        $detail = "projection disagrees with the canonical Task Record on $diffJoined (coverage=$compared/$totalFields)"
+        $detail = "projection disagrees with the canonical Task Record on $diffJoined (coverage=$compared/$totalFields matched=$matched/$totalFields diverged=$diffCount)"
         if ($gapJoined) { $detail += "; gaps: $gapJoined" }
         if ($hints) { $detail += " — $hints" }
         $remediation = 'Reconcile 3A to the Task Record (the Task Record is authoritative).'

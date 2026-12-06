@@ -260,6 +260,7 @@ EOF
     run_doctor "$root"
     want_status 0
     want_contains $'docs-drift\tSKIP(no task record)'
+    want_contains 'coverage=0/10'
     want_not_contains 'DIVERGED'
 }
 
@@ -393,7 +394,7 @@ n3() {
     sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
     write_hosts "$root" "$sha" balanced
 
-    # (a) 0/N: the only concrete shared field disagrees -> DIVERGED(0/10: Task ID)
+    # (a) one concrete pair disagrees -> DIVERGED(1/10): coverage counts the pair
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
@@ -408,10 +409,10 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(0/10: Task ID)'
-    want_contains 'coverage=0/10'
+    want_contains $'docs-drift\tDIVERGED(1/10: Task ID)'
+    want_contains 'coverage=1/10 matched=0/10 diverged=1'
 
-    # (b) 1/N: Task ID agrees, Execution State disagrees -> DIVERGED(1/10)
+    # (b) two concrete pairs, one disagrees -> DIVERGED(2/10)
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
@@ -428,8 +429,8 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(1/10: Execution State)'
-    want_contains 'coverage=1/10'
+    want_contains $'docs-drift\tDIVERGED(2/10: Execution State)'
+    want_contains 'coverage=2/10 matched=1/10 diverged=1'
 
     # (c) no shared field concrete on either side -> SKIP, never OK
     cat > "$root/docs/STATE.md" <<EOF
@@ -450,6 +451,7 @@ EOF
     run_doctor "$root"
     want_status 0
     want_contains $'docs-drift\tSKIP(no comparable field)'
+    want_contains 'coverage=0/10'
     want_not_contains $'docs-drift\tOK'
     want_not_contains 'DIVERGED'
 
@@ -474,8 +476,9 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(2/10: Next Action; Owner / Current Actor)'
-    want_not_contains $'docs-drift\tDIVERGED(2/10: Task ID)'
+    want_contains $'docs-drift\tDIVERGED(4/10: Next Action; Owner / Current Actor)'
+    want_contains 'coverage=4/10 matched=2/10 diverged=2'
+    want_not_contains $'docs-drift\tDIVERGED(4/10: Task ID)'
     # (#824) asymmetric labels name both sides in the detail and remediation
     want_contains "STATE 3A \"Owner / Current Actor\" maps to Task Record \"Current Actor\""
     want_contains "Copy the record's \"Current Actor\" value into 3A's \"Owner / Current Actor\""
@@ -536,7 +539,8 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(2/10: Ceremony Level)'
+    want_contains $'docs-drift\tDIVERGED(3/10: Ceremony Level)'
+    want_contains 'coverage=3/10 matched=2/10 diverged=1'
 }
 
 # N20: coverage verdicts — OK only at 10/10; a missing or placeholder record
@@ -580,6 +584,56 @@ n20() {
     want_status 0
     want_contains $'docs-drift\tPARTIAL(9/10)'
     want_contains 'Start Time (placeholder in Task Record)'
+
+    # 10/10 with exactly one concrete divergence: coverage stays 10/10 (#885).
+    write_state "$root" "$sha" completed "$id"
+    write_task "$root" "$id" completed
+    awk '/^- \*\*Next Action\*\*: `Complete fixture`$/ { print "- **Next Action**: `Ship something else`"; next } { print }' \
+        "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'docs-drift\tDIVERGED(10/10: Next Action)'
+    want_contains 'coverage=10/10 matched=9/10 diverged=1'
+}
+
+# N21: every early-return docs-drift SKIP names coverage=0/10 (#885).
+n21() {
+    local root sha id
+    id="TASK-2026-01-01-n21"
+    root="$(make_kit n21 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_hosts "$root" "$sha" balanced
+
+    rm -f "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tSKIP(no STATE.md)'
+    want_contains 'coverage=0/10'
+
+    write_state "$root" "$sha" in_progress "$id"
+    awk '
+        /^- \*\*Task ID\*\*/ { print "- **Task ID**: `not-a-task-id`"; next }
+        /^- \*\*Task Record\*\*/ { print "- **Task Record**: `docs/tasks/<task-id>.md`"; next }
+        { print }
+    ' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tSKIP(no task record)'
+    want_contains 'Task ID is not a canonical task identifier'
+    want_contains 'coverage=0/10'
+
+    write_state "$root" "$sha" in_progress "$id"
+    awk '
+        /^- \*\*Task Record\*\*/ { print "- **Task Record**: `../outside.md`"; next }
+        { print }
+    ' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains 'canonical Task Record path is absent or unusable'
+    want_contains 'coverage=0/10'
 }
 
 # N4: a deleted universal AGENTS.md is MISSING (re-run the installer), exit 1.
@@ -1035,6 +1089,7 @@ EOF
     run_doctor "$root"
     want_status 0
     want_contains $'docs-drift\tSKIP(no task record)'
+    want_contains 'coverage=0/10'
     want_not_contains 'preserve'
     want_not_contains 'TASK-<task-slug>'
     want_not_contains 'DIVERGED'
@@ -1061,6 +1116,7 @@ EOF
     want_status 0
     want_contains $'docs-drift\tSKIP(no task record)'
     want_contains 'canonical Task Record not found at docs/tasks/TASK-2026-11-10-example.md'
+    want_contains 'coverage=0/10'
     want_not_contains 'DIVERGED'
 }
 
@@ -1091,7 +1147,7 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(2/10: Next Action)'
+    want_contains $'docs-drift\tDIVERGED(3/10: Next Action)'
 }
 
 # N8: a .promptkit gitlink without a .gitmodules mapping is MISSING, exit 1 (#667);
@@ -1212,6 +1268,7 @@ n10() {
     run_doctor "$root"
     want_status 0
     want_contains $'docs-drift\tSKIP(no execution-control projection)'
+    want_contains 'coverage=0/10'
     want_not_contains 'INCOMPLETE(no comparable labels)'
 }
 
@@ -1481,7 +1538,8 @@ begin; s10; report 'S10 default run is read-only (tree unchanged)'
 begin; n1; report 'N1 nested engine STALE(+1) against its own origin/main + engine ignore'
 begin; n2; report 'N2 --fix renders <engine_relpath>/workflows/... and path exists'
 begin; n3; report 'N3 docs-drift reports coverage: DIVERGED(n/N), SKIP, PARTIAL(n/N)'
-begin; n20; report 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail'
+begin; n20; report 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail, 10/10 divergence -> DIVERGED'
+begin; n21; report 'N21 early docs-drift SKIP paths name coverage=0/10'
 begin; n4; report 'N4 deleted AGENTS.md -> MISSING, exit 1'
 begin; n5; report 'N5 engine outside project root -> kit-dir ignore SKIP, no phantom OK'
 begin; n6; report 'N6 engine strictly ahead of origin/main -> version OK, exit 0'
