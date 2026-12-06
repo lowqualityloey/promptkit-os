@@ -642,4 +642,3 @@ $status = if ($script:failed -eq 0) { "PASS" } else { "FAIL" }
 Write-Output ("HUMAN_ONLY_SHELL_GUARD_TESTS_PS|" + $status + "|" + $script:passed + " passed, " + $script:failed + " failed")
 if ($script:failed -ne 0) { exit 1 }
 exit 0
-
