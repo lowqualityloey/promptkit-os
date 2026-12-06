@@ -167,8 +167,94 @@ PARSE_ERROR=""
 JSON_STR=""
 JSON_STR_ESCAPED=0
 JSON_TYPE=""
-declare -A MANIFEST_VALUE=()
-declare -A MANIFEST_TYPE=()
+
+MV_schema_version=""
+MT_schema_version=""
+MV_repository=""
+MT_repository=""
+MV_version=""
+MT_version=""
+MV_tag=""
+MT_tag=""
+MV_commit_sha=""
+MT_commit_sha=""
+MV_status=""
+MT_status=""
+MV_created_at=""
+MT_created_at=""
+MV_approved_at=""
+MT_approved_at=""
+MV_tagged_at=""
+MT_tagged_at=""
+MV_published_at=""
+MT_published_at=""
+MV_approval_ref=""
+MT_approval_ref=""
+MV_ci_run_url=""
+MT_ci_run_url=""
+MV_asset_path=""
+MT_asset_path=""
+MV_asset_size_bytes=""
+MT_asset_size_bytes=""
+MV_asset_sha256=""
+MT_asset_sha256=""
+MV_source_url=""
+MT_source_url=""
+MV_mirror_url=""
+MT_mirror_url=""
+MV_status_owners=""
+MT_status_owners=""
+
+FIELD_TYPE=""
+FIELD_VALUE=""
+
+lookup_manifest_field() {
+  case "$1" in
+    schema_version) FIELD_TYPE="$MT_schema_version"; FIELD_VALUE="$MV_schema_version" ;;
+    repository) FIELD_TYPE="$MT_repository"; FIELD_VALUE="$MV_repository" ;;
+    version) FIELD_TYPE="$MT_version"; FIELD_VALUE="$MV_version" ;;
+    tag) FIELD_TYPE="$MT_tag"; FIELD_VALUE="$MV_tag" ;;
+    commit_sha) FIELD_TYPE="$MT_commit_sha"; FIELD_VALUE="$MV_commit_sha" ;;
+    status) FIELD_TYPE="$MT_status"; FIELD_VALUE="$MV_status" ;;
+    created_at) FIELD_TYPE="$MT_created_at"; FIELD_VALUE="$MV_created_at" ;;
+    approved_at) FIELD_TYPE="$MT_approved_at"; FIELD_VALUE="$MV_approved_at" ;;
+    tagged_at) FIELD_TYPE="$MT_tagged_at"; FIELD_VALUE="$MV_tagged_at" ;;
+    published_at) FIELD_TYPE="$MT_published_at"; FIELD_VALUE="$MV_published_at" ;;
+    approval_ref) FIELD_TYPE="$MT_approval_ref"; FIELD_VALUE="$MV_approval_ref" ;;
+    ci_run_url) FIELD_TYPE="$MT_ci_run_url"; FIELD_VALUE="$MV_ci_run_url" ;;
+    asset_path) FIELD_TYPE="$MT_asset_path"; FIELD_VALUE="$MV_asset_path" ;;
+    asset_size_bytes) FIELD_TYPE="$MT_asset_size_bytes"; FIELD_VALUE="$MV_asset_size_bytes" ;;
+    asset_sha256) FIELD_TYPE="$MT_asset_sha256"; FIELD_VALUE="$MV_asset_sha256" ;;
+    source_url) FIELD_TYPE="$MT_source_url"; FIELD_VALUE="$MV_source_url" ;;
+    mirror_url) FIELD_TYPE="$MT_mirror_url"; FIELD_VALUE="$MV_mirror_url" ;;
+    status_owners) FIELD_TYPE="$MT_status_owners"; FIELD_VALUE="$MV_status_owners" ;;
+    *) FIELD_TYPE=""; FIELD_VALUE="" ;;
+  esac
+}
+
+set_manifest_field() {
+  case "$1" in
+    schema_version) MT_schema_version="$2"; MV_schema_version="$3" ;;
+    repository) MT_repository="$2"; MV_repository="$3" ;;
+    version) MT_version="$2"; MV_version="$3" ;;
+    tag) MT_tag="$2"; MV_tag="$3" ;;
+    commit_sha) MT_commit_sha="$2"; MV_commit_sha="$3" ;;
+    status) MT_status="$2"; MV_status="$3" ;;
+    created_at) MT_created_at="$2"; MV_created_at="$3" ;;
+    approved_at) MT_approved_at="$2"; MV_approved_at="$3" ;;
+    tagged_at) MT_tagged_at="$2"; MV_tagged_at="$3" ;;
+    published_at) MT_published_at="$2"; MV_published_at="$3" ;;
+    approval_ref) MT_approval_ref="$2"; MV_approval_ref="$3" ;;
+    ci_run_url) MT_ci_run_url="$2"; MV_ci_run_url="$3" ;;
+    asset_path) MT_asset_path="$2"; MV_asset_path="$3" ;;
+    asset_size_bytes) MT_asset_size_bytes="$2"; MV_asset_size_bytes="$3" ;;
+    asset_sha256) MT_asset_sha256="$2"; MV_asset_sha256="$3" ;;
+    source_url) MT_source_url="$2"; MV_source_url="$3" ;;
+    mirror_url) MT_mirror_url="$2"; MV_mirror_url="$3" ;;
+    status_owners) MT_status_owners="$2"; MV_status_owners="$3" ;;
+  esac
+}
+
 MANIFEST_KEYS=()
 
 json_fail() {
@@ -193,7 +279,7 @@ json_skip_ws() {
 }
 
 json_parse_string() {
-  local c esc hex code
+  local c esc hex code oct
   JSON_STR=""
   JSON_STR_ESCAPED=0
   if [[ "${P_S:P_I:1}" != '"' ]]; then
@@ -251,7 +337,8 @@ json_parse_string() {
             json_fail "unicode escape above U+007F is not supported by the flat schema"
             return 1
           fi
-          printf -v c "\\x%02x" "$code"
+          printf -v oct '%03o' "$code"
+          printf -v c '%b' "\\0$oct"
           JSON_STR+="$c"
           ;;
         *)
@@ -427,15 +514,16 @@ json_parse_object() {
     fi
     type="$JSON_TYPE"
     value="$JSON_STR"
-    for existing in "${MANIFEST_KEYS[@]}"; do
-      if [[ "$existing" == "$key" ]]; then
-        json_fail "duplicate manifest key: $key"
-        return 1
-      fi
-    done
+    if (( ${#MANIFEST_KEYS[@]} > 0 )); then
+      for existing in "${MANIFEST_KEYS[@]}"; do
+        if [[ "$existing" == "$key" ]]; then
+          json_fail "duplicate manifest key: $key"
+          return 1
+        fi
+      done
+    fi
     MANIFEST_KEYS+=("$key")
-    MANIFEST_VALUE["$key"]="$value"
-    MANIFEST_TYPE["$key"]="$type"
+    set_manifest_field "$key" "$type" "$value"
     json_skip_ws
     c="${P_S:P_I:1}"
     if [[ "$c" == ',' ]]; then
@@ -479,26 +567,30 @@ add_diag() {
 }
 
 for key in "${REQUIRED_KEYS[@]}"; do
-  if [[ -z "${MANIFEST_TYPE[$key]-}" ]]; then
+  lookup_manifest_field "$key"
+  if [[ -z "$FIELD_TYPE" ]]; then
     add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "missing required field" "add $key to the manifest"
   fi
 done
-for key in "${MANIFEST_KEYS[@]}"; do
-  case "$ALLOWED_KEYS" in
-    *"|$key|"*) ;;
-    *) add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "unknown field" "remove unknown fields; schema_version 1 has a fixed key set" ;;
-  esac
-done
+if (( ${#MANIFEST_KEYS[@]} > 0 )); then
+  for key in "${MANIFEST_KEYS[@]}"; do
+    case "$ALLOWED_KEYS" in
+      *"|$key|"*) ;;
+      *) add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "unknown field" "remove unknown fields; schema_version 1 has a fixed key set" ;;
+    esac
+  done
+fi
 
 for key in schema_version repository version tag commit_sha status created_at approved_at tagged_at published_at approval_ref ci_run_url asset_path asset_sha256 source_url mirror_url; do
-  if [[ -n "${MANIFEST_TYPE[$key]-}" && "${MANIFEST_TYPE[$key]}" != "string" ]]; then
+  lookup_manifest_field "$key"
+  if [[ -n "$FIELD_TYPE" && "$FIELD_TYPE" != "string" ]]; then
     add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must be a JSON string" "quote the value as a string"
   fi
 done
-if [[ -n "${MANIFEST_TYPE[asset_size_bytes]-}" && "${MANIFEST_TYPE[asset_size_bytes]}" != "number" ]]; then
+if [[ -n "$MT_asset_size_bytes" && "$MT_asset_size_bytes" != "number" ]]; then
   add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "asset_size_bytes" "must be a JSON integer" "use an unquoted non-negative integer"
 fi
-if [[ -n "${MANIFEST_TYPE[status_owners]-}" && "${MANIFEST_TYPE[status_owners]}" != "array" ]]; then
+if [[ -n "$MT_status_owners" && "$MT_status_owners" != "array" ]]; then
   add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "must be a JSON array of strings" "use [\"README.md\", \"docs/STATE.md\"]"
 fi
 
@@ -508,8 +600,9 @@ has_control_or_pipe() {
 }
 
 for key in schema_version repository version tag commit_sha status created_at approved_at tagged_at published_at approval_ref ci_run_url asset_path asset_sha256 source_url mirror_url; do
-  if [[ -n "${MANIFEST_TYPE[$key]-}" && "${MANIFEST_TYPE[$key]}" == "string" ]]; then
-    if has_control_or_pipe "${MANIFEST_VALUE[$key]}"; then
+  lookup_manifest_field "$key"
+  if [[ -n "$FIELD_TYPE" && "$FIELD_TYPE" == "string" ]]; then
+    if has_control_or_pipe "$FIELD_VALUE"; then
       add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must not contain a newline, tab, or pipe" "use a single-line value"
     fi
   fi
@@ -534,7 +627,7 @@ is_relative_markdown_path() {
 is_relative_asset_path() {
   local p="$1" seg
   [[ -n "$p" ]] || return 1
-  [[ "$p" != /* && "$p" != *\\* && "$p" != *'|'* ]] || return 1
+  [[ "$p" != /* && "$p" != */ && "$p" != *\\* && "$p" != *'|'* ]] || return 1
   local IFS='/'
   read -r -a segs <<< "$p"
   for seg in "${segs[@]}"; do
@@ -572,92 +665,101 @@ is_utc_timestamp() {
   (( d >= 1 && d <= dim ))
 }
 
-if [[ -n "${MANIFEST_TYPE[schema_version]-}" && "${MANIFEST_TYPE[schema_version]}" == "string" ]]; then
-  [[ "${MANIFEST_VALUE[schema_version]}" == "1" ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "schema_version" "must be 1" "set schema_version to \"1\""
+if [[ -n "$MT_schema_version" && "$MT_schema_version" == "string" ]]; then
+  [[ "$MV_schema_version" == "1" ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "schema_version" "must be 1" "set schema_version to \"1\""
 fi
-if [[ -n "${MANIFEST_TYPE[repository]-}" && "${MANIFEST_TYPE[repository]}" == "string" ]]; then
-  [[ "${MANIFEST_VALUE[repository]}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "repository" "must be owner/name" "use the GitHub owner/name pair"
+if [[ -n "$MT_repository" && "$MT_repository" == "string" ]]; then
+  [[ "$MV_repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "repository" "must be owner/name" "use the GitHub owner/name pair"
 fi
-VERSION_VALUE="${MANIFEST_VALUE[version]-}"
-if [[ -n "${MANIFEST_TYPE[version]-}" && "${MANIFEST_TYPE[version]}" == "string" ]]; then
+VERSION_VALUE="$MV_version"
+if [[ -n "$MT_version" && "$MT_version" == "string" ]]; then
   is_semver "$VERSION_VALUE" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "version" "must be a semantic version" "use MAJOR.MINOR.PATCH with optional prerelease/build"
 fi
-COMMIT_VALUE="${MANIFEST_VALUE[commit_sha]-}"
-if [[ -n "${MANIFEST_TYPE[commit_sha]-}" && "${MANIFEST_TYPE[commit_sha]}" == "string" ]]; then
+manifest_base="$(basename "$MANIFEST_REL")"
+manifest_stem="${manifest_base%.json}"
+if [[ -n "$MT_version" && "$MT_version" == "string" && -n "$VERSION_VALUE" && "$manifest_stem" != "$VERSION_VALUE" ]]; then
+  add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "version" "manifest filename stem '$manifest_stem' must equal version '$VERSION_VALUE'" "rename the manifest to docs/releases/$VERSION_VALUE.json or update version"
+fi
+COMMIT_VALUE="$MV_commit_sha"
+if [[ -n "$MT_commit_sha" && "$MT_commit_sha" == "string" ]]; then
   [[ "$COMMIT_VALUE" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "commit_sha" "must be a lowercase 40- or 64-character SHA" "record the full commit SHA"
 fi
-STATUS_VALUE="${MANIFEST_VALUE[status]-}"
+STATUS_VALUE="$MV_status"
 STATUS_VALID=0
-if [[ -n "${MANIFEST_TYPE[status]-}" && "${MANIFEST_TYPE[status]}" == "string" ]]; then
+if [[ -n "$MT_status" && "$MT_status" == "string" ]]; then
   case "$STATUS_VALUE" in
     candidate|approved|tagged|published) STATUS_VALID=1 ;;
     *) add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status" "must be candidate, approved, tagged, or published" "use one lifecycle status" ;;
   esac
 fi
-TAG_VALUE="${MANIFEST_VALUE[tag]-}"
-if [[ -n "${MANIFEST_TYPE[tag]-}" && "${MANIFEST_TYPE[tag]}" == "string" && -n "$TAG_VALUE" ]]; then
+TAG_VALUE="$MV_tag"
+if [[ -n "$MT_tag" && "$MT_tag" == "string" && -n "$TAG_VALUE" ]]; then
   [[ "$TAG_VALUE" == "v$VERSION_VALUE" ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "tag" "must equal v followed by version" "set tag to v plus the version"
 fi
 
 for key in created_at approved_at tagged_at published_at; do
-  if [[ -n "${MANIFEST_TYPE[$key]-}" && "${MANIFEST_TYPE[$key]}" == "string" && -n "${MANIFEST_VALUE[$key]}" ]]; then
-    is_utc_timestamp "${MANIFEST_VALUE[$key]}" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
+  lookup_manifest_field "$key"
+  if [[ -n "$FIELD_TYPE" && "$FIELD_TYPE" == "string" && -n "$FIELD_VALUE" ]]; then
+    is_utc_timestamp "$FIELD_VALUE" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
   fi
 done
 
 for key in ci_run_url source_url mirror_url; do
-  if [[ -n "${MANIFEST_TYPE[$key]-}" && "${MANIFEST_TYPE[$key]}" == "string" && -n "${MANIFEST_VALUE[$key]}" ]]; then
-    is_https_url "${MANIFEST_VALUE[$key]}" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must be an https URL" "record an https URL"
+  lookup_manifest_field "$key"
+  if [[ -n "$FIELD_TYPE" && "$FIELD_TYPE" == "string" && -n "$FIELD_VALUE" ]]; then
+    is_https_url "$FIELD_VALUE" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$key" "must be an https URL" "record an https URL"
   fi
 done
 
-ASSET_PATH_VALUE="${MANIFEST_VALUE[asset_path]-}"
-if [[ -n "${MANIFEST_TYPE[asset_path]-}" && "${MANIFEST_TYPE[asset_path]}" == "string" && -n "$ASSET_PATH_VALUE" ]]; then
+ASSET_PATH_VALUE="$MV_asset_path"
+if [[ -n "$MT_asset_path" && "$MT_asset_path" == "string" && -n "$ASSET_PATH_VALUE" ]]; then
   is_relative_asset_path "$ASSET_PATH_VALUE" || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "asset_path" "must be a relative path without .., backslash, or pipe" "record a repository-relative asset path"
 fi
-ASSET_SIZE_VALUE="${MANIFEST_VALUE[asset_size_bytes]-}"
-if [[ -n "${MANIFEST_TYPE[asset_size_bytes]-}" && "${MANIFEST_TYPE[asset_size_bytes]}" == "number" ]]; then
+ASSET_SIZE_VALUE="$MV_asset_size_bytes"
+if [[ -n "$MT_asset_size_bytes" && "$MT_asset_size_bytes" == "number" ]]; then
   if [[ ! "$ASSET_SIZE_VALUE" =~ ^[0-9]+$ ]] || (( ${#ASSET_SIZE_VALUE} > 15 )); then
     add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "asset_size_bytes" "must be a non-negative integer of at most 15 digits" "record the asset size in bytes"
   fi
 fi
-ASSET_SHA_VALUE="${MANIFEST_VALUE[asset_sha256]-}"
-if [[ -n "${MANIFEST_TYPE[asset_sha256]-}" && "${MANIFEST_TYPE[asset_sha256]}" == "string" && -n "$ASSET_SHA_VALUE" ]]; then
+ASSET_SHA_VALUE="$MV_asset_sha256"
+if [[ -n "$MT_asset_sha256" && "$MT_asset_sha256" == "string" && -n "$ASSET_SHA_VALUE" ]]; then
   [[ "$ASSET_SHA_VALUE" =~ ^[0-9a-f]{64}$ ]] || add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "asset_sha256" "must be a lowercase SHA-256" "record the full SHA-256"
 fi
 
 OWNER_COUNT=0
 OWNERS=()
-if [[ -n "${MANIFEST_TYPE[status_owners]-}" && "${MANIFEST_TYPE[status_owners]}" == "array" ]]; then
-  if [[ -z "${MANIFEST_VALUE[status_owners]}" ]]; then
+seen_owners="|"
+if [[ -n "$MT_status_owners" && "$MT_status_owners" == "array" ]]; then
+  if [[ -z "$MV_status_owners" ]]; then
     add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "must name at least one Markdown owner" "add every file that projects current release status"
   else
     while IFS= read -r owner; do
       OWNERS+=("$owner")
-    done <<< "${MANIFEST_VALUE[status_owners]}"
+    done <<< "$MV_status_owners"
     OWNER_COUNT=${#OWNERS[@]}
-    seen_owners="|"
-    for owner in "${OWNERS[@]}"; do
-      if ! is_relative_markdown_path "$owner"; then
-        add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "invalid Markdown path: $owner" "use a root-relative .md path without .. or pipe"
-      fi
-      case "$seen_owners" in
-        *"|$owner|"*) add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "duplicate owner path: $owner" "list each status owner once" ;;
-        *) seen_owners+="$owner|" ;;
-      esac
-    done
+    if (( OWNER_COUNT > 0 )); then
+      for owner in "${OWNERS[@]}"; do
+        if ! is_relative_markdown_path "$owner"; then
+          add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "invalid Markdown path: $owner" "use a root-relative .md path without .. or pipe"
+        fi
+        case "$seen_owners" in
+          *"|$owner|"*) add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "status_owners" "duplicate owner path: $owner" "list each status owner once" ;;
+          *) seen_owners+="$owner|" ;;
+        esac
+      done
+    fi
   fi
 fi
 
 if (( STATUS_VALID == 1 )); then
-  CREATED="${MANIFEST_VALUE[created_at]-}"
-  APPROVED="${MANIFEST_VALUE[approved_at]-}"
-  TAGGED="${MANIFEST_VALUE[tagged_at]-}"
-  PUBLISHED="${MANIFEST_VALUE[published_at]-}"
-  APPROVAL_REF="${MANIFEST_VALUE[approval_ref]-}"
-  CI_RUN="${MANIFEST_VALUE[ci_run_url]-}"
-  SOURCE_URL="${MANIFEST_VALUE[source_url]-}"
-  MIRROR_URL="${MANIFEST_VALUE[mirror_url]-}"
+  CREATED="$MV_created_at"
+  APPROVED="$MV_approved_at"
+  TAGGED="$MV_tagged_at"
+  PUBLISHED="$MV_published_at"
+  APPROVAL_REF="$MV_approval_ref"
+  CI_RUN="$MV_ci_run_url"
+  SOURCE_URL="$MV_source_url"
+  MIRROR_URL="$MV_mirror_url"
 
   if [[ -n "$CREATED" ]] && is_utc_timestamp "$CREATED"; then
     :
@@ -760,10 +862,9 @@ trim_space() {
 
 audit_owner() {
   local owner="$1" owner_path dir resolved_dir line t key value in_block blocks start_seen end_seen
-  local -A block
-  local -A seen_field
-  block=()
-  seen_field=()
+  local blk_version="" blk_tag="" blk_commit="" blk_status="" blk_asset_size_bytes="" blk_asset_sha256=""
+  local seen_version=0 seen_tag=0 seen_commit=0 seen_status=0 seen_asset_size_bytes=0 seen_asset_sha256=0
+  local dup_field=0 seen_flag=0 found_val=""
   owner_path="$ROOT/$owner"
   dir="$(dirname "$owner")"
 
@@ -772,11 +873,16 @@ audit_owner() {
       add_diag "OWNER_FILE" "$owner" "-" "cannot resolve owner directory" "fix the directory or the manifest path"
       return
     }
-    case "$resolved_dir" in
-      "$ROOT"|"$ROOT"/*) ;;
+    case "$ROOT" in
+      /) ;;
       *)
-        add_diag "OWNER_FILE" "$owner" "-" "owner resolves outside the project root" "use a path inside the repository"
-        return
+        case "$resolved_dir" in
+          "$ROOT"|"$ROOT"/*) ;;
+          *)
+            add_diag "OWNER_FILE" "$owner" "-" "owner resolves outside the project root" "use a path inside the repository"
+            return
+            ;;
+        esac
         ;;
     esac
   fi
@@ -827,19 +933,35 @@ audit_owner() {
       fi
       key="$(trim_space "${t%%:*}")"
       value="$(trim_space "${t#*:}")"
+      dup_field=0
       case "$key" in
-        version|tag|commit|status|asset_size_bytes|asset_sha256) ;;
+        version)
+          if (( seen_version == 1 )); then dup_field=1; else seen_version=1; blk_version="$value"; fi
+          ;;
+        tag)
+          if (( seen_tag == 1 )); then dup_field=1; else seen_tag=1; blk_tag="$value"; fi
+          ;;
+        commit)
+          if (( seen_commit == 1 )); then dup_field=1; else seen_commit=1; blk_commit="$value"; fi
+          ;;
+        status)
+          if (( seen_status == 1 )); then dup_field=1; else seen_status=1; blk_status="$value"; fi
+          ;;
+        asset_size_bytes)
+          if (( seen_asset_size_bytes == 1 )); then dup_field=1; else seen_asset_size_bytes=1; blk_asset_size_bytes="$value"; fi
+          ;;
+        asset_sha256)
+          if (( seen_asset_sha256 == 1 )); then dup_field=1; else seen_asset_sha256=1; blk_asset_sha256="$value"; fi
+          ;;
         *)
           add_diag "OWNER_FIELD" "$owner" "$key" "unknown status field" "use only version, tag, commit, status, asset_size_bytes, asset_sha256"
           continue
           ;;
       esac
-      if [[ -n "${seen_field[$key]-}" ]]; then
+      if (( dup_field == 1 )); then
         add_diag "OWNER_FIELD" "$owner" "$key" "duplicate status field" "keep one line per field"
         continue
       fi
-      seen_field["$key"]=1
-      block["$key"]="$value"
     fi
   done < "$owner_path"
 
@@ -869,26 +991,94 @@ audit_owner() {
   local expected
   for key in version tag commit status asset_size_bytes asset_sha256; do
     case "$key" in
-      version) expected="$expected_version" ;;
-      tag) expected="$expected_tag" ;;
-      commit) expected="$expected_commit" ;;
-      status) expected="$expected_status" ;;
-      asset_size_bytes) expected="$expected_size" ;;
-      asset_sha256) expected="$expected_sha" ;;
+      version) expected="$expected_version"; seen_flag="$seen_version"; found_val="$blk_version" ;;
+      tag) expected="$expected_tag"; seen_flag="$seen_tag"; found_val="$blk_tag" ;;
+      commit) expected="$expected_commit"; seen_flag="$seen_commit"; found_val="$blk_commit" ;;
+      status) expected="$expected_status"; seen_flag="$seen_status"; found_val="$blk_status" ;;
+      asset_size_bytes) expected="$expected_size"; seen_flag="$seen_asset_size_bytes"; found_val="$blk_asset_size_bytes" ;;
+      asset_sha256) expected="$expected_sha"; seen_flag="$seen_asset_sha256"; found_val="$blk_asset_sha256" ;;
     esac
-    if [[ -z "${seen_field[$key]-}" ]]; then
+    if (( seen_flag == 0 )); then
       add_diag "OWNER_FIELD" "$owner" "$key" "missing status field" "add $key with the manifest value"
       continue
     fi
-    if [[ "${block[$key]}" != "$expected" ]]; then
-      add_diag "OWNER_FIELD" "$owner" "$key" "stale value: expected '$expected', found '${block[$key]}'" "regenerate the block with --print-block"
+    if [[ "$found_val" != "$expected" ]]; then
+      add_diag "OWNER_FIELD" "$owner" "$key" "stale value: expected '$expected', found '$found_val'" "regenerate the block with --print-block"
     fi
   done
 }
 
-for owner in "${OWNERS[@]}"; do
-  audit_owner "$owner"
-done
+file_has_release_status_start() {
+  local path="$1" line t
+  grep -Fq '<!-- RELEASE-STATUS:START -->' "$path" 2>/dev/null || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    t="$(trim_space "$line")"
+    if [[ "$t" == '<!-- RELEASE-STATUS:START -->' ]]; then
+      return 0
+    fi
+  done < "$path"
+  return 1
+}
+
+scan_unregistered_owners() {
+  local found_path found_dir resolved_dir rel_path
+  local unreg_paths=()
+  local i j n tmp
+
+  while IFS= read -r -d '' found_path; do
+    if [[ -L "$found_path" || ! -f "$found_path" || ! -r "$found_path" ]]; then
+      continue
+    fi
+    found_dir="$(dirname "$found_path")"
+    resolved_dir="$(cd "$found_dir" 2>/dev/null && pwd -P)" || continue
+    case "$ROOT" in
+      /) ;;
+      *)
+        case "$resolved_dir" in
+          "$ROOT"|"$ROOT"/*) ;;
+          *) continue ;;
+        esac
+        ;;
+    esac
+    if [[ "$ROOT" == "/" ]]; then
+      rel_path="${found_path#/}"
+    else
+      rel_path="${found_path#"$ROOT"/}"
+    fi
+    case "$seen_owners" in
+      *"|$rel_path|"*) continue ;;
+    esac
+    if file_has_release_status_start "$found_path"; then
+      unreg_paths+=("$rel_path")
+    fi
+  done < <(find "$ROOT" \( ! -path "$ROOT" -type d \( -name .git -o -name node_modules -o -name .promptkit -o -name vendor -o -name dist -o -name build \) -prune \) -o \( -type f ! -type l -name '*.md' -print0 \) 2>/dev/null)
+
+  n=${#unreg_paths[@]}
+  if (( n > 1 )); then
+    for (( i = 1; i < n; i++ )); do
+      tmp="${unreg_paths[$i]}"
+      j=$((i - 1))
+      while (( j >= 0 )) && [[ "${unreg_paths[$j]}" > "$tmp" ]]; do
+        unreg_paths[j + 1]="${unreg_paths[$j]}"
+        j=$((j - 1))
+      done
+      unreg_paths[j + 1]="$tmp"
+    done
+  fi
+  if (( n > 0 )); then
+    for rel_path in "${unreg_paths[@]}"; do
+      add_diag "OWNER_UNREGISTERED" "$rel_path" "-" "file contains RELEASE-STATUS:START block but is not listed in status_owners" "add $rel_path to status_owners or remove the managed block"
+    done
+  fi
+}
+
+if (( ${#OWNERS[@]} > 0 )); then
+  for owner in "${OWNERS[@]}"; do
+    audit_owner "$owner"
+  done
+fi
+scan_unregistered_owners
 
 if (( DIAG_COUNT > 0 )); then
   for diag in "${DIAGS[@]}"; do

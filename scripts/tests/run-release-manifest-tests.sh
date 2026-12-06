@@ -87,7 +87,7 @@ echo "=== Release Status Manifest Tests (Bash) ==="
 tree="$(copy_tree "$FIXTURES/valid" valid)"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "published manifest validates" 0 "$rc" "$out"
-check_contains "published summary reports three owners" "VALID|MANIFEST=docs/releases/v1.2.3.json|STATUS=published|OWNERS=3" "$out"
+check_contains "published summary reports three owners" "VALID|MANIFEST=docs/releases/1.2.3.json|STATUS=published|OWNERS=3" "$out"
 
 # 2. --print-block emits the managed projection.
 out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
@@ -170,108 +170,108 @@ check_contains "symlinked owner is named" "OWNER_FILE|docs/STATE.md|" "$out"
 
 # 13. A missing manifest key fails.
 tree="$(copy_tree "$FIXTURES/valid" missing-key)"
-sed_i '/"asset_sha256"/d' "$tree/docs/releases/v1.2.3.json"
+sed_i '/"asset_sha256"/d' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "missing manifest key fails" 1 "$rc" "$out"
-check_contains "missing key is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_sha256|" "$out"
+check_contains "missing key is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_sha256|" "$out"
 
 # 14. An unknown manifest key fails.
 tree="$(copy_tree "$FIXTURES/valid" unknown-key)"
-sed_i '/"status_owners"/i\  "unexpected_key": "value",' "$tree/docs/releases/v1.2.3.json"
+sed_i '/"status_owners"/i\  "unexpected_key": "value",' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "unknown manifest key fails" 1 "$rc" "$out"
-check_contains "unknown key is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|unexpected_key|" "$out"
+check_contains "unknown key is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|unexpected_key|" "$out"
 
 # 15. A duplicate manifest key fails closed.
 tree="$(copy_tree "$FIXTURES/valid" duplicate-key)"
-sed_i '/"status_owners"/i\  "status": "published",' "$tree/docs/releases/v1.2.3.json"
+sed_i '/"status_owners"/i\  "status": "published",' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "duplicate manifest key exits 2" 2 "$rc" "$out"
 check_contains "duplicate key is named" "duplicate manifest key" "$out"
 
 # 16. Malformed JSON fails closed.
 tree="$(copy_tree "$FIXTURES/valid" malformed)"
-printf '{}\n' >> "$tree/docs/releases/v1.2.3.json"
+printf '{}\n' >> "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "malformed JSON exits 2" 2 "$rc" "$out"
 check_contains "malformed JSON emits parse diagnostic" "MANIFEST_PARSE|" "$out"
 
 # 16b. Leading-zero integers fail closed like RFC 8259.
 tree="$(copy_tree "$FIXTURES/valid" leading-zero-number)"
-sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": 0123456/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": 0123456/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "leading-zero integer exits 2" 2 "$rc" "$out"
 check_contains "leading-zero integer emits parse diagnostic" "MANIFEST_PARSE|" "$out"
 
 # 17. A wrong field type fails.
 tree="$(copy_tree "$FIXTURES/valid" wrong-type)"
-sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": "123456"/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": "123456"/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "wrong field type fails" 1 "$rc" "$out"
-check_contains "wrong type is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_size_bytes|" "$out"
+check_contains "wrong type is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_size_bytes|" "$out"
 
 # 18. A tag that does not match the version fails.
 tree="$(copy_tree "$FIXTURES/valid" bad-tag)"
-sed_i 's/"tag": "v1.2.3"/"tag": "1.2.3"/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/"tag": "v1.2.3"/"tag": "1.2.3"/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "tag mismatch fails" 1 "$rc" "$out"
-check_contains "tag mismatch is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|tag|" "$out"
+check_contains "tag mismatch is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|tag|" "$out"
 
 # 19. An invalid commit SHA fails.
 tree="$(copy_tree "$FIXTURES/valid" bad-commit)"
-sed_i 's/0123456789abcdef0123456789abcdef01234567/xyz/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/0123456789abcdef0123456789abcdef01234567/xyz/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "invalid commit SHA fails" 1 "$rc" "$out"
-check_contains "invalid commit is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|commit_sha|" "$out"
+check_contains "invalid commit is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|commit_sha|" "$out"
 
 # 20. An impossible date fails.
 tree="$(copy_tree "$FIXTURES/valid" bad-date)"
-sed_i 's/2026-01-02T03:04:05Z/2026-02-30T03:04:05Z/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/2026-01-02T03:04:05Z/2026-02-30T03:04:05Z/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "impossible date fails" 1 "$rc" "$out"
-check_contains "impossible date is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|created_at|" "$out"
+check_contains "impossible date is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|created_at|" "$out"
 
 # 21. Non-monotonic lifecycle timestamps fail.
 tree="$(copy_tree "$FIXTURES/valid" non-monotonic)"
-sed_i 's/2026-01-02T04:00:00Z/2026-01-01T00:00:00Z/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/2026-01-02T04:00:00Z/2026-01-01T00:00:00Z/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "non-monotonic timestamps fail" 1 "$rc" "$out"
-check_contains "non-monotonic approval is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|approved_at|" "$out"
+check_contains "non-monotonic approval is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|approved_at|" "$out"
 
 # 22. A published manifest cannot omit its asset.
 tree="$(copy_tree "$FIXTURES/valid" published-no-asset)"
-sed_i 's#"asset_path": "dist/consumer-app-1.2.3.tar.gz"#"asset_path": ""#' "$tree/docs/releases/v1.2.3.json"
+sed_i 's#"asset_path": "dist/consumer-app-1.2.3.tar.gz"#"asset_path": ""#' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "published manifest without asset fails" 1 "$rc" "$out"
-check_contains "missing published asset is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_path|required at published" "$out"
+check_contains "missing published asset is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_path|required at published" "$out"
 
 # 23. A candidate cannot carry an approval timestamp.
 tree="$(copy_tree "$FIXTURES/candidate" candidate-approved)"
-sed_i 's/"approved_at": ""/"approved_at": "2026-01-02T04:00:00Z"/' "$tree/docs/releases/v2.0.0.json"
+sed_i 's/"approved_at": ""/"approved_at": "2026-01-02T04:00:00Z"/' "$tree/docs/releases/2.0.0.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "candidate with approval fails" 1 "$rc" "$out"
-check_contains "candidate approval is named" "MANIFEST_FIELD|docs/releases/v2.0.0.json|approved_at|must be empty at candidate" "$out"
+check_contains "candidate approval is named" "MANIFEST_FIELD|docs/releases/2.0.0.json|approved_at|must be empty at candidate" "$out"
 
 # 24. Discovery fails closed with no manifest or multiple manifests.
 tree="$(copy_tree "$FIXTURES/valid" no-manifest)"
-rm "$tree/docs/releases/v1.2.3.json"
+rm "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "no manifest exits 2" 2 "$rc" "$out"
 
 tree="$(copy_tree "$FIXTURES/valid" multiple-manifests)"
-cp "$tree/docs/releases/v1.2.3.json" "$tree/docs/releases/v9.9.9.json"
+cp "$tree/docs/releases/1.2.3.json" "$tree/docs/releases/9.9.9.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "multiple manifests exit 2" 2 "$rc" "$out"
 
 # 25. An explicit manifest path works; absolute and symlinked paths fail closed.
 tree="$(copy_tree "$FIXTURES/valid" explicit-manifest)"
-out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/v1.2.3.json 2>&1)"; rc=$?
+out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/1.2.3.json 2>&1)"; rc=$?
 check "explicit relative manifest validates" 0 "$rc" "$out"
 
-out="$(bash "$VALIDATOR" --root "$tree" --manifest "$tree/docs/releases/v1.2.3.json" 2>&1)"; rc=$?
+out="$(bash "$VALIDATOR" --root "$tree" --manifest "$tree/docs/releases/1.2.3.json" 2>&1)"; rc=$?
 check "absolute manifest path exits 2" 2 "$rc" "$out"
 
-out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/v9.9.9.json 2>&1)"; rc=$?
+out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/9.9.9.json 2>&1)"; rc=$?
 check "missing explicit manifest exits 2" 2 "$rc" "$out"
 
 # 25b. A manifest parent that resolves outside the root fails closed.
@@ -279,20 +279,20 @@ tree="$(copy_tree "$FIXTURES/valid" manifest-parent-outside)"
 outside="$TMP_ROOT/outside-releases-$$"
 mv "$tree/docs/releases" "$outside"
 ln -s "$outside" "$tree/docs/releases"
-out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/v1.2.3.json 2>&1)"; rc=$?
+out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/1.2.3.json 2>&1)"; rc=$?
 check "manifest parent outside root exits 2" 2 "$rc" "$out"
 check_contains "outside manifest parent is named" "manifest parent resolves outside the project root" "$out"
 
 # 26. Owner path traversal fails.
 tree="$(copy_tree "$FIXTURES/valid" traversal)"
-sed_i 's/"docs\/STATE.md"/"..\/outside.md"/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/"docs\/STATE.md"/"..\/outside.md"/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "owner path traversal fails" 1 "$rc" "$out"
 check_contains "traversal is named" "status_owners|invalid Markdown path" "$out"
 
 # 27. An empty owner list fails.
 tree="$(copy_tree "$FIXTURES/valid" empty-owners)"
-sed_i 's/"status_owners": \[[^]]*\]/"status_owners": []/' "$tree/docs/releases/v1.2.3.json"
+sed_i 's/"status_owners": \[[^]]*\]/"status_owners": []/' "$tree/docs/releases/1.2.3.json"
 out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "empty status_owners fails" 1 "$rc" "$out"
 check_contains "empty owner list reports zero owners" "OWNERS=0" "$out"
@@ -316,6 +316,38 @@ if [ "$before" = "$after" ]; then
 else
   fail "validation modified the fixture"
 fi
+
+# 30. Mismatched manifest filename stem fails exit 1.
+tree="$(copy_tree "$FIXTURES/filename-mismatch" filename-mismatch)"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "filename stem mismatch fails" 1 "$rc" "$out"
+check_contains "filename stem mismatch diagnostic" "MANIFEST_FIELD|docs/releases/v1.2.3.json|version|manifest filename stem 'v1.2.3' must equal version '1.2.3'|" "$out"
+
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "filename stem mismatch fails in --print-block" 1 "$rc" "$out"
+
+# 31. Unregistered RELEASE-STATUS:START block fails exit 1 with OWNER_UNREGISTERED.
+tree="$(copy_tree "$FIXTURES/unregistered-owner" unregistered-owner)"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "unregistered status owner fails" 1 "$rc" "$out"
+check_contains "unregistered owner emits OWNER_UNREGISTERED" "OWNER_UNREGISTERED|docs/STALE.md|-|file contains RELEASE-STATUS:START block but is not listed in status_owners|" "$out"
+
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "--print-block ignores owner files even with unregistered block" 0 "$rc" "$out"
+
+# 32. Skipped dirs, symlinks, and inline prose mentions do not trigger OWNER_UNREGISTERED.
+tree="$(copy_tree "$FIXTURES/valid" scan-skips)"
+for skip_dir in .git node_modules .promptkit vendor dist build; do
+  mkdir -p "$tree/$skip_dir"
+  printf '<!-- RELEASE-STATUS:START -->\nversion: 0.0.1\n<!-- RELEASE-STATUS:END -->\n' > "$tree/$skip_dir/IGNORED.md"
+done
+printf 'Mentioning \x60<!-- RELEASE-STATUS:START -->\x60 inline in prose.\n' > "$tree/docs/GUIDE.md"
+outside_md="$TMP_ROOT/outside-note-$$.md"
+printf '<!-- RELEASE-STATUS:START -->\nversion: 0.0.1\n<!-- RELEASE-STATUS:END -->\n' > "$outside_md"
+ln -s "$outside_md" "$tree/docs/LINKED.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "skipped dirs, symlinks, and inline mentions validate cleanly" 0 "$rc" "$out"
+check_not_contains "no OWNER_UNREGISTERED on skipped/symlink/inline" "OWNER_UNREGISTERED|" "$out"
 
 echo ""
 echo "Passed: $PASS | Failed: $FAIL | Skipped: $SKIP"
