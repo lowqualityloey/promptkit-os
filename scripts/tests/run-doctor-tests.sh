@@ -1760,14 +1760,60 @@ h5() {
 # --- Issue #886: --release consistency verdict & --json fixtures ----------
 write_mock_gh() {
     local path="$1" mode="$2" tag="${3:-v1.2.3}" commit="${4:-}" asset_name="${5:-app-1.2.3.tar.gz}" asset_size="${6:-0}" asset_sha="${7:-}"
+    local tag_commit="${8:-$commit}" tag_mode="${9:-commit}" target_commitish="${10:-$commit}"
+    local tag_obj_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     cat > "$path" <<EOF
 #!/usr/bin/env bash
 mode="$mode"
+tag_mode="$tag_mode"
+endpoint="\${2:-}"
 case "\$mode" in
   ok)
-    printf '{"tag_name":"%s","target_commitish":"%s","assets":[{"name":"%s","size":%s,"digest":"sha256:%s"}]}\n' \
-      "$tag" "$commit" "$asset_name" "$asset_size" "$asset_sha"
-    exit 0
+    case "\$endpoint" in
+      */releases/latest)
+        printf '{"tag_name":"%s","target_commitish":"%s","assets":[{"name":"%s","size":%s,"digest":"sha256:%s"}]}\n' \
+          "$tag" "$target_commitish" "$asset_name" "$asset_size" "$asset_sha"
+        exit 0
+        ;;
+      */git/ref/tags/*)
+        case "\$tag_mode" in
+          commit)
+            printf '{"ref":"refs/tags/%s","object":{"type":"commit","sha":"%s"}}\n' "$tag" "$tag_commit"
+            exit 0
+            ;;
+          annotated|ref_loop)
+            printf '{"ref":"refs/tags/%s","object":{"type":"tag","sha":"%s"}}\n' "$tag" "$tag_obj_sha"
+            exit 0
+            ;;
+          ref_tree)
+            printf '{"ref":"refs/tags/%s","object":{"type":"tree","sha":"%s"}}\n' "$tag" "$tag_commit"
+            exit 0
+            ;;
+          ref_notfound)
+            printf 'gh: Not Found (HTTP 404)\n' >&2
+            exit 1
+            ;;
+          ref_unauth)
+            printf 'HTTP 401: Bad credentials\n' >&2
+            exit 1
+            ;;
+        esac
+        ;;
+      */git/tags/*)
+        case "\$tag_mode" in
+          annotated)
+            printf '{"sha":"%s","object":{"type":"commit","sha":"%s"}}\n' "$tag_obj_sha" "$tag_commit"
+            exit 0
+            ;;
+          ref_loop)
+            printf '{"sha":"%s","object":{"type":"tag","sha":"%s"}}\n' "$tag_obj_sha" "$tag_obj_sha"
+            exit 0
+            ;;
+        esac
+        ;;
+    esac
+    printf 'unexpected mock gh endpoint: %s\n' "\$endpoint" >&2
+    exit 1
     ;;
   unauth)
     printf 'HTTP 401: Bad credentials\n' >&2
@@ -2126,6 +2172,137 @@ r12() {
     want_contains 'github_release=STALE'
 }
 
+# R13: Annotated remote GitHub tag dereference (object.type == tag -> git/tags/<sha> -> commit) -> MATCH (exit 0),
+# plus tag-ref error/unresolvable cases (404/tree/loop -> INCOMPLETE, auth error -> UNAVAILABLE).
+r13() {
+    local root mock_gh commit_sha asset_size asset_sha
+    root="$(make_release_kit r13)"
+    commit_sha="$(git -C "$root" rev-parse HEAD)"
+    asset_size="$(wc -c < "$root/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+
+    mock_gh="$TMP/r13-annotated-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$commit_sha" annotated 'main'
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    want_contains 'github_release=MATCH'
+
+    mock_gh="$TMP/r13-404-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$commit_sha" ref_notfound 'main'
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tINCOMPLETE\t'
+    want_contains 'github_release=INCOMPLETE'
+
+    mock_gh="$TMP/r13-tree-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$commit_sha" ref_tree 'main'
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tINCOMPLETE\t'
+    want_contains 'github_release=INCOMPLETE'
+
+    mock_gh="$TMP/r13-loop-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$commit_sha" ref_loop 'main'
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tINCOMPLETE\t'
+    want_contains 'github_release=INCOMPLETE'
+
+    mock_gh="$TMP/r13-unauth-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$commit_sha" ref_unauth 'main'
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tUNAVAILABLE\t'
+    want_contains 'github_release=UNAVAILABLE'
+}
+
+# R14: Remote GitHub tag points to a different commit even when local tag matches
+# and releases/latest tag_name matches with target_commitish="main" -> STALE (exit 1).
+r14() {
+    local root mock_gh commit_sha other_sha asset_size asset_sha
+    root="$(make_release_kit r14)"
+    commit_sha="$(git -C "$root" rev-parse HEAD)"
+    other_sha="9999999999999999999999999999999999999999"
+    asset_size="$(wc -c < "$root/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+    mock_gh="$TMP/r14-drift-gh"
+    write_mock_gh "$mock_gh" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha" "$other_sha" commit 'main'
+
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tSTALE\t'
+    want_contains 'github_release=STALE'
+
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --json
+    want_status 1
+    local json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | EXPECTED_EXP="v1.2.3@$commit_sha" EXPECTED_ACT="v1.2.3@$other_sha" python3 -c 'import json,os,sys
+d=json.load(sys.stdin)
+assert d["exit_code"] == 1
+assert d["release"]["verdict"] == "STALE"
+gh=d["release"]["surfaces"]["github_release"]
+assert gh["status"] == "STALE"
+assert gh["expected"] == os.environ["EXPECTED_EXP"], gh
+assert gh["actual"] == os.environ["EXPECTED_ACT"], gh
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e --arg e "v1.2.3@$commit_sha" --arg a "v1.2.3@$other_sha" '.exit_code==1 and .release.verdict=="STALE" and .release.surfaces.github_release.status=="STALE" and .release.surfaces.github_release.expected==$e and .release.surfaces.github_release.actual==$a' >/dev/null && json_ok=1
+    fi
+    scenario_check "$json_ok" "invalid R14 --release --json output: $OUT"
+}
+
+# R15: Courier install with NO Engine stamp in --release --json mode ->
+# courier_install=true, version=PARTIAL(not-a-git-install) (never SKIP(no engine stamp)), fail-closed exit 1.
+r15() {
+    local root mock_gh hf
+    root="$(make_release_kit r15)"
+    mock_gh="$TMP/r15-mock-gh"
+    rm -rf "$root/.promptkit/.git"
+    for hf in AGENTS.md CLAUDE.md .opencode/rules.md .cursorrules .windsurfrules .github/copilot-instructions.md .clinerules .traerules CONVENTIONS.md; do
+        if [[ -f "$root/$hf" ]]; then
+            grep -v '^Engine:' "$root/$hf" > "$root/${hf}.tmp" && mv "$root/${hf}.tmp" "$root/$hf"
+        fi
+    done
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --json
+    want_status 1
+    want_not_contains 'SKIP(no engine stamp)'
+    local json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+assert d["exit_code"] == 1
+assert d["ok"] is False
+assert d["release"]["edge_cases"]["courier_install"] is True
+v=[c for c in d["checks"] if c["scope"] == "version"]
+assert len(v) == 1 and v[0]["status"] == "PARTIAL(not-a-git-install)", v
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.exit_code==1 and .ok==false and .release.edge_cases.courier_install==true and any(.checks[]; .scope=="version" and .status=="PARTIAL(not-a-git-install)")' >/dev/null && json_ok=1
+    fi
+    scenario_check "$json_ok" "invalid R15 --release --json output: $OUT"
+}
+
+# R16: VERSION file leading-v normalization parity (v1.2.3 -> MATCH, v9.9.9 -> STALE).
+r16() {
+    local root mock_gh
+    root="$(make_release_kit r16)"
+    mock_gh="$TMP/r16-mock-gh"
+    rm -f "$root/package.json"
+    printf 'v1.2.3\n' > "$root/VERSION"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    want_contains 'package_version=MATCH'
+
+    printf 'v9.9.9\n' > "$root/VERSION"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tSTALE\t'
+    want_contains 'package_version=STALE'
+}
+
 begin; s1; report 'S1 healthy Balanced install -> all OK, exit 0'
 begin; s2; report 'S2 stale engine + ignored path + diverged projection -> exit 1'
 begin; s3; report 'S3 intentional ignore alone -> IGNORED, exit 0'
@@ -2223,6 +2400,10 @@ begin; r9; report 'R9 missing manifest / missing JSON parser -> INCOMPLETE, exit
 begin; r10; report 'R10 #885 fail-closed PARTIAL on docs-drift preserved under --release'
 begin; r11; report 'R11 --fix combined with --release rejected exit 2, zero writes'
 begin; r12; report 'R12 GitHub release tag mismatch -> STALE, exit 1'
+begin; r13; report 'R13 annotated GitHub tag dereference MATCH + tag-ref error handling'
+begin; r14; report 'R14 remote tag commit mismatch with target_commitish=main -> STALE, exit 1'
+begin; r15; report 'R15 courier install missing Engine stamp -> courier_install=true, fail-closed exit 1'
+begin; r16; report 'R16 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
 
 printf 'Passed: %s | Failed: %s | Skipped: %s\n' "$PASS" "$FAIL" "$SKIPPED"
 [[ "$FAIL" -eq 0 ]] || exit 1

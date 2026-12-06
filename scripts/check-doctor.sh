@@ -757,47 +757,58 @@ try {
     esac
 }
 
-# Prints 5 lines from a GitHub release JSON payload on stdin:
-# 1: tag_name, 2: target_commitish, 3: asset digest, 4: asset size, 5: asset_found (1|0)
+# Prints 6 lines from a GitHub release JSON payload on stdin:
+# 1: parse_status (OK|INVALID_JSON), 2: tag_name, 3: target_commitish,
+# 4: asset digest, 5: asset size, 6: asset_found (1|0)
 json_parse_gh_release() {
     local asset_name="$1"
     case "$JSON_PARSER" in
         jq)
             jq -r --arg name "$asset_name" '
                 def clean(v): if v == null then "" else (v | tostring) end;
-                (.assets // []) as $assets |
-                (if $name != "" then ($assets | map(select(.name == $name)) | .[0]) else ($assets | .[0]) end) as $a |
-                clean(.tag_name),
-                clean(.target_commitish),
-                (if $a != null then clean($a.digest) else "" end),
-                (if $a != null then clean($a.size) else "" end),
-                (if $a != null then "1" else "0" end)
-            ' 2>/dev/null || true
+                if type != "object" then
+                    "INVALID_JSON", "", "", "", "", "0"
+                else
+                    (.assets // []) as $assets |
+                    (if $name != "" then ($assets | map(select(.name == $name)) | .[0]) else ($assets | .[0]) end) as $a |
+                    "OK",
+                    clean(.tag_name),
+                    clean(.target_commitish),
+                    (if $a != null then clean($a.digest) else "" end),
+                    (if $a != null then clean($a.size) else "" end),
+                    (if $a != null then "1" else "0" end)
+                end
+            ' 2>/dev/null || printf 'INVALID_JSON\n\n\n\n\n0\n'
             ;;
         python3)
             python3 -c 'import json,sys
 name=sys.argv[1]
 try:
     d=json.load(sys.stdin)
-    if not isinstance(d,dict):
-        sys.exit(0)
-    assets=d.get("assets") or []
-    found=None
-    if name:
-        for a in assets:
-            if isinstance(a,dict) and a.get("name")==name:
-                found=a
-                break
-    elif assets and isinstance(assets[0],dict):
-        found=assets[0]
-    def clean(v): return "" if v is None else str(v)
-    print(clean(d.get("tag_name")))
-    print(clean(d.get("target_commitish")))
-    print(clean(found.get("digest")) if found else "")
-    print(clean(found.get("size")) if found else "")
-    print("1" if found else "0")
 except Exception:
-    pass' "$asset_name" 2>/dev/null || true
+    print("INVALID_JSON")
+    sys.exit(0)
+if not isinstance(d,dict):
+    print("INVALID_JSON")
+    sys.exit(0)
+assets=d.get("assets") or []
+if not isinstance(assets,list):
+    assets=[]
+found=None
+if name:
+    for a in assets:
+        if isinstance(a,dict) and a.get("name")==name:
+            found=a
+            break
+elif assets and isinstance(assets[0],dict):
+    found=assets[0]
+def clean(v): return "" if v is None else str(v)
+print("OK")
+print(clean(d.get("tag_name")))
+print(clean(d.get("target_commitish")))
+print(clean(found.get("digest")) if found else "")
+print(clean(found.get("size")) if found else "")
+print("1" if found else "0")' "$asset_name" 2>/dev/null || printf 'INVALID_JSON\n\n\n\n\n0\n'
             ;;
         node)
             node -e 'const fs=require("fs");
@@ -805,7 +816,10 @@ const name=process.argv[1];
 try {
   const raw=fs.readFileSync(0,"utf8");
   const d=JSON.parse(raw);
-  if (!d || typeof d !== "object" || Array.isArray(d)) process.exit(0);
+  if (!d || typeof d !== "object" || Array.isArray(d)) {
+    console.log("INVALID_JSON");
+    process.exit(0);
+  }
   const assets=Array.isArray(d.assets)?d.assets:[];
   let found=null;
   if (name) {
@@ -814,15 +828,74 @@ try {
     found=assets[0];
   }
   const clean=v => (v===undefined||v===null)?"":String(v);
+  console.log("OK");
   console.log(clean(d.tag_name));
   console.log(clean(d.target_commitish));
   console.log(found ? clean(found.digest) : "");
   console.log(found ? clean(found.size) : "");
   console.log(found ? "1" : "0");
-} catch (_) {}' "$asset_name" 2>/dev/null || true
+} catch (_) {
+  console.log("INVALID_JSON");
+}' "$asset_name" 2>/dev/null || printf 'INVALID_JSON\n\n\n\n\n0\n'
             ;;
         *)
-            printf ''
+            printf 'INVALID_JSON\n\n\n\n\n0\n'
+            ;;
+    esac
+}
+
+# Prints 3 lines from a GitHub git/ref/tags/<tag> or git/tags/<sha> payload on stdin:
+# 1: parse_status (OK|MISSING|INVALID_JSON), 2: object.type, 3: object.sha
+json_parse_git_object() {
+    case "$JSON_PARSER" in
+        jq)
+            jq -r '
+                if type == "object" and (.object | type) == "object"
+                    and (.object.type | type) == "string" and (.object.sha | type) == "string"
+                    and (.object.type | length) > 0 and (.object.sha | length) > 0 then
+                    "OK", .object.type, .object.sha
+                else
+                    "MISSING", "", ""
+                end
+            ' 2>/dev/null || printf 'INVALID_JSON\n\n\n'
+            ;;
+        python3)
+            python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print("INVALID_JSON")
+    sys.exit(0)
+obj=d.get("object") if isinstance(d,dict) else None
+t=obj.get("type") if isinstance(obj,dict) else None
+s=obj.get("sha") if isinstance(obj,dict) else None
+if isinstance(t,str) and isinstance(s,str) and t.strip() and s.strip():
+    print("OK")
+    print(t.strip())
+    print(s.strip())
+else:
+    print("MISSING")' 2>/dev/null || printf 'INVALID_JSON\n\n\n'
+            ;;
+        node)
+            node -e 'const fs=require("fs");
+try {
+  const d=JSON.parse(fs.readFileSync(0,"utf8"));
+  const obj=d && typeof d === "object" && !Array.isArray(d) ? d.object : null;
+  const t=obj && typeof obj === "object" && typeof obj.type === "string" ? obj.type.trim() : "";
+  const s=obj && typeof obj === "object" && typeof obj.sha === "string" ? obj.sha.trim() : "";
+  if (t && s) {
+    console.log("OK");
+    console.log(t);
+    console.log(s);
+  } else {
+    console.log("MISSING");
+  }
+} catch (_) {
+  console.log("INVALID_JSON");
+}' 2>/dev/null || printf 'INVALID_JSON\n\n\n'
+            ;;
+        *)
+            printf 'INVALID_JSON\n\n\n'
             ;;
     esac
 }
@@ -913,13 +986,9 @@ check_version() {
     if [[ ! -e "$engine_dir/.git" ]]; then
         COURIER_INSTALL=1
     fi
-    if [[ -z "$stamp_ver" || -z "$stamp_sha" ]]; then
-        emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
-        return 0
-    fi
     if [[ "$COURIER_INSTALL" -eq 1 ]]; then
         if [[ "$release" -eq 1 ]]; then
-            local mrel mpath apath asha lsha
+            local mrel mpath apath asha lsha asset_ok=0 asset_note="no local release asset hash verified"
             mrel="$(discover_manifest_rel)"
             if [[ -n "$mrel" ]] && detect_json_parser; then
                 mpath="$kit_root/$mrel"
@@ -930,15 +999,31 @@ check_version() {
                     host_path_resolves_in_root "$kit_root/$apath"; then
                     lsha="$(file_sha256 "$kit_root/$apath")"
                     if [[ "$lsha" == "$asha" ]]; then
-                        emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "courier install (no .git in engine dir): git version drift unmeasured; local release asset $apath matches manifest asset_sha256 (${asha:0:12}...)" 'Install via git submodule/clone to measure git engine drift; manifest asset hash verified'
-                        return 0
+                        asset_ok=1
+                        asset_note="local release asset $apath matches manifest asset_sha256 (${asha:0:12}...)"
                     fi
                 fi
+            fi
+            if [[ -z "$stamp_ver" || -z "$stamp_sha" ]]; then
+                emit 'version' 'PARTIAL(not-a-git-install)' "courier install (no .git in engine dir): no Engine: <ver> (<sha>) stamp in any installed host directive; git version drift unmeasured ($asset_note)" 'Re-run the installer to stamp the engine identity or use a git-backed install'
+                return 0
+            fi
+            if [[ "$asset_ok" -eq 1 ]]; then
+                emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "courier install (no .git in engine dir): git version drift unmeasured; $asset_note" 'Install via git submodule/clone to measure git engine drift; manifest asset hash verified'
+                return 0
             fi
             emit 'version' 'PARTIAL(not-a-git-install)' 'courier install (no .git in engine dir): git version drift unmeasured and no local release asset hash verified in --release mode' 'Use a git-backed install or provide the published release asset matching manifest asset_sha256'
             return 0
         fi
+        if [[ -z "$stamp_ver" || -z "$stamp_sha" ]]; then
+            emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
+            return 0
+        fi
         emit 'version' 'SKIP(not-a-git-install)' 'no .git in engine dir (courier install)' 'Version comes from the release tarball; no git drift to measure'
+        return 0
+    fi
+    if [[ -z "$stamp_ver" || -z "$stamp_sha" ]]; then
+        emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
         return 0
     fi
     if ! command -v git >/dev/null 2>&1; then
@@ -1942,6 +2027,41 @@ read_package_version() {
     return 1
 }
 
+GH_API_OUT=""
+GH_API_ERR=""
+GH_API_RC=0
+
+gh_api_get() {
+    local gh_cmd="$1" endpoint="$2" err_file=""
+    GH_API_OUT=""
+    GH_API_ERR=""
+    GH_API_RC=0
+    err_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$err_file" ]]; then
+        GH_API_OUT="$("$gh_cmd" api "$endpoint" 2>"$err_file")" || GH_API_RC=$?
+        GH_API_ERR="$(head -n 1 "$err_file" 2>/dev/null || true)"
+        rm -f -- "$err_file"
+    else
+        GH_API_OUT="$("$gh_cmd" api "$endpoint" 2>/dev/null)" || GH_API_RC=$?
+    fi
+}
+
+gh_is_not_found_err() {
+    local err_lc
+    err_lc="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    case "$err_lc" in
+        *auth*|*login*|*token*|*network*|*dns*|*connect*|*"timed out"*|*offline*)
+            return 1
+            ;;
+    esac
+    case "$err_lc" in
+        *404*|*"not found"*)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
 check_release_consistency() {
     REL_POPULATED=1
     REL_VERDICT="INCOMPLETE"
@@ -2092,8 +2212,8 @@ check_release_consistency() {
 
     # Surface 4: github_release (read-only via gh; fail-closed UNAVAILABLE)
     local gh_cmd="${PK_DOCTOR_GH_CMD:-gh}"
-    local gh_tag="" gh_commit="" gh_asset_digest="" gh_asset_size="" gh_asset_found="0"
-    local gh_json="" gh_err_file="" gh_err="" gh_rc=0 gh_parsed=""
+    local gh_tag="" gh_asset_digest="" gh_asset_size="" gh_asset_found="0"
+    local gh_parsed="" gh_parse_status=""
     local asset_name=""
     if [[ -n "$m_asset_path" ]]; then
         asset_name="$(basename -- "$m_asset_path")"
@@ -2112,34 +2232,35 @@ check_release_consistency() {
         REL_S_GH_ACTUAL=""
         REL_S_GH_DETAIL="manifest repository is empty"
     else
-        gh_err_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh.XXXXXX" 2>/dev/null || true)"
-        if [[ -n "$gh_err_file" ]]; then
-            gh_json="$("$gh_cmd" api "repos/$m_repo/releases/latest" 2>"$gh_err_file")" || gh_rc=$?
-            gh_err="$(head -n 1 "$gh_err_file" 2>/dev/null || true)"
-            rm -f -- "$gh_err_file"
-        else
-            gh_json="$("$gh_cmd" api "repos/$m_repo/releases/latest" 2>/dev/null)" || gh_rc=$?
-        fi
-        if [[ "$gh_rc" -ne 0 ]]; then
-            if [[ "$gh_err" == *"404"* || "$gh_err" == *"Not Found"* ]]; then
+        gh_api_get "$gh_cmd" "repos/$m_repo/releases/latest"
+        if [[ "$GH_API_RC" -ne 0 ]]; then
+            if gh_is_not_found_err "$GH_API_ERR"; then
                 REL_S_GH_STATUS="INCOMPLETE"
                 REL_S_GH_ACTUAL=""
                 REL_S_GH_DETAIL="no GitHub release found for $m_repo"
             else
                 REL_S_GH_STATUS="UNAVAILABLE"
                 REL_S_GH_ACTUAL=""
-                REL_S_GH_DETAIL="GitHub API unreachable or gh unauthenticated${gh_err:+ ($gh_err)}"
+                REL_S_GH_DETAIL="GitHub API unreachable or gh unauthenticated${GH_API_ERR:+ ($GH_API_ERR)}"
             fi
+        elif [[ -z "${GH_API_OUT//[[:space:]]/}" ]]; then
+            REL_S_GH_STATUS="UNAVAILABLE"
+            REL_S_GH_ACTUAL=""
+            REL_S_GH_DETAIL="gh api returned empty response for releases/latest"
         else
-            gh_parsed="$(printf '%s' "$gh_json" | json_parse_gh_release "$asset_name")"
-            gh_tag="$(printf '%s\n' "$gh_parsed" | sed -n '1p')"
-            gh_commit="$(printf '%s\n' "$gh_parsed" | sed -n '2p')"
-            gh_asset_digest="$(printf '%s\n' "$gh_parsed" | sed -n '3p')"
-            gh_asset_size="$(printf '%s\n' "$gh_parsed" | sed -n '4p')"
-            gh_asset_found="$(printf '%s\n' "$gh_parsed" | sed -n '5p')"
+            gh_parsed="$(printf '%s' "$GH_API_OUT" | json_parse_gh_release "$asset_name")"
+            gh_parse_status="$(printf '%s\n' "$gh_parsed" | sed -n '1p')"
+            gh_tag="$(printf '%s\n' "$gh_parsed" | sed -n '2p')"
+            gh_asset_digest="$(printf '%s\n' "$gh_parsed" | sed -n '4p')"
+            gh_asset_size="$(printf '%s\n' "$gh_parsed" | sed -n '5p')"
+            gh_asset_found="$(printf '%s\n' "$gh_parsed" | sed -n '6p')"
             REL_S_GH_ACTUAL="$gh_tag"
-            if [[ -z "$gh_tag" ]]; then
+            if [[ "$gh_parse_status" != "OK" ]]; then
                 REL_S_GH_STATUS="UNAVAILABLE"
+                REL_S_GH_ACTUAL=""
+                REL_S_GH_DETAIL="gh api returned unparseable JSON for releases/latest"
+            elif [[ -z "$gh_tag" ]]; then
+                REL_S_GH_STATUS="INCOMPLETE"
                 REL_S_GH_DETAIL="GitHub release response missing tag_name"
             elif [[ -z "$m_tag" ]]; then
                 REL_S_GH_STATUS="INCOMPLETE"
@@ -2147,19 +2268,101 @@ check_release_consistency() {
             elif [[ "$gh_tag" != "$m_tag" ]]; then
                 REL_S_GH_STATUS="STALE"
                 REL_S_GH_DETAIL="GitHub latest release tag $gh_tag != manifest tag $m_tag"
-            elif [[ "$gh_commit" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]]; then
-                local gh_commit_lc
-                gh_commit_lc="$(printf '%s' "$gh_commit" | tr '[:upper:]' '[:lower:]')"
-                if [[ -n "$m_commit" && "$gh_commit_lc" != "$m_commit" ]]; then
-                    REL_S_GH_STATUS="STALE"
-                    REL_S_GH_DETAIL="GitHub release commit $gh_commit_lc != manifest commit_sha $m_commit"
-                else
-                    REL_S_GH_STATUS="MATCH"
-                    REL_S_GH_DETAIL="GitHub latest release $gh_tag matches manifest"
-                fi
             else
-                REL_S_GH_STATUS="MATCH"
-                REL_S_GH_DETAIL="GitHub latest release $gh_tag matches manifest"
+                # Verify the actual remote Git tag commit via read-only Git References API
+                # (do not treat releases/latest target_commitish as proof of tag target).
+                local obj_parsed="" obj_status="" obj_type="" obj_sha=""
+                local hops=0 max_hops=5 deref_fail=0 resolved_sha=""
+                gh_api_get "$gh_cmd" "repos/$m_repo/git/ref/tags/$m_tag"
+                if [[ "$GH_API_RC" -ne 0 ]]; then
+                    if gh_is_not_found_err "$GH_API_ERR"; then
+                        REL_S_GH_STATUS="INCOMPLETE"
+                        REL_S_GH_DETAIL="remote GitHub tag ref $m_tag not found on $m_repo"
+                    else
+                        REL_S_GH_STATUS="UNAVAILABLE"
+                        REL_S_GH_DETAIL="GitHub API unreachable or gh unauthenticated while reading tag ref $m_tag${GH_API_ERR:+ ($GH_API_ERR)}"
+                    fi
+                elif [[ -z "${GH_API_OUT//[[:space:]]/}" ]]; then
+                    REL_S_GH_STATUS="UNAVAILABLE"
+                    REL_S_GH_DETAIL="gh api returned empty response for git/ref/tags/$m_tag"
+                else
+                    obj_parsed="$(printf '%s' "$GH_API_OUT" | json_parse_git_object)"
+                    obj_status="$(printf '%s\n' "$obj_parsed" | sed -n '1p')"
+                    obj_type="$(printf '%s\n' "$obj_parsed" | sed -n '2p' | tr -d '[:space:]')"
+                    obj_sha="$(printf '%s\n' "$obj_parsed" | sed -n '3p' | tr -d '[:space:]')"
+                    if [[ "$obj_status" == "INVALID_JSON" ]]; then
+                        REL_S_GH_STATUS="UNAVAILABLE"
+                        REL_S_GH_DETAIL="gh api returned unparseable JSON for git/ref/tags/$m_tag"
+                    elif [[ "$obj_status" != "OK" ]]; then
+                        REL_S_GH_STATUS="INCOMPLETE"
+                        REL_S_GH_DETAIL="remote GitHub tag ref $m_tag returned unresolvable object"
+                    else
+                        while [[ "$obj_type" == "tag" && "$hops" -lt "$max_hops" ]]; do
+                            if [[ ! "$obj_sha" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]]; then
+                                REL_S_GH_STATUS="INCOMPLETE"
+                                REL_S_GH_DETAIL="remote GitHub tag $m_tag has invalid tag object SHA '$obj_sha'"
+                                deref_fail=1
+                                break
+                            fi
+                            gh_api_get "$gh_cmd" "repos/$m_repo/git/tags/$obj_sha"
+                            if [[ "$GH_API_RC" -ne 0 ]]; then
+                                if gh_is_not_found_err "$GH_API_ERR"; then
+                                    REL_S_GH_STATUS="INCOMPLETE"
+                                    REL_S_GH_DETAIL="remote GitHub annotated tag object $obj_sha not found for $m_tag"
+                                else
+                                    REL_S_GH_STATUS="UNAVAILABLE"
+                                    REL_S_GH_DETAIL="GitHub API unreachable or gh unauthenticated while dereferencing tag $m_tag ($obj_sha)${GH_API_ERR:+ ($GH_API_ERR)}"
+                                fi
+                                deref_fail=1
+                                break
+                            fi
+                            if [[ -z "${GH_API_OUT//[[:space:]]/}" ]]; then
+                                REL_S_GH_STATUS="UNAVAILABLE"
+                                REL_S_GH_DETAIL="gh api returned empty response for git/tags/$obj_sha"
+                                deref_fail=1
+                                break
+                            fi
+                            obj_parsed="$(printf '%s' "$GH_API_OUT" | json_parse_git_object)"
+                            obj_status="$(printf '%s\n' "$obj_parsed" | sed -n '1p')"
+                            obj_type="$(printf '%s\n' "$obj_parsed" | sed -n '2p' | tr -d '[:space:]')"
+                            obj_sha="$(printf '%s\n' "$obj_parsed" | sed -n '3p' | tr -d '[:space:]')"
+                            if [[ "$obj_status" == "INVALID_JSON" ]]; then
+                                REL_S_GH_STATUS="UNAVAILABLE"
+                                REL_S_GH_DETAIL="gh api returned unparseable JSON for git/tags/$obj_sha"
+                                deref_fail=1
+                                break
+                            fi
+                            if [[ "$obj_status" != "OK" ]]; then
+                                REL_S_GH_STATUS="INCOMPLETE"
+                                REL_S_GH_DETAIL="remote GitHub tag object $obj_sha returned unresolvable object"
+                                deref_fail=1
+                                break
+                            fi
+                            hops=$((hops + 1))
+                        done
+                        if [[ "$deref_fail" -eq 0 ]]; then
+                            if [[ "$obj_type" != "commit" || ! "$obj_sha" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]]; then
+                                REL_S_GH_STATUS="INCOMPLETE"
+                                REL_S_GH_DETAIL="remote GitHub tag $m_tag did not resolve to a commit object (type=${obj_type:-unknown}, hops=$hops)"
+                            else
+                                resolved_sha="$(printf '%s' "$obj_sha" | tr '[:upper:]' '[:lower:]')"
+                                if [[ -n "$m_commit" && "$resolved_sha" != "$m_commit" ]]; then
+                                    REL_S_GH_STATUS="STALE"
+                                    REL_S_GH_EXPECTED="$m_tag@$m_commit"
+                                    REL_S_GH_ACTUAL="$gh_tag@$resolved_sha"
+                                    REL_S_GH_DETAIL="GitHub remote tag $gh_tag resolves to commit $resolved_sha != manifest commit_sha $m_commit"
+                                else
+                                    REL_S_GH_STATUS="MATCH"
+                                    if [[ -n "$m_commit" ]]; then
+                                        REL_S_GH_EXPECTED="$m_tag@$m_commit"
+                                    fi
+                                    REL_S_GH_ACTUAL="$gh_tag@$resolved_sha"
+                                    REL_S_GH_DETAIL="GitHub latest release $gh_tag resolves to commit $resolved_sha matching manifest"
+                                fi
+                            fi
+                        fi
+                    fi
+                fi
             fi
         fi
     fi
