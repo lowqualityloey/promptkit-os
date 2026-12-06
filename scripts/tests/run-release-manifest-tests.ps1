@@ -225,6 +225,13 @@ $r = Invoke-Validator @('--root', $tree)
 Check "malformed JSON exits 2" 2 $r.ExitCode $r.Output
 CheckContains "malformed JSON emits parse diagnostic" "MANIFEST_PARSE|" $r.Output
 
+# 16b. Leading-zero integers fail closed like RFC 8259.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'leading-zero-number'
+Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": 0123456'
+$r = Invoke-Validator @('--root', $tree)
+Check "leading-zero integer exits 2" 2 $r.ExitCode $r.Output
+CheckContains "leading-zero integer emits parse diagnostic" "MANIFEST_PARSE|" $r.Output
+
 # 17. A wrong field type fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'wrong-type'
 Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": "123456"'
@@ -295,6 +302,25 @@ Check "absolute manifest path exits 2" 2 $r.ExitCode $r.Output
 
 $r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/v9.9.9.json')
 Check "missing explicit manifest exits 2" 2 $r.ExitCode $r.Output
+
+# 25b. A manifest parent that resolves outside the root fails closed.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'manifest-parent-outside'
+$outside = Join-Path $TmpRoot ('outside-releases-' + [guid]::NewGuid().ToString('N'))
+Move-Item -LiteralPath (Join-Path $tree 'docs/releases') -Destination $outside
+$linkCreated = $false
+try {
+    New-Item -ItemType SymbolicLink -Path (Join-Path $tree 'docs/releases') -Target $outside -ErrorAction Stop | Out-Null
+    $linkCreated = $true
+} catch {
+    $linkCreated = $false
+}
+if ($linkCreated) {
+    $r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/v1.2.3.json')
+    Check "manifest parent outside root exits 2" 2 $r.ExitCode $r.Output
+    CheckContains "outside manifest parent is named" "manifest parent resolves outside the project root" $r.Output
+} else {
+    Skip-Test "manifest parent outside root exits 2" "symbolic links unavailable"
+}
 
 # 26. Owner path traversal fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'traversal'

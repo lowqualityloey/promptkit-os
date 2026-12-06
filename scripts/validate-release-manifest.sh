@@ -116,6 +116,26 @@ else
   MANIFEST_REL="${MANIFEST_PATH#"$ROOT"/}"
 fi
 
+manifest_dir="$(dirname "$MANIFEST_PATH")"
+if [[ -d "$manifest_dir" ]]; then
+  resolved_manifest_dir="$(cd "$manifest_dir" 2>/dev/null && pwd -P)" || {
+    printf 'ERROR: cannot resolve manifest parent: %s\n' "$MANIFEST_REL" >&2
+    exit 2
+  }
+  case "$ROOT" in
+    /) ;;
+    *)
+      case "$resolved_manifest_dir" in
+        "$ROOT"|"$ROOT"/*) ;;
+        *)
+          printf 'ERROR: manifest parent resolves outside the project root: %s\n' "$MANIFEST_REL" >&2
+          exit 2
+          ;;
+      esac
+      ;;
+  esac
+fi
+
 if [[ -L "$MANIFEST_PATH" ]]; then
   printf 'ERROR: manifest must not be a symlink: %s\n' "$MANIFEST_REL" >&2
   exit 2
@@ -260,6 +280,10 @@ json_parse_number() {
   JSON_STR=""
   if [[ "${P_S:P_I:1}" == '-' ]]; then
     json_fail "negative numbers are not supported by the flat schema"
+    return 1
+  fi
+  if [[ "${P_S:P_I:1}" == '0' && "${P_S:$((P_I + 1)):1}" =~ [0-9] ]]; then
+    json_fail "leading zeros are not valid JSON numbers"
     return 1
   fi
   while (( P_I < P_N )); do

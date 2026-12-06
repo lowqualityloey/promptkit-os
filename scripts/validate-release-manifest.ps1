@@ -102,6 +102,36 @@ if ($Manifest -ne "") {
     $manifestRel = "docs/releases/$($found[0].Name)"
 }
 
+$manifestParent = Split-Path -Parent $manifestPath
+if ($manifestParent -and (Test-Path -LiteralPath $manifestParent -PathType Container)) {
+    try {
+        $resolvedManifestParent = [System.IO.Path]::GetFullPath($manifestParent)
+        $rootPart = [System.IO.Path]::GetPathRoot($resolvedManifestParent)
+        $relativeParent = $resolvedManifestParent.Substring($rootPart.Length)
+        $parentSegments = $relativeParent.Split([char[]]@([char]'/', [char]92), [System.StringSplitOptions]::RemoveEmptyEntries)
+        $currentParent = $rootPart
+        foreach ($parentSegment in $parentSegments) {
+            $currentParent = Join-Path $currentParent $parentSegment
+            $parentItem = Get-Item -LiteralPath $currentParent -Force -ErrorAction Stop
+            if ($parentItem.LinkType) {
+                $linkTarget = $parentItem.ResolveLinkTarget($true)
+                if ($null -eq $linkTarget) { throw "cannot resolve link" }
+                $currentParent = $linkTarget.FullName
+            }
+        }
+        $resolvedManifestParent = $currentParent
+    } catch {
+        [Console]::Error.WriteLine("ERROR: cannot resolve manifest parent: $manifestRel")
+        exit 2
+    }
+    $rootPrefix = $Root.TrimEnd([char[]]@([char]'/', [char]92)) + [System.IO.Path]::DirectorySeparatorChar
+    $inside = $resolvedManifestParent.Equals($Root, [System.StringComparison]::OrdinalIgnoreCase) -or $resolvedManifestParent.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+    if (-not $inside) {
+        [Console]::Error.WriteLine("ERROR: manifest parent resolves outside the project root: $manifestRel")
+        exit 2
+    }
+}
+
 $manifestItem = Get-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
 if ($null -eq $manifestItem) {
     [Console]::Error.WriteLine("ERROR: manifest is missing or unreadable: $manifestRel")

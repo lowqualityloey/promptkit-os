@@ -196,6 +196,13 @@ out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "malformed JSON exits 2" 2 "$rc" "$out"
 check_contains "malformed JSON emits parse diagnostic" "MANIFEST_PARSE|" "$out"
 
+# 16b. Leading-zero integers fail closed like RFC 8259.
+tree="$(copy_tree "$FIXTURES/valid" leading-zero-number)"
+sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": 0123456/' "$tree/docs/releases/v1.2.3.json"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "leading-zero integer exits 2" 2 "$rc" "$out"
+check_contains "leading-zero integer emits parse diagnostic" "MANIFEST_PARSE|" "$out"
+
 # 17. A wrong field type fails.
 tree="$(copy_tree "$FIXTURES/valid" wrong-type)"
 sed_i 's/"asset_size_bytes": 123456/"asset_size_bytes": "123456"/' "$tree/docs/releases/v1.2.3.json"
@@ -266,6 +273,15 @@ check "absolute manifest path exits 2" 2 "$rc" "$out"
 
 out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/v9.9.9.json 2>&1)"; rc=$?
 check "missing explicit manifest exits 2" 2 "$rc" "$out"
+
+# 25b. A manifest parent that resolves outside the root fails closed.
+tree="$(copy_tree "$FIXTURES/valid" manifest-parent-outside)"
+outside="$TMP_ROOT/outside-releases-$$"
+mv "$tree/docs/releases" "$outside"
+ln -s "$outside" "$tree/docs/releases"
+out="$(bash "$VALIDATOR" --root "$tree" --manifest docs/releases/v1.2.3.json 2>&1)"; rc=$?
+check "manifest parent outside root exits 2" 2 "$rc" "$out"
+check_contains "outside manifest parent is named" "manifest parent resolves outside the project root" "$out"
 
 # 26. Owner path traversal fails.
 tree="$(copy_tree "$FIXTURES/valid" traversal)"
