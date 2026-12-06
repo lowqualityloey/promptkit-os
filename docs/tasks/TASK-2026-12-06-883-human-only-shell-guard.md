@@ -49,7 +49,7 @@
   - **Evidence**: `scripts/install-human-only-shell-guard.mjs` manages one canonical hook in `.claude/settings.json` and preserves unrelated settings. It reports `INSTALLED`/`UPDATED`/`UNCHANGED`, `CURRENT` versus `ABSENT`/`DRIFT`, and `REMOVED`/`ABSENT`; it refuses a missing root, an absolute or traversal path, a symlink, invalid JSON, a wrong top-level shape, duplicate entries, and a hand-edited managed hook. Fixtures assert a byte-identical second install, semantic restore on remove, and no reference to either guard script in `init.sh`, `init.ps1`, `package/package.json`, or `package/bin/promptkit-os.js`.
 - [x] **AC-2**: Agent-issued tag creation, release-ref push, `gh release` publication, and configured deploy/rollback/production-migration commands fail closed, while read-only inspection and direct human execution pass.
   - **Result**: Complete
-  - **Evidence**: The checker blocks `git tag` write forms (including deletion, force, annotation, signing, and message forms), release or tag pushes (`--tags`, `--follow-tags`, `--mirror`, `--delete`, `refs/tags`, and tag-like version refs), `git update-ref refs/tags`, `gh release create/edit/delete/upload/delete-asset`, release-writing `gh api` calls, and configured deploy/rollback/migration prefixes. It allows `git tag --list`, `gh release view/list/download/verify`, GET release/tag reads, and ordinary branch pushes. Wrapper fixtures cover `sudo`, `env`, `command`, `exec`, `timeout`, `bash/sh/zsh/dash/ksh -c`, `pwsh -Command`, `cmd /c`, `eval`, substitutions, and leading assignments. A direct human-context tag in a fixture succeeds and the same agent-shaped command is blocked.
+  - **Evidence**: The checker blocks `git tag` write forms (including deletion, force, annotation, signing, and message forms), release or tag pushes (`--tags`, `--follow-tags`, `--mirror`, `--delete`, `refs/tags`, and tag-like version refs), `git update-ref refs/tags`, `gh release create/edit/delete/upload/delete-asset`, release-writing `gh api` calls, and configured deploy/rollback/migration prefixes. It allows `git tag --list`, `gh release view/list/download/verify`, GET release/tag reads, and ordinary branch pushes. Every remote ref deletion (`--delete`/`-d`) is blocked conservatively, including ordinary branch deletions, so a human or trusted CI identity must perform the deletion. Wrapper fixtures cover `sudo`, `env`, `command`, `exec`, `timeout`, `bash/sh/zsh/dash/ksh -c`, `pwsh -Command`, `cmd /c`, `eval`, substitutions, and leading assignments. A direct human-context tag in a fixture succeeds and the same agent-shaped command is blocked.
 - [x] **AC-3**: Every block names the human-only rule, the exact blocked command, and the required human action, and configured policy failures are explicit.
   - **Result**: Complete
   - **Evidence**: Blocked output carries `PROMPTKIT HUMAN-ONLY ACTION BLOCKED`, the rule anchor `protocols/code-quality-gate.md` (Action Authority Model) and `workflows/ship.md` (Execution-Control Release Evidence Gate), the command, and the required human action, plus `human-only-shell-guard|BLOCK|...` on stdout and exit 2. Fixtures cover missing, invalid, non-array, empty, and non-string policy entries; unknown keys; a configured explicit policy path; token-boundary prefix matching; and a non-matching read-only command.
@@ -58,7 +58,7 @@
   - **Evidence**: `docs/ENFORCEMENT.md` §5e is titled `The human-only shell guard (Claude Code pilot)` and records the installer command/status table, blocked and allowed surface, parser limits, a matrix where only Claude Code ships an adapter and every other host is advisory, the three layers (host gate where supported; explicit human authorization with no spoofable environment variable; trusted release identity whose credentials the agent lacks, with the shared-credential caveat), and what the guard does not claim. `workflows/ship.md` adds the Human-Only Remote Action Boundary and states that the guard executes and authorizes nothing. `CHANGELOG.md` and `docs/BENCHMARKS.md` are restated consistently.
 - [x] **AC-5**: Both fixture suites are wired into CI on both operating systems, the repository contract is recorded, and all gates pass.
   - **Result**: Complete
-  - **Evidence**: `.github/workflows/ci.yml` runs the Bash guard harness after the Linux invocation-adapter step and the PowerShell guard harness after the Windows invocation-adapter step. The Bash suite reports 295 assertions and the PowerShell suites report 273 assertions under native pwsh and 271 under Windows pwsh; the repository gates in the table below pass. `docs/BENCHMARKS.md` anchors at `6222ee5` with the full workflow set at 135,474 tok, `pk:ship` at 19,161/18,218 tok, and directives unchanged.
+  - **Evidence**: `.github/workflows/ci.yml` runs the Bash guard harness after the Linux invocation-adapter step and the PowerShell guard harness after the Windows invocation-adapter step. The Bash suite reports 316 assertions and the native PowerShell suite reports 294 assertions, 0 failed; the Windows CI job runs the same harness and the repository gates in the table below pass. `docs/BENCHMARKS.md` anchors at `22f541b` with the full workflow set at 135,516 tok, `pk:ship` at 19,204/18,261 tok, and directives unchanged.
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -83,7 +83,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `N/A` | `planned` | `2026-12-06 04:56 UTC` | `DeepSeek Harness agent (lead)` | `Created` | `N/A` |
 | `planned` | `in_progress` | `2026-12-06 05:00 UTC` | `DeepSeek Harness agent (lead)` | `Implementation started` | `N/A` |
-| `in_progress` | `awaiting_review` | `2026-12-06 04:56 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; gate table green` | `6222ee5`, `f3822d7`, `39885c3` |
+| `in_progress` | `awaiting_review` | `2026-12-06 05:30 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; review fixes applied; gate table green` | `6222ee5`, `f3822d7`, `39885c3`, `7bd739d`, `ef11c5d`, `29974f8`, `22f541b`, `f43822a` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -108,9 +108,8 @@
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
-| Guard fixtures (Bash) | `bash scripts/tests/run-human-only-shell-guard-tests.sh` | `HUMAN_ONLY_SHELL_GUARD_TESTS|PASS|295 passed` |
-| Guard fixtures (PowerShell, native) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-human-only-shell-guard-tests.ps1` | `HUMAN_ONLY_SHELL_GUARD_TESTS_PS|PASS|273 passed, 0 failed` |
-| Guard fixtures (PowerShell, Windows) | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/tests/run-human-only-shell-guard-tests.ps1` | `HUMAN_ONLY_SHELL_GUARD_TESTS_PS|PASS|271 passed, 0 failed` |
+| Guard fixtures (Bash) | `bash scripts/tests/run-human-only-shell-guard-tests.sh` | `HUMAN_ONLY_SHELL_GUARD_TESTS|PASS|316 passed` |
+| Guard fixtures (PowerShell, native) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-human-only-shell-guard-tests.ps1` | `HUMAN_ONLY_SHELL_GUARD_TESTS_PS|PASS|294 passed, 0 failed` |
 | Behavioral contract (Bash) | `bash scripts/tests/run-behavioral-contract-tests.sh` | `Passed: 1205 | Failed: 0` |
 | Behavioral contract (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-behavioral-contract-tests.ps1` | `Passed: 1205 | Failed: 0` |
 | Doctor fixtures (Bash) | `bash scripts/tests/run-doctor-tests.sh` | `Passed: 68 | Failed: 0 | Skipped: 0` |
@@ -124,18 +123,19 @@
 | Token budgets (Bash) | `bash scripts/measure-tokens.sh --strict` | `BALANCED|2383|2425|PASS`, `LITE|1440|1450|PASS` |
 | Token budgets (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/measure-tokens.ps1 -Strict` | `BALANCED|2383|2425|PASS`, `LITE|1440|1450|PASS` |
 | Changelog entry | `bash scripts/check-changelog-entry.sh --base origin/main --head HEAD` | `CHANGELOG_GATE|PASS|behavior-surface changes carry a CHANGELOG.md entry` |
+| AI attribution | `git log --format=%B origin/main..HEAD \| bash scripts/check-ai-attribution.sh --root . --stdin` | `AI_ATTRIBUTION\|SKIP\|host-default\|./PROMPTKIT.md` |
 | Shell lint | `shellcheck -S warning` over the changed Bash forwarders and harness | no findings |
 | PowerShell lint | `Invoke-ScriptAnalyzer` over the changed PowerShell files with `PSScriptAnalyzerSettings.psd1` | 0 findings |
 | Default-install isolation (I3) | `rg -n 'human-only-shell-guard' init.sh init.ps1 package/package.json package/bin/promptkit-os.js` | no match beyond none; fixtures assert the same |
 | Whitespace | `git diff --check` | exit 0 |
 - **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. No CI run was triggered: pushing is not authorized in this session.`
 - **Review Evidence**: `Pending.`
-- **Commit Evidence**: `6222ee5` (guard implementation, installer, fixtures, CI, and documentation), `f3822d7` (benchmark restatement), `39885c3` (platform-neutral absolute-settings fixture), and `7bd739d` (this record). Nothing is pushed.`
+- **Commit Evidence**: `6222ee5` (guard implementation, installer, fixtures, CI, and documentation), `f3822d7` (benchmark restatement), `39885c3` (platform-neutral absolute-settings fixture), `7bd739d` (initial record), `ef11c5d` (final evidence), `29974f8` (split-refspec and option-prefixed parser fixes plus regressions), `22f541b` (conservative deletion documentation), and `f43822a` (benchmark restatement for the final token total). This record is the ninth commit. Nothing is pushed.`
 - **Pull Request Evidence**: `Not authorized.`
 - **Release Evidence**: `Not authorized.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
-- **Changed-File Summary**: `14 files across four commits: one shared checker and two forwarders, one installer and two forwarders, two fixture suites, one CI workflow, three documentation surfaces, the benchmark restatement, and this record.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 04:56 UTC`
+- **Changed-File Summary**: `14 files across nine commits: one shared checker and two forwarders, one installer and two forwarders, two fixture suites, one CI workflow, three documentation surfaces, the benchmark restatement, and this record.`
+- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 05:30 UTC`
 - **Completion Exception**: `None.`
