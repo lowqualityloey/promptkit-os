@@ -2135,10 +2135,16 @@ function Get-DoctorExitCode {
     & $DoctorPs1 -KitRoot $KitRoot *> $null
     return $LASTEXITCODE
 }
+# The stamp must name the real engine HEAD because every host stamp is audited
+# against the on-disk engine.
+$doctorEngineSha = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Select-Object -First 1)
+if (-not $doctorEngineSha) { $doctorEngineSha = 'abcdef0' }
+$doctorEngineVer = (& git -C $RepoRoot describe --tags --match 'v[0-9]*' 2>$null | Select-Object -First 1)
+if (-not $doctorEngineVer) { $doctorEngineVer = 'v1.0.0' }
 $dHealthy = Join-Path $DoctorTmp 'healthy'
 New-Item -ItemType Directory -Path $dHealthy -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $dHealthy 'PROMPTKIT.md'), "profile: balanced`n")
-[System.IO.File]::WriteAllText((Join-Path $dHealthy 'AGENTS.md'), "<!-- PROMPTKIT_START -->`n## PromptKit OS`n<!-- PROMPTKIT_END -->`n")
+[System.IO.File]::WriteAllText((Join-Path $dHealthy 'AGENTS.md'), "<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: $doctorEngineVer ($doctorEngineSha) - stamped at install time`n<!-- PROMPTKIT_END -->`n")
 $dMissing = Join-Path $DoctorTmp 'missing'
 New-Item -ItemType Directory -Path $dMissing -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $dMissing 'PROMPTKIT.md'), "profile: balanced`n")

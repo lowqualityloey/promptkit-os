@@ -2309,11 +2309,14 @@ doctor_exit_of() {  # $1 = kit root; prints the checker's exit code
     printf '%s' "$rc"
 }
 # Healthy fixture: PROMPTKIT.md + one installed host carrying the block, no git,
-# no STATE.md -> every row is OK or SKIP -> exit 0.
+# no STATE.md -> every row is OK or SKIP -> exit 0. The stamp must name the real
+# engine HEAD because every host stamp is audited against the on-disk engine.
+DOCTOR_ENGINE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'abcdef0')"
+DOCTOR_ENGINE_VER="$(git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null || printf 'v1.0.0')"
 D_HEALTHY="$DOCTOR_TMP/healthy"
 mkdir -p "$D_HEALTHY"
 printf 'profile: balanced\n' > "$D_HEALTHY/PROMPTKIT.md"
-printf '<!-- PROMPTKIT_START -->\n## PromptKit OS\n<!-- PROMPTKIT_END -->\n' > "$D_HEALTHY/AGENTS.md"
+printf '<!-- PROMPTKIT_START -->\n## PromptKit OS\nEngine: %s (%s) - stamped at install time\n<!-- PROMPTKIT_END -->\n' "$DOCTOR_ENGINE_VER" "$DOCTOR_ENGINE_SHA" > "$D_HEALTHY/AGENTS.md"
 # Missing-block fixture: an installed host without the managed block -> exit 1.
 D_MISSING="$DOCTOR_TMP/missing"
 mkdir -p "$D_MISSING"
