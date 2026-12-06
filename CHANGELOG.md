@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`pk:doctor` reports explicit docs-drift coverage instead of a bare `OK` on a partial comparison (`workflows/doctor.md`, `docs/specs/issue-547-pk-doctor.md`, `scripts/check-doctor.sh`, `scripts/check-doctor.ps1`, `scripts/tests/run-doctor-tests.sh`, `scripts/tests/run-doctor-tests.ps1`)**: issue #885 found the docs-drift row emitted `OK` whenever any one shared field matched, silently skipping missing and placeholder fields. The shared-field scan now classifies all ten required projection fields and reports `OK(N/N)` only at full concrete agreement, `PARTIAL(n/N)` naming each missing or placeholder field and the store that lacks it, `DIVERGED(n/N: <fields>)` naming every disagreement, `INCOMPLETE(no comparable labels)` when the Task Record exposes no canonical headers, and `SKIP` only when no field is comparable. Every coverage detail carries `coverage=n/N`; `--strict` and `--release` fail closed on `PARTIAL` while default mode stays advisory. Both fixture suites add 0/N, 1/N, partial (missing header and placeholder), diverged, and 10/10 cases, including strict/release exit codes.
+
 ## [2.10.1] - 2026-12-05
 
 ### Changed

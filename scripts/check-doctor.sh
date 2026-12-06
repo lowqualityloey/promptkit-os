@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only pk:doctor health detector for a PromptKit OS install (#547).
 #
-# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix]
+# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift, docs/STATE.md freshness and size, intake
@@ -14,16 +14,22 @@
 #
 # Machine-readable output: exactly one TAB-separated row per check, stable field
 # order `<scope>\t<STATUS>\t<detail>\t<remediation>`. STATUS is the base token,
-# optionally qualified in parentheses: OK | STALE(+n) | MISSING |
-# IGNORED(<rule source>) | DIVERGED(<pair>) | SKIP(<reason>) | INCOMPLETE.
+# optionally qualified in parentheses: OK(<n>/<N>) | PARTIAL(<n>/<N>) |
+# STALE(+n) | MISSING | IGNORED(<rule source>) | DIVERGED(<n>/<N>: <fields>) |
+# SKIP(<reason>) | INCOMPLETE. The docs-drift row always carries a stable
+# `coverage=<n>/<N>` token in its detail for release evidence.
 #
 # Exit codes (contract):
-#   0  every row is OK, IGNORED(...), or SKIP(...)
-#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE
+#   0  every row is OK, PARTIAL (advisory), IGNORED(...), or SKIP(...)
+#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE; also
+#      PARTIAL when --strict or --release is passed
 #   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, or --fix
 #      requested while no directive template exists)
-# IGNORED never contributes to exit 1. INCOMPLETE is fail-closed and does
-# (exit 1, never 0 and never 2). Precedence: 2 only when no check could run.
+# IGNORED never contributes to exit 1. PARTIAL is advisory by default: partial
+# docs-drift coverage is reported without failing a normal health run. --strict
+# and --release make partial coverage fail closed so release evidence cannot
+# claim a complete projection. INCOMPLETE is always fail-closed and does not
+# contribute to exit 2. Precedence: 2 only when no check could run.
 
 set -euo pipefail
 export LC_ALL=C
@@ -33,16 +39,19 @@ engine_root="$(builtin cd -- "$script_dir/.." && pwd -P)" || engine_root="$scrip
 
 kit_root="."
 fix=0
+strict=0
 
 usage() {
     cat >&2 <<'EOF'
-Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix]
+Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release]
 EOF
 }
 
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
         --fix) fix=1; shift ;;
+        --strict) strict=1; shift ;;
+        --release) strict=1; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) usage; exit 2 ;;
         *) kit_root="$1"; shift ;;
@@ -59,6 +68,7 @@ emit() {
     local base="${status%%(*}"
     case "$base" in
         STALE|MISSING|DIVERGED|INCOMPLETE) fail=1 ;;
+        PARTIAL) if [[ "$strict" -eq 1 ]]; then fail=1; fi ;;
     esac
 }
 
@@ -618,9 +628,13 @@ check_submodule
 # docs/tasks/<task-id>.md is canonical, STATE.md §3A is a synchronized
 # projection that must not override it, and a harness handoff store is
 # reference-only and can NEVER introduce a DIVERGED verdict. The comparison is
-# deliberately conservative: only fields present in both stores with
-# unambiguous, non-placeholder values are compared. Any absent store degrades
-# to SKIP(<reason>) and never fails the run.
+# deliberately conservative about values, but it now reports coverage: OK(N/N)
+# only when every required shared field has a concrete, matching value;
+# PARTIAL(n/N) names missing or placeholder fields and is advisory unless
+# --strict/--release; DIVERGED(n/N: fields) names concrete disagreements;
+# INCOMPLETE(no comparable labels) is the #832 fail-closed fallback when 3A is
+# populated but the Task Record exposes none of the canonical headers. Any
+# absent store degrades to SKIP(<reason>) and never fails the run.
 # Shared fields derived from the shipped state-tracker-template.md section 3A
 # and the shipped execution-task-record-template.md. Each entry is
 # "<3A label>|<Task Record label>|<class>". Owner is projected as "Owner /
@@ -651,6 +665,15 @@ field_label_pair() {
         fi
     done
     return 1
+}
+
+# Join arguments with "; " for the compact field lists in docs-drift details.
+join_semicolon() {
+    local joined="" item
+    for item in "$@"; do
+        if [[ -z "$joined" ]]; then joined="$item"; else joined="$joined; $item"; fi
+    done
+    printf '%s' "$joined"
 }
 
 SHARED_PROJECTION_FIELDS=(
@@ -779,13 +802,14 @@ check_docs_drift() {
         return 0
     fi
     rec_text="$(cat -- "$rec_path")"
-    diff_fields=()
+    local diff_count=0 diff_joined="" gap_joined=""
+    local record_concrete=0 total_fields=0 hints="" remedies="" detail remediation
     compared=0
+    concrete_3a=0
+    missing_detail=""
     for pair in "${SHARED_PROJECTION_FIELDS[@]}"; do
-        p_label="${pair%%|*}"
-        rest="${pair#*|}"
-        r_label="${rest%%|*}"
-        class="${rest#*|}"
+        total_fields=$((total_fields + 1))
+        IFS='|' read -r p_label r_label class <<< "$pair"
         p_val="$(proj_field "$section" "$p_label")"
         r_val="$(proj_field "$rec_text" "$r_label")"
         if [[ "$class" == "prose" ]]; then
@@ -800,49 +824,66 @@ check_docs_drift() {
             fi
         fi
         if ! is_placeholder "$p_val"; then concrete_3a=1; fi
-        if is_placeholder "$r_val"; then
-            # Name every canonical record label the record does not expose, not
-            # only those with a 3A counterpart: the operator needs the full set
-            # of headers to align.
-            if [[ -z "$missing_detail" ]]; then
-                missing_detail="\`$r_label\`"
+        if ! is_placeholder "$r_val"; then record_concrete=1; fi
+        if is_placeholder "$p_val" || is_placeholder "$r_val"; then
+            if [[ -z "$p_val" && -z "$r_val" ]]; then
+                gap_item="$p_label (missing in both stores)"
+            elif [[ -z "$p_val" ]]; then
+                gap_item="$p_label (missing in STATE 3A)"
+            elif [[ -z "$r_val" ]]; then
+                gap_item="$r_label (missing in Task Record)"
+            elif is_placeholder "$p_val"; then
+                gap_item="$p_label (placeholder in STATE 3A)"
             else
-                missing_detail="$missing_detail, \`$r_label\`"
+                gap_item="$r_label (placeholder in Task Record)"
+            fi
+            if [[ -z "$gap_joined" ]]; then gap_joined="$gap_item"; else gap_joined="$gap_joined; $gap_item"; fi
+            if is_placeholder "$r_val"; then
+                if [[ -z "$missing_detail" ]]; then
+                    missing_detail="\`$r_label\`"
+                else
+                    missing_detail="$missing_detail, \`$r_label\`"
+                fi
             fi
             continue
         fi
-        if is_placeholder "$p_val" || [[ "$p_val" != "$r_val" ]]; then
-            diff_fields+=("$p_label")
+        if [[ "$p_val" != "$r_val" ]]; then
+            diff_count=$((diff_count + 1))
+            if [[ -z "$diff_joined" ]]; then diff_joined="$p_label"; else diff_joined="$diff_joined; $p_label"; fi
+            if pair_labels="$(field_label_pair "$p_label")"; then
+                p_label_name="$(printf '%s' "$pair_labels" | cut -f1)"
+                r_label_name="$(printf '%s' "$pair_labels" | cut -f2)"
+                if [[ -z "$hints" ]]; then
+                    hints="STATE 3A \"$p_label_name\" maps to Task Record \"$r_label_name\""
+                else
+                    hints="$hints; STATE 3A \"$p_label_name\" maps to Task Record \"$r_label_name\""
+                fi
+                if [[ -z "$remedies" ]]; then
+                    remedies="Copy the record's \"$r_label_name\" value into 3A's \"$p_label_name\"."
+                else
+                    remedies="$remedies Copy the record's \"$r_label_name\" value into 3A's \"$p_label_name\"."
+                fi
+            fi
         else
             compared=$((compared + 1))
         fi
     done
-    if [[ "${#diff_fields[@]}" -gt 0 ]]; then
-        # One run names every diverging field (#670); a single divergence keeps the
-        # exact historical single-field verdict, joined fields use "; ".
-        joined=""
-        hints=""
-        remedies=""
-        for f in "${diff_fields[@]}"; do
-            if [[ -z "$joined" ]]; then joined="$f"; else joined="$joined; $f"; fi
-            if pair_labels="$(field_label_pair "$f")"; then
-                p_label_name="${pair_labels%%$'\t'*}"
-                r_label_name="${pair_labels#*$'\t'}"
-                hints="${hints:+$hints; }STATE 3A \"$p_label_name\" maps to Task Record \"$r_label_name\""
-                remedies="${remedies:+$remedies }Copy the record's \"$r_label_name\" value into 3A's \"$p_label_name\"."
-            fi
-        done
-        emit 'docs-drift' "DIVERGED(STATE 3A vs Task Record: $joined)" "projection disagrees with the canonical Task Record on $joined${hints:+ — $hints}" "Reconcile 3A to the Task Record (the Task Record is authoritative).${remedies:+ $remedies}"
-    elif [[ "$compared" -gt 0 ]]; then
-        emit 'docs-drift' 'OK' 'projection agrees with the canonical Task Record' '-'
-    elif [[ "$concrete_3a" -eq 1 && -n "$missing_detail" ]]; then
-        # #832: a populated 3A projection with a real Task Record and zero
-        # comparable labels means the record headers are missing, not that the
-        # comparison is legitimately vacuous. Fail closed and name the canonical
-        # labels instead of emitting SKIP. No label aliases are introduced.
-        emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missing_detail" "Align the Task Record headers to the canonical labels ($missing_detail); label aliases are not supported."
+    if [[ "$diff_count" -gt 0 ]]; then
+        detail="projection disagrees with the canonical Task Record on $diff_joined (coverage=$compared/$total_fields)"
+        if [[ -n "$gap_joined" ]]; then detail="$detail; gaps: $gap_joined"; fi
+        if [[ -n "$hints" ]]; then detail="$detail — $hints"; fi
+        remediation="Reconcile 3A to the Task Record (the Task Record is authoritative)."
+        if [[ -n "$remedies" ]]; then remediation="$remediation $remedies"; fi
+        emit 'docs-drift' "DIVERGED($compared/$total_fields: $diff_joined)" "$detail" "$remediation"
+    elif [[ "$compared" -eq "$total_fields" ]]; then
+        emit 'docs-drift' "OK($compared/$total_fields)" "projection agrees with the canonical Task Record on all $total_fields required shared fields (coverage=$compared/$total_fields)" '-'
+    elif [[ "$concrete_3a" -eq 1 && "$record_concrete" -eq 0 ]]; then
+        if [[ -z "$missing_detail" ]]; then missing_detail="no canonical label is present"; fi
+        emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missing_detail (coverage=$compared/$total_fields)" "Align the Task Record headers to the canonical labels ($missing_detail); label aliases are not supported."
+    elif [[ "$concrete_3a" -eq 0 ]]; then
+        emit 'docs-drift' 'SKIP(no comparable field)' "no shared field has concrete values in STATE 3A (coverage=$compared/$total_fields)" 'Populate the 3A projection and the Task Record with concrete, aligned values'
     else
-        emit 'docs-drift' 'SKIP(no comparable field)' 'no shared field has concrete values in both stores' 'Populate the 3A projection and the Task Record with concrete, aligned values'
+        emit 'docs-drift' "PARTIAL($compared/$total_fields)" "projection covers $compared of $total_fields required shared fields; gaps: $gap_joined (coverage=$compared/$total_fields)" "Populate the missing or placeholder shared fields in both stores so coverage reaches $total_fields/$total_fields; --strict/--release fails closed on partial coverage."
     fi
     return 0
 }

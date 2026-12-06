@@ -42,7 +42,7 @@ want_all_ok() {
     local bad
     # SKIP rows are non-failing by the doctor's own exit contract (exit 0 for
     # OK/IGNORED/SKIP), so only non-OK, non-SKIP rows offend.
-    bad="$(printf '%s\n' "$OUT" | awk -F'\t' 'NF >= 2 && $2 != "OK" && $2 !~ /^SKIP/ { print }')"
+    bad="$(printf '%s\n' "$OUT" | awk -F'\t' 'NF >= 2 && $2 !~ /^OK(\([0-9]+\/[0-9]+\))?$/ && $2 !~ /^SKIP/ { print }')"
     scenario_check "$([[ -z "$bad" ]] && printf 1 || printf 0)" "expected every row OK; offending rows: $bad"
 }
 
@@ -124,8 +124,14 @@ write_state() {
 - **Task ID**: \`$id\`
 - **Task Record**: \`docs/tasks/$id.md\`
 - **Execution State**: \`$exec_state\`
+- **Active Task Pointer**: \`docs/tasks/$id.md\`
+- **Next Action**: \`Complete fixture\`
 - **Owner / Current Actor**: \`Implementor\`
 - **Ceremony Level**: \`Level 2 (Controlled)\`
+- **Specification**: \`Fixture specification\`
+- **Execution Scope**: \`fixture scope\`
+- **Start Time**: \`2026-01-01T00:00:00Z\`
+- **Mapped \`pk:tasks\` Status**: \`$exec_state\`
 
 ---
 
@@ -141,6 +147,14 @@ write_task() {
 
 - **Task ID**: \`$id\`
 - **Owner / Actor**: \`Implementor\`
+- **Current Actor**: \`Implementor\`
+- **Active Task Pointer**: \`docs/tasks/$id.md\`
+- **Next Action**: \`Complete fixture\`
+- **Ceremony Level**: \`Level 2 (Controlled)\`
+- **Specification**: \`Fixture specification\`
+- **Execution Scope**: \`fixture scope\`
+- **Start Time**: \`2026-01-01T00:00:00Z\`
+- **Mapped \`pk:tasks\` Status**: \`$exec_state\`
 
 ## 5. State and Active Ownership
 - **Execution State**: \`$exec_state\`
@@ -371,34 +385,33 @@ n2() {
     fi
 }
 
-# N3: docs-drift compares every shared 3A/Task-Record field and never bare-OKs
-# without a concrete comparison.
+# N3: docs-drift reports coverage (OK(N/N), PARTIAL(n/N), DIVERGED(n/N: fields))
+# and never bare-OKs a partial comparison (#885).
 n3() {
     local root sha
     root="$(make_kit n3 balanced)"
     sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
     write_hosts "$root" "$sha" balanced
 
-    # (a) placeholder 3A vs concrete record -> DIVERGED
+    # (a) 0/N: the only concrete shared field disagrees -> DIVERGED(0/10: Task ID)
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
 
 ## 3A. Execution-Control Projection (Optional)
-- **Task ID**: \`TASK-<task-id>\`
+- **Task ID**: \`TASK-2026-01-01-n3\`
 - **Task Record**: \`docs/tasks/TASK-2026-01-01-n3.md\`
-- **Execution State**: \`[planned]\`
 EOF
     cat > "$root/docs/tasks/TASK-2026-01-01-n3.md" <<'EOF'
 # Task Record: n3
-- **Task ID**: `TASK-2026-01-01-n3`
-- **Execution State**: `in_progress`
+- **Task ID**: `TASK-2026-01-01-n3-other`
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Task ID; Execution State)'
+    want_contains $'docs-drift\tDIVERGED(0/10: Task ID)'
+    want_contains 'coverage=0/10'
 
-    # (b) Next Action mismatch -> DIVERGED
+    # (b) 1/N: Task ID agrees, Execution State disagrees -> DIVERGED(1/10)
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
@@ -407,19 +420,18 @@ EOF
 - **Task ID**: \`TASK-2026-01-01-n3\`
 - **Task Record**: \`docs/tasks/TASK-2026-01-01-n3.md\`
 - **Execution State**: \`in_progress\`
-- **Next Action**: \`Finalize the fixture\`
 EOF
     cat > "$root/docs/tasks/TASK-2026-01-01-n3.md" <<'EOF'
 # Task Record: n3
 - **Task ID**: `TASK-2026-01-01-n3`
-- **Execution State**: `in_progress`
-- **Next Action**: `Ship the different action`
+- **Execution State**: `blocked`
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Next Action)'
+    want_contains $'docs-drift\tDIVERGED(1/10: Execution State)'
+    want_contains 'coverage=1/10'
 
-    # (c) no shared field concrete on both sides -> SKIP, never OK
+    # (c) no shared field concrete on either side -> SKIP, never OK
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
@@ -441,7 +453,7 @@ EOF
     want_not_contains $'docs-drift\tOK'
     want_not_contains 'DIVERGED'
 
-    # (d) two fields diverge -> one verdict naming every diverging field (#670)
+    # (d) two concrete fields diverge -> one verdict naming every field (#670)
     cat > "$root/docs/STATE.md" <<EOF
 # Project State
 - **Engine Version**: v1.2.3 @ $sha
@@ -462,8 +474,8 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Next Action; Owner / Current Actor)'
-    want_not_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Task ID)'
+    want_contains $'docs-drift\tDIVERGED(2/10: Next Action; Owner / Current Actor)'
+    want_not_contains $'docs-drift\tDIVERGED(2/10: Task ID)'
     # (#824) asymmetric labels name both sides in the detail and remediation
     want_contains "STATE 3A \"Owner / Current Actor\" maps to Task Record \"Current Actor\""
     want_contains "Copy the record's \"Current Actor\" value into 3A's \"Owner / Current Actor\""
@@ -487,8 +499,10 @@ EOF
 EOF
     run_doctor "$root"
     want_status 0
-    want_contains $'docs-drift\tOK'
+    want_contains $'docs-drift\tPARTIAL(3/10)'
+    want_contains 'coverage=3/10'
     want_not_contains 'DIVERGED'
+    want_not_contains 'Next Action ('
 
     # (f) ceremony vocabulary: record uses the legacy "Controlled Work" prose, 3A the
     # canonical enum — same level, so the projection agrees (#668)
@@ -510,7 +524,7 @@ EOF
 EOF
     run_doctor "$root"
     want_status 0
-    want_contains $'docs-drift\tOK'
+    want_contains $'docs-drift\tPARTIAL(3/10)'
     want_not_contains 'DIVERGED'
 
     # (g) ceremony level 1 vs 2 still diverges after normalization
@@ -522,7 +536,50 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Ceremony Level)'
+    want_contains $'docs-drift\tDIVERGED(2/10: Ceremony Level)'
+}
+
+# N20: coverage verdicts — OK only at 10/10; a missing or placeholder record
+# field is PARTIAL(9/10) (advisory by default, failing under --strict/--release) (#885).
+n20() {
+    local root sha id
+    id="TASK-2026-01-01-n20"
+    root="$(make_kit n20 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_hosts "$root" "$sha" balanced
+    write_state "$root" "$sha" in_progress "$id"
+    write_task "$root" "$id" in_progress
+
+    # N/N: every required shared field is concrete and agrees.
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tOK(10/10)'
+    want_contains 'coverage=10/10'
+
+    # 9/N: a missing record header is reported, not skipped.
+    awk '!/Start Time/' "$root/docs/tasks/$id.md" > "$root/docs/tasks/$id.tmp"
+    mv "$root/docs/tasks/$id.tmp" "$root/docs/tasks/$id.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tPARTIAL(9/10)'
+    want_contains 'Start Time (missing in Task Record)'
+    want_contains 'coverage=9/10'
+    run_doctor "$root" --strict
+    want_status 1
+    want_contains $'docs-drift\tPARTIAL(9/10)'
+    run_doctor "$root" --release
+    want_status 1
+    want_contains $'docs-drift\tPARTIAL(9/10)'
+
+    # 9/N: a placeholder record value is reported the same way.
+    write_task "$root" "$id" in_progress
+    awk '/Start Time/ { print "- **Start Time**: `[pending]`"; next } { print }' \
+        "$root/docs/tasks/$id.md" > "$root/docs/tasks/$id.tmp"
+    mv "$root/docs/tasks/$id.tmp" "$root/docs/tasks/$id.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'docs-drift\tPARTIAL(9/10)'
+    want_contains 'Start Time (placeholder in Task Record)'
 }
 
 # N4: a deleted universal AGENTS.md is MISSING (re-run the installer), exit 1.
@@ -1034,7 +1091,7 @@ EOF
 EOF
     run_doctor "$root"
     want_status 1
-    want_contains $'docs-drift\tDIVERGED(STATE 3A vs Task Record: Next Action)'
+    want_contains $'docs-drift\tDIVERGED(2/10: Next Action)'
 }
 
 # N8: a .promptkit gitlink without a .gitmodules mapping is MISSING, exit 1 (#667);
@@ -1423,7 +1480,8 @@ begin; s9; report 'S9 --fix re-emits the missing block'
 begin; s10; report 'S10 default run is read-only (tree unchanged)'
 begin; n1; report 'N1 nested engine STALE(+1) against its own origin/main + engine ignore'
 begin; n2; report 'N2 --fix renders <engine_relpath>/workflows/... and path exists'
-begin; n3; report 'N3 docs-drift compares shared fields, DIVERGED/SKIP, never bare OK'
+begin; n3; report 'N3 docs-drift reports coverage: DIVERGED(n/N), SKIP, PARTIAL(n/N)'
+begin; n20; report 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail'
 begin; n4; report 'N4 deleted AGENTS.md -> MISSING, exit 1'
 begin; n5; report 'N5 engine outside project root -> kit-dir ignore SKIP, no phantom OK'
 begin; n6; report 'N6 engine strictly ahead of origin/main -> version OK, exit 0'
