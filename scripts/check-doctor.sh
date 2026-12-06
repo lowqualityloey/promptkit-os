@@ -1,35 +1,37 @@
 #!/usr/bin/env bash
 # Read-only pk:doctor health detector for a PromptKit OS install (#547).
 #
-# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release]
+# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--manifest PATH] [--json]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift, docs/STATE.md freshness and size, intake
-# record-path health, and the opt-in host invocation adapters (#857). Read-only by
-# default: it never stages, commits, edits, or runs an upgrade. The only
-# permitted write is `--fix`, which re-emits a MISSING managed directive block
-# into an installed host file (the profile-appropriate template with
-# $ENGINE_VERSION/$ENGINE_SHA substituted exactly as init.sh does). No other
-# write ever happens.
+# record-path health, the opt-in host invocation adapters (#857), and (under
+# --release) a release-consistency verdict (#886) consuming the #884 manifest.
+# Read-only by default: it never stages, commits, edits, or runs an upgrade.
+# The only permitted write is `--fix`, which re-emits a MISSING managed
+# directive block into an installed host file (the profile-appropriate template
+# with $ENGINE_VERSION/$ENGINE_SHA substituted exactly as init.sh does). `--fix`
+# cannot be combined with `--release`. No other write ever happens.
 #
 # Machine-readable output: exactly one TAB-separated row per check, stable field
-# order `<scope>\t<STATUS>\t<detail>\t<remediation>`. STATUS is the base token,
-# optionally qualified in parentheses: OK(<n>/<N>) | PARTIAL(<n>/<N>) |
-# STALE(+n) | MISSING | IGNORED(<rule source>) | DIVERGED(<n>/<N>: <fields>) |
-# SKIP(<reason>) | INCOMPLETE. The docs-drift row always carries a stable
+# order `<scope>\t<STATUS>\t<detail>\t<remediation>`, or a single JSON object
+# when `--json` is passed. STATUS is the base token, optionally qualified in
+# parentheses: OK(<n>/<N>) | MATCH | PARTIAL(<n>/<N>) | STALE(+n) | MISSING |
+# IGNORED(<rule source>) | DIVERGED(<n>/<N>: <fields>) | SKIP(<reason>) |
+# INCOMPLETE | UNAVAILABLE. The docs-drift row always carries a stable
 # `coverage=<n>/<N>` token in its detail for release evidence.
 #
 # Exit codes (contract):
-#   0  every row is OK, PARTIAL (advisory), IGNORED(...), or SKIP(...)
-#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE; also
-#      PARTIAL when --strict or --release is passed
-#   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, or --fix
-#      requested while no directive template exists)
+#   0  every row is OK, MATCH, PARTIAL (advisory), IGNORED(...), or SKIP(...)
+#   1  at least one STALE(...), MISSING, DIVERGED(...), INCOMPLETE, or
+#      UNAVAILABLE; also PARTIAL when --strict or --release is passed
+#   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, invalid flags,
+#      --fix combined with --release, or --fix while no directive template exists)
 # IGNORED never contributes to exit 1. PARTIAL is advisory by default: partial
 # docs-drift coverage is reported without failing a normal health run. --strict
 # and --release make partial coverage fail closed so release evidence cannot
-# claim a complete projection. INCOMPLETE is always fail-closed and does not
-# contribute to exit 2. Precedence: 2 only when no check could run.
+# claim a complete projection. INCOMPLETE and UNAVAILABLE are always fail-closed
+# and do not contribute to exit 2. Precedence: 2 only when no check could run.
 
 set -euo pipefail
 export LC_ALL=C
@@ -40,10 +42,13 @@ engine_root="$(builtin cd -- "$script_dir/.." && pwd -P)" || engine_root="$scrip
 kit_root="."
 fix=0
 strict=0
+release=0
+json_out=0
+manifest_arg=""
 
 usage() {
     cat >&2 <<'EOF'
-Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release]
+Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--manifest PATH] [--json]
 EOF
 }
 
@@ -51,7 +56,13 @@ while [[ "$#" -gt 0 ]]; do
     case "$1" in
         --fix) fix=1; shift ;;
         --strict) strict=1; shift ;;
-        --release) strict=1; shift ;;
+        --release) strict=1; release=1; shift ;;
+        --json) json_out=1; shift ;;
+        --manifest)
+            if [[ "$#" -lt 2 ]]; then usage; exit 2; fi
+            manifest_arg="$2"
+            shift 2
+            ;;
         -h|--help) usage; exit 0 ;;
         -*) usage; exit 2 ;;
         *) kit_root="$1"; shift ;;
@@ -59,24 +70,143 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 fail=0
+CHECK_SCOPES=()
+CHECK_STATUSES=()
+CHECK_DETAILS=()
+CHECK_REMEDIATIONS=()
 
-# Rows are emitted as they are computed. `fail` tracks only statuses that make
-# the overall verdict unhealthy; IGNORED and SKIP never set it.
+BRANCH_FRESHNESS_STATUS=""
+COURIER_INSTALL=0
+
+REL_POPULATED=0
+REL_VERDICT=""
+REL_MANIFEST_PATH=""
+REL_S_MANIFEST_STATUS=""
+REL_S_MANIFEST_EXPECTED=""
+REL_S_MANIFEST_ACTUAL=""
+REL_S_MANIFEST_DETAIL=""
+REL_S_PKG_STATUS=""
+REL_S_PKG_EXPECTED=""
+REL_S_PKG_ACTUAL=""
+REL_S_PKG_DETAIL=""
+REL_S_TAG_STATUS=""
+REL_S_TAG_EXPECTED=""
+REL_S_TAG_ACTUAL=""
+REL_S_TAG_DETAIL=""
+REL_S_GH_STATUS=""
+REL_S_GH_EXPECTED=""
+REL_S_GH_ACTUAL=""
+REL_S_GH_DETAIL=""
+REL_S_ASSET_STATUS=""
+REL_S_ASSET_EXPECTED=""
+REL_S_ASSET_ACTUAL=""
+REL_S_ASSET_DETAIL=""
+
+san() { printf '%s' "$1" | tr '\r\n\t' '   '; }
+
+json_escape() {
+    printf '%s' "$1" | tr '\r\n\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+emit_json_surface() {
+    local name="$1" st="$2" exp="$3" act="$4" det="$5" comma="$6"
+    printf '      "%s": {"status": "%s", "expected": "%s", "actual": "%s", "detail": "%s"}%s\n' \
+        "$name" "$(json_escape "$st")" "$(json_escape "$exp")" "$(json_escape "$act")" "$(json_escape "$det")" "$comma"
+}
+
+emit_json_report() {
+    local rc="$1" mode="default" ok_bool="false" courier_bool="false" i n comma
+    if [[ "$release" -eq 1 ]]; then
+        mode="release"
+    elif [[ "$strict" -eq 1 ]]; then
+        mode="strict"
+    fi
+    if [[ "$rc" -eq 0 ]]; then ok_bool="true"; fi
+    if [[ "$COURIER_INSTALL" -eq 1 ]]; then courier_bool="true"; fi
+    printf '{\n'
+    printf '  "schema_version": "1",\n'
+    printf '  "mode": "%s",\n' "$mode"
+    printf '  "exit_code": %s,\n' "$rc"
+    printf '  "ok": %s,\n' "$ok_bool"
+    printf '  "checks": [\n'
+    n="${#CHECK_SCOPES[@]}"
+    if [[ "$n" -gt 0 ]]; then
+        for (( i = 0; i < n; i++ )); do
+            if (( i + 1 < n )); then comma=","; else comma=""; fi
+            printf '    {"scope": "%s", "status": "%s", "detail": "%s", "remediation": "%s"}%s\n' \
+                "$(json_escape "${CHECK_SCOPES[$i]}")" \
+                "$(json_escape "${CHECK_STATUSES[$i]}")" \
+                "$(json_escape "${CHECK_DETAILS[$i]}")" \
+                "$(json_escape "${CHECK_REMEDIATIONS[$i]}")" \
+                "$comma"
+        done
+    fi
+    printf '  ],\n'
+    if [[ "$release" -eq 1 && "$REL_POPULATED" -eq 1 ]]; then
+        printf '  "release": {\n'
+        printf '    "verdict": "%s",\n' "$(json_escape "$REL_VERDICT")"
+        printf '    "manifest_path": "%s",\n' "$(json_escape "$REL_MANIFEST_PATH")"
+        printf '    "surfaces": {\n'
+        emit_json_surface 'manifest' "$REL_S_MANIFEST_STATUS" "$REL_S_MANIFEST_EXPECTED" "$REL_S_MANIFEST_ACTUAL" "$REL_S_MANIFEST_DETAIL" ','
+        emit_json_surface 'package_version' "$REL_S_PKG_STATUS" "$REL_S_PKG_EXPECTED" "$REL_S_PKG_ACTUAL" "$REL_S_PKG_DETAIL" ','
+        emit_json_surface 'git_tag' "$REL_S_TAG_STATUS" "$REL_S_TAG_EXPECTED" "$REL_S_TAG_ACTUAL" "$REL_S_TAG_DETAIL" ','
+        emit_json_surface 'github_release' "$REL_S_GH_STATUS" "$REL_S_GH_EXPECTED" "$REL_S_GH_ACTUAL" "$REL_S_GH_DETAIL" ','
+        emit_json_surface 'asset_hash' "$REL_S_ASSET_STATUS" "$REL_S_ASSET_EXPECTED" "$REL_S_ASSET_ACTUAL" "$REL_S_ASSET_DETAIL" ''
+        printf '    },\n'
+        printf '    "edge_cases": {\n'
+        printf '      "branch_freshness": "%s",\n' "$(json_escape "$BRANCH_FRESHNESS_STATUS")"
+        printf '      "courier_install": %s\n' "$courier_bool"
+        printf '    }\n'
+        printf '  }\n'
+    else
+        printf '  "release": null\n'
+    fi
+    printf '}\n'
+}
+
+finish_run() {
+    local rc="$1"
+    if [[ "$json_out" -eq 1 ]]; then
+        emit_json_report "$rc"
+    fi
+    exit "$rc"
+}
+
+# Rows are emitted as they are computed (or buffered when --json is active).
+# `fail` tracks only statuses that make the overall verdict unhealthy;
+# OK, MATCH, IGNORED, and SKIP never set it.
 emit() {
     local scope="$1" status="$2" detail="$3" remediation="$4"
-    printf '%s\t%s\t%s\t%s\n' "$scope" "$(san "$status")" "$(san "$detail")" "$(san "$remediation")"
+    local s_status s_detail s_remediation
+    s_status="$(san "$status")"
+    s_detail="$(san "$detail")"
+    s_remediation="$(san "$remediation")"
+    if [[ "$scope" == "branch-freshness" ]]; then
+        BRANCH_FRESHNESS_STATUS="$s_status"
+    fi
+    if [[ "$json_out" -eq 1 ]]; then
+        CHECK_SCOPES+=("$scope")
+        CHECK_STATUSES+=("$s_status")
+        CHECK_DETAILS+=("$s_detail")
+        CHECK_REMEDIATIONS+=("$s_remediation")
+    else
+        printf '%s\t%s\t%s\t%s\n' "$scope" "$s_status" "$s_detail" "$s_remediation"
+    fi
     local base="${status%%(*}"
     case "$base" in
-        STALE|MISSING|DIVERGED|INCOMPLETE) fail=1 ;;
+        STALE|MISSING|DIVERGED|INCOMPLETE|UNAVAILABLE) fail=1 ;;
         PARTIAL) if [[ "$strict" -eq 1 ]]; then fail=1; fi ;;
     esac
 }
 
-san() { printf '%s' "$1" | tr '\r\n\t' '   '; }
+if [[ "$fix" -eq 1 && "$release" -eq 1 ]]; then
+    emit 'prereq' 'INCOMPLETE' '--fix cannot be combined with --release' 'Run pk:doctor --release read-only without --fix'
+    finish_run 2
+fi
 
 if [[ ! -d "$kit_root" ]]; then
     emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    finish_run 2
 fi
 kit_root="$(builtin cd -- "$kit_root" && pwd -P)" || exit 2
 
@@ -103,7 +233,7 @@ fi
 # against, so this is the exit-2 "could not run at all" prerequisite.
 if [[ ! -f "$kit_root/PROMPTKIT.md" || ! -r "$kit_root/PROMPTKIT.md" ]]; then
     emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    finish_run 2
 fi
 
 # Declared profile: mirror the installer's exact parse (init.sh line ~456).
@@ -217,7 +347,7 @@ if [[ "$fix" -eq 1 ]]; then
     fi
     if [[ ! -f "$template" ]]; then
         emit 'fix' 'INCOMPLETE' 'directive template unavailable' 'Restore templates/agent-directive-template.md from the kit'
-        exit 2
+        finish_run 2
     fi
 fi
 
@@ -384,11 +514,12 @@ if [[ "$gemini_has_block" -eq 1 && "$gemini_declared" -eq 1 ]]; then
     gemini_split_valid=1
 fi
 
-# On-disk engine identity for the per-host stamp audit. This is read-only and
-# never changes the version row's reporting authority above.
+# On-disk engine identity for the per-host stamp audit. Only query git when
+# engine_dir itself carries .git; otherwise a nested courier install inside a
+# consumer git repo would walk up to the consumer's HEAD and falsely diverge.
 disk_sha=""
 disk_ver=""
-if command -v git >/dev/null 2>&1; then
+if [[ -e "$engine_dir/.git" ]] && command -v git >/dev/null 2>&1; then
     disk_sha="$(git -C "$engine_dir" -c core.fsmonitor=false rev-parse --short HEAD 2>/dev/null || true)"
     disk_ver="$(git -C "$engine_dir" -c core.fsmonitor=false describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
 fi
@@ -566,6 +697,194 @@ for rel in "${audit_rels[@]+"${audit_rels[@]}"}"; do
     check_host_rel "$rel"
 done
 
+# --- Release-mode helpers (strictly gated inside --release, Issue #886) ---
+# Default pk:doctor (without --release) never invokes jq, python3, node, gh,
+# or sha256 tools and stays 100% zero-dependency Bash 3.2-safe.
+JSON_PARSER=""
+
+detect_json_parser() {
+    local pref="${PK_DOCTOR_JSON_PARSER:-auto}" candidate
+    JSON_PARSER=""
+    if [[ "$pref" == "none" ]]; then
+        return 1
+    fi
+    if [[ "$pref" != "auto" ]]; then
+        if command -v "$pref" >/dev/null 2>&1; then
+            JSON_PARSER="$pref"
+            return 0
+        fi
+        return 1
+    fi
+    for candidate in jq python3 node; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            JSON_PARSER="$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+json_get_str() {
+    local file="$1" key="$2"
+    case "$JSON_PARSER" in
+        jq)
+            jq -r --arg k "$key" 'if (type == "object" and has($k) and .[$k] != null) then (.[$k] | tostring) else "" end' "$file" 2>/dev/null || true
+            ;;
+        python3)
+            python3 -c 'import json,sys
+try:
+    with open(sys.argv[1],"r",encoding="utf-8") as f:
+        d=json.load(f)
+    if isinstance(d,dict):
+        v=d.get(sys.argv[2],"")
+        print("" if v is None else str(v))
+except Exception:
+    pass' "$file" "$key" 2>/dev/null || true
+            ;;
+        node)
+            node -e 'const fs=require("fs");
+try {
+  const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+  if (d && typeof d === "object" && !Array.isArray(d)) {
+    const v=d[process.argv[2]];
+    process.stdout.write(v===undefined||v===null?"":String(v));
+  }
+} catch (_) {}' "$file" "$key" 2>/dev/null || true
+            ;;
+        *)
+            printf ''
+            ;;
+    esac
+}
+
+# Prints 5 lines from a GitHub release JSON payload on stdin:
+# 1: tag_name, 2: target_commitish, 3: asset digest, 4: asset size, 5: asset_found (1|0)
+json_parse_gh_release() {
+    local asset_name="$1"
+    case "$JSON_PARSER" in
+        jq)
+            jq -r --arg name "$asset_name" '
+                def clean(v): if v == null then "" else (v | tostring) end;
+                (.assets // []) as $assets |
+                (if $name != "" then ($assets | map(select(.name == $name)) | .[0]) else ($assets | .[0]) end) as $a |
+                clean(.tag_name),
+                clean(.target_commitish),
+                (if $a != null then clean($a.digest) else "" end),
+                (if $a != null then clean($a.size) else "" end),
+                (if $a != null then "1" else "0" end)
+            ' 2>/dev/null || true
+            ;;
+        python3)
+            python3 -c 'import json,sys
+name=sys.argv[1]
+try:
+    d=json.load(sys.stdin)
+    if not isinstance(d,dict):
+        sys.exit(0)
+    assets=d.get("assets") or []
+    found=None
+    if name:
+        for a in assets:
+            if isinstance(a,dict) and a.get("name")==name:
+                found=a
+                break
+    elif assets and isinstance(assets[0],dict):
+        found=assets[0]
+    def clean(v): return "" if v is None else str(v)
+    print(clean(d.get("tag_name")))
+    print(clean(d.get("target_commitish")))
+    print(clean(found.get("digest")) if found else "")
+    print(clean(found.get("size")) if found else "")
+    print("1" if found else "0")
+except Exception:
+    pass' "$asset_name" 2>/dev/null || true
+            ;;
+        node)
+            node -e 'const fs=require("fs");
+const name=process.argv[1];
+try {
+  const raw=fs.readFileSync(0,"utf8");
+  const d=JSON.parse(raw);
+  if (!d || typeof d !== "object" || Array.isArray(d)) process.exit(0);
+  const assets=Array.isArray(d.assets)?d.assets:[];
+  let found=null;
+  if (name) {
+    found=assets.find(a => a && typeof a === "object" && a.name === name) || null;
+  } else if (assets.length > 0 && assets[0] && typeof assets[0] === "object") {
+    found=assets[0];
+  }
+  const clean=v => (v===undefined||v===null)?"":String(v);
+  console.log(clean(d.tag_name));
+  console.log(clean(d.target_commitish));
+  console.log(found ? clean(found.digest) : "");
+  console.log(found ? clean(found.size) : "");
+  console.log(found ? "1" : "0");
+} catch (_) {}' "$asset_name" 2>/dev/null || true
+            ;;
+        *)
+            printf ''
+            ;;
+    esac
+}
+
+file_sha256() {
+    local target="$1" out=""
+    if command -v sha256sum >/dev/null 2>&1; then
+        out="$(sha256sum -- "$target" 2>/dev/null | awk '{print $1}' || true)"
+    elif command -v shasum >/dev/null 2>&1; then
+        out="$(shasum -a 256 -- "$target" 2>/dev/null | awk '{print $1}' || true)"
+    elif command -v openssl >/dev/null 2>&1; then
+        out="$(openssl dgst -sha256 -- "$target" 2>/dev/null | awk '{print $NF}' || true)"
+    fi
+    printf '%s' "$out" | tr '[:upper:]' '[:lower:]'
+}
+
+is_safe_rel_path() {
+    local p="$1"
+    [[ -n "$p" ]] || return 1
+    case "$p" in
+        /*|[A-Za-z]:*|*\\*|*..*|*'|'*) return 1 ;;
+    esac
+    return 0
+}
+
+# Discover the single docs/releases/*.json manifest (or honor --manifest) for
+# courier asset-hash verification before Check 7 runs.
+discover_manifest_rel() {
+    if [[ -n "$manifest_arg" ]]; then
+        if is_safe_rel_path "$manifest_arg" && [[ "$manifest_arg" == *.json && -f "$kit_root/$manifest_arg" && ! -L "$kit_root/$manifest_arg" ]]; then
+            printf '%s' "${manifest_arg#./}"
+        fi
+        return 0
+    fi
+    local f count=0 found=""
+    for f in "$kit_root"/docs/releases/*.json; do
+        [[ -f "$f" && ! -L "$f" ]] || continue
+        count=$((count + 1))
+        found="${f#"$kit_root"/}"
+    done
+    if [[ "$count" -eq 1 ]]; then
+        printf '%s' "$found"
+    fi
+    return 0
+}
+
+resolve_project_remote_default() {
+    local sym c
+    sym="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)"
+    if [[ -n "$sym" ]] && git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --verify --quiet "$sym^{commit}" >/dev/null 2>&1; then
+        printf '%s' "$sym"
+        return 0
+    fi
+    for c in refs/remotes/origin/main refs/remotes/origin/master refs/remotes/upstream/main refs/remotes/upstream/master; do
+        if git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --verify --quiet "$c^{commit}" >/dev/null 2>&1; then
+            printf '%s' "$c"
+            return 0
+        fi
+    done
+    return 0
+}
+
 # --- Check 2: version -----------------------------------------------------
 # Issue #545's six-state table (workflows/sync.md, Engine Version & Drift
 # Audit), implemented as read-only git comparisons. Map: ok->OK (covers a
@@ -591,11 +910,34 @@ resolve_upstream() {
 }
 
 check_version() {
+    if [[ ! -e "$engine_dir/.git" ]]; then
+        COURIER_INSTALL=1
+    fi
     if [[ -z "$stamp_ver" || -z "$stamp_sha" ]]; then
         emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
         return 0
     fi
-    if [[ ! -e "$engine_dir/.git" ]]; then
+    if [[ "$COURIER_INSTALL" -eq 1 ]]; then
+        if [[ "$release" -eq 1 ]]; then
+            local mrel mpath apath asha lsha
+            mrel="$(discover_manifest_rel)"
+            if [[ -n "$mrel" ]] && detect_json_parser; then
+                mpath="$kit_root/$mrel"
+                apath="$(json_get_str "$mpath" 'asset_path')"
+                asha="$(json_get_str "$mpath" 'asset_sha256' | tr '[:upper:]' '[:lower:]')"
+                if [[ -n "$apath" && "$asha" =~ ^[0-9a-f]{64}$ ]] && is_safe_rel_path "$apath" &&
+                    [[ -f "$kit_root/$apath" && ! -L "$kit_root/$apath" ]] &&
+                    host_path_resolves_in_root "$kit_root/$apath"; then
+                    lsha="$(file_sha256 "$kit_root/$apath")"
+                    if [[ "$lsha" == "$asha" ]]; then
+                        emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "courier install (no .git in engine dir): git version drift unmeasured; local release asset $apath matches manifest asset_sha256 (${asha:0:12}...)" 'Install via git submodule/clone to measure git engine drift; manifest asset hash verified'
+                        return 0
+                    fi
+                fi
+            fi
+            emit 'version' 'PARTIAL(not-a-git-install)' 'courier install (no .git in engine dir): git version drift unmeasured and no local release asset hash verified in --release mode' 'Use a git-backed install or provide the published release asset matching manifest asset_sha256'
+            return 0
+        fi
         emit 'version' 'SKIP(not-a-git-install)' 'no .git in engine dir (courier install)' 'Version comes from the release tarball; no git drift to measure'
         return 0
     fi
@@ -664,23 +1006,59 @@ check_version
 # tracking ref can under-report behindness, never invent it. The row exists so
 # pk:checkpoint can refuse to write docs/STATE.md from a stale base.
 check_branch_freshness() {
-    local branch upstream counts ahead behind detail
+    local branch upstream fallback_ref counts ahead behind detail
     if ! git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --git-dir >/dev/null 2>&1; then
-        emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        if [[ "$release" -eq 1 ]]; then
+            emit 'branch-freshness' 'INCOMPLETE(no-upstream)' 'not a git checkout, so there is no upstream or remote default branch to compare in --release mode' 'Run pk:doctor --release inside a git checkout with a configured upstream or remote default branch'
+        else
+            emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        fi
         return 0
     fi
     if ! git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
-        emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        if [[ "$release" -eq 1 ]]; then
+            emit 'branch-freshness' 'INCOMPLETE(no-upstream)' 'the project branch has no commits yet, so there is no upstream or remote default branch to compare in --release mode' 'Commit the release state and configure an upstream before running pk:doctor --release'
+        else
+            emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        fi
         return 0
     fi
     branch="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
     if [[ -z "$branch" || "$branch" == 'HEAD' ]]; then
-        emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        if [[ "$release" -eq 1 ]]; then
+            emit 'branch-freshness' 'INCOMPLETE(detached)' 'HEAD is detached, so there is no branch to compare in --release mode' 'Check out a release branch with a configured upstream before running pk:doctor --release'
+        else
+            emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        fi
         return 0
     fi
     upstream="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
     if [[ -z "$upstream" ]]; then
-        emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
+        if [[ "$release" -eq 0 ]]; then
+            emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
+            return 0
+        fi
+        fallback_ref="$(resolve_project_remote_default)"
+        if [[ -z "$fallback_ref" ]]; then
+            emit 'branch-freshness' 'INCOMPLETE(no-upstream)' "branch $branch has no configured upstream and no remote default branch (origin/HEAD, origin/main, origin/master) was found" "Configure an upstream (git branch --set-upstream-to=origin/$branch) or fetch the remote default branch before running pk:doctor --release"
+            return 0
+        fi
+        counts="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-list --left-right --count "HEAD...$fallback_ref" 2>/dev/null || true)"
+        ahead="${counts%%[[:space:]]*}"
+        behind="${counts##*[[:space:]]}"
+        if [[ ! "$ahead" =~ ^[0-9]+$ || ! "$behind" =~ ^[0-9]+$ ]]; then
+            emit 'branch-freshness' 'INCOMPLETE(no-upstream)' "could not compare $branch with remote default $fallback_ref" "Configure an upstream (git branch --set-upstream-to=$fallback_ref) and re-run pk:doctor --release"
+            return 0
+        fi
+        if (( behind > 0 )); then
+            detail="branch $branch has no configured upstream; $behind commit(s) behind remote default $fallback_ref (local tracking ref; no fetch was performed)"
+            if (( ahead > 0 )); then detail="$detail and $ahead commit(s) ahead (diverged)"; fi
+            emit 'branch-freshness' "STALE(+$behind)" "$detail" "Configure an upstream (git branch --set-upstream-to=$fallback_ref) and merge or rebase onto $fallback_ref before release"
+            return 0
+        fi
+        detail="branch $branch has no configured upstream; level with remote default $fallback_ref (0 ahead, 0 behind; local tracking ref; no fetch was performed)"
+        if (( ahead > 0 )); then detail="branch $branch has no configured upstream; $ahead commit(s) ahead and 0 behind remote default $fallback_ref (local tracking ref; no fetch was performed)"; fi
+        emit 'branch-freshness' 'OK' "$detail" '-'
         return 0
     fi
     counts="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null || true)"
@@ -1504,7 +1882,398 @@ check_invocation_adapters() {
 
 check_invocation_adapters
 
-if [[ "$fail" -ne 0 ]]; then
-    exit 1
+# --- Check 7: release-consistency (Issue #886, --release only) ------------
+# Consumes the #884 consumer release manifest (`docs/releases/<version>.json`
+# and `scripts/validate-release-manifest.sh`) as the single source of truth,
+# then compares package version, latest local git tag, latest GitHub release
+# (read-only via `gh`), README / STATE.md / release note status owners, and
+# asset hash into one explicit verdict: MATCH | STALE | INCOMPLETE | UNAVAILABLE.
+# Strictly read-only: zero file writes, zero network writes, zero auto-tagging.
+read_package_version() {
+    local ver=""
+    PKG_SOURCE=""
+    PKG_VERSION=""
+    if [[ -f "$kit_root/package.json" && -r "$kit_root/package.json" ]]; then
+        PKG_SOURCE="package.json"
+        ver="$(json_get_str "$kit_root/package.json" 'version')"
+        PKG_VERSION="$ver"
+        return 0
+    fi
+    if [[ -f "$kit_root/pyproject.toml" && -r "$kit_root/pyproject.toml" ]]; then
+        PKG_SOURCE="pyproject.toml"
+        ver="$(awk '
+            /^[[:space:]]*\[project\][[:space:]]*$/ { sec=1; next }
+            /^[[:space:]]*\[tool\.poetry\][[:space:]]*$/ { sec=1; next }
+            /^[[:space:]]*\[/ { sec=0; next }
+            sec && /^[[:space:]]*version[[:space:]]*=/ {
+                line=$0; sub(/\r$/, "", line)
+                sub(/^[^=]*=[[:space:]]*/, "", line)
+                sub(/[[:space:]]*(#.*)?$/, "", line)
+                gsub(/^["'\'']|["'\'']$/, "", line)
+                print line; exit
+            }
+        ' "$kit_root/pyproject.toml" 2>/dev/null || true)"
+        PKG_VERSION="$ver"
+        return 0
+    fi
+    if [[ -f "$kit_root/Cargo.toml" && -r "$kit_root/Cargo.toml" ]]; then
+        PKG_SOURCE="Cargo.toml"
+        ver="$(awk '
+            /^[[:space:]]*\[package\][[:space:]]*$/ { sec=1; next }
+            /^[[:space:]]*\[/ { sec=0; next }
+            sec && /^[[:space:]]*version[[:space:]]*=/ {
+                line=$0; sub(/\r$/, "", line)
+                sub(/^[^=]*=[[:space:]]*/, "", line)
+                sub(/[[:space:]]*(#.*)?$/, "", line)
+                gsub(/^["'\'']|["'\'']$/, "", line)
+                print line; exit
+            }
+        ' "$kit_root/Cargo.toml" 2>/dev/null || true)"
+        PKG_VERSION="$ver"
+        return 0
+    fi
+    if [[ -f "$kit_root/VERSION" && -r "$kit_root/VERSION" ]]; then
+        PKG_SOURCE="VERSION"
+        ver="$(awk 'NF { sub(/\r$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$kit_root/VERSION" 2>/dev/null || true)"
+        ver="${ver#v}"
+        PKG_VERSION="$ver"
+        return 0
+    fi
+    return 1
+}
+
+check_release_consistency() {
+    REL_POPULATED=1
+    REL_VERDICT="INCOMPLETE"
+    REL_MANIFEST_PATH=""
+    REL_S_MANIFEST_STATUS="INCOMPLETE"; REL_S_MANIFEST_EXPECTED=""; REL_S_MANIFEST_ACTUAL=""; REL_S_MANIFEST_DETAIL=""
+    REL_S_PKG_STATUS="INCOMPLETE"; REL_S_PKG_EXPECTED=""; REL_S_PKG_ACTUAL=""; REL_S_PKG_DETAIL=""
+    REL_S_TAG_STATUS="INCOMPLETE"; REL_S_TAG_EXPECTED=""; REL_S_TAG_ACTUAL=""; REL_S_TAG_DETAIL=""
+    REL_S_GH_STATUS="INCOMPLETE"; REL_S_GH_EXPECTED=""; REL_S_GH_ACTUAL=""; REL_S_GH_DETAIL=""
+    REL_S_ASSET_STATUS="INCOMPLETE"; REL_S_ASSET_EXPECTED=""; REL_S_ASSET_ACTUAL=""; REL_S_ASSET_DETAIL=""
+
+    if ! detect_json_parser; then
+        REL_S_MANIFEST_DETAIL="no JSON parser available (jq, python3, or node required for --release)"
+        REL_S_PKG_DETAIL="skipped: no JSON parser available"
+        REL_S_TAG_DETAIL="skipped: no JSON parser available"
+        REL_S_GH_DETAIL="skipped: no JSON parser available"
+        REL_S_ASSET_DETAIL="skipped: no JSON parser available"
+        emit 'release-consistency' 'INCOMPLETE' 'verdict=INCOMPLETE no JSON parser available (jq, python3, or node required for --release)' 'Install jq, python3, or node and re-run pk:doctor --release'
+        return 0
+    fi
+
+    local validator="$engine_dir/scripts/validate-release-manifest.sh"
+    if [[ ! -f "$validator" ]]; then
+        validator="$kit_root/scripts/validate-release-manifest.sh"
+    fi
+    if [[ ! -f "$validator" ]]; then
+        REL_S_MANIFEST_DETAIL="scripts/validate-release-manifest.sh not found"
+        REL_S_PKG_DETAIL="skipped: validator unavailable"
+        REL_S_TAG_DETAIL="skipped: validator unavailable"
+        REL_S_GH_DETAIL="skipped: validator unavailable"
+        REL_S_ASSET_DETAIL="skipped: validator unavailable"
+        emit 'release-consistency' 'INCOMPLETE' 'verdict=INCOMPLETE scripts/validate-release-manifest.sh not found' 'Restore scripts/validate-release-manifest.sh from the kit and re-run pk:doctor --release'
+        return 0
+    fi
+
+    local v_out="" v_rc=0 v_first="" v_last=""
+    if [[ -n "$manifest_arg" ]]; then
+        v_out="$(bash "$validator" --root "$kit_root" --manifest "$manifest_arg" 2>&1)" || v_rc=$?
+    else
+        v_out="$(bash "$validator" --root "$kit_root" 2>&1)" || v_rc=$?
+    fi
+    v_first="$(printf '%s\n' "$v_out" | head -n 1)"
+    v_last="$(printf '%s\n' "$v_out" | tail -n 1)"
+
+    if [[ "$v_last" =~ MANIFEST=([^|]+) ]]; then
+        REL_MANIFEST_PATH="${BASH_REMATCH[1]}"
+    fi
+
+    if [[ "$v_rc" -eq 2 ]]; then
+        REL_S_MANIFEST_STATUS="INCOMPLETE"
+        REL_S_MANIFEST_DETAIL="${v_first:-release manifest missing or unreadable}"
+        REL_S_PKG_DETAIL="skipped: manifest incomplete"
+        REL_S_TAG_DETAIL="skipped: manifest incomplete"
+        REL_S_GH_DETAIL="skipped: manifest incomplete"
+        REL_S_ASSET_DETAIL="skipped: manifest incomplete"
+        emit 'release-consistency' 'INCOMPLETE' "verdict=INCOMPLETE manifest=$REL_S_MANIFEST_STATUS (${REL_S_MANIFEST_DETAIL})" 'Create or fix docs/releases/<version>.json and re-run pk:doctor --release'
+        return 0
+    fi
+
+    if [[ "$v_rc" -eq 0 ]]; then
+        REL_S_MANIFEST_STATUS="MATCH"
+        REL_S_MANIFEST_EXPECTED="valid"
+        REL_S_MANIFEST_ACTUAL="valid"
+        REL_S_MANIFEST_DETAIL="${v_last:-manifest and all status owners agree}"
+    else
+        REL_S_MANIFEST_STATUS="STALE"
+        REL_S_MANIFEST_EXPECTED="valid"
+        REL_S_MANIFEST_ACTUAL="invalid"
+        REL_S_MANIFEST_DETAIL="${v_first:-manifest or status owner disagrees}"
+    fi
+
+    if [[ -z "$REL_MANIFEST_PATH" || ! -f "$kit_root/$REL_MANIFEST_PATH" ]]; then
+        REL_VERDICT="$REL_S_MANIFEST_STATUS"
+        emit 'release-consistency' "$REL_VERDICT" "verdict=$REL_VERDICT manifest=$REL_S_MANIFEST_STATUS ($REL_S_MANIFEST_DETAIL)" 'Fix docs/releases/<version>.json and re-run pk:doctor --release'
+        return 0
+    fi
+
+    local mfile="$kit_root/$REL_MANIFEST_PATH"
+    local m_version m_tag m_commit m_status m_repo m_asset_path m_asset_size m_asset_sha256
+    m_version="$(json_get_str "$mfile" 'version')"
+    m_tag="$(json_get_str "$mfile" 'tag')"
+    m_commit="$(json_get_str "$mfile" 'commit_sha' | tr '[:upper:]' '[:lower:]')"
+    m_status="$(json_get_str "$mfile" 'status')"
+    m_repo="$(json_get_str "$mfile" 'repository')"
+    m_asset_path="$(json_get_str "$mfile" 'asset_path')"
+    m_asset_size="$(json_get_str "$mfile" 'asset_size_bytes')"
+    m_asset_sha256="$(json_get_str "$mfile" 'asset_sha256' | tr '[:upper:]' '[:lower:]')"
+
+    # Surface 2: package_version
+    PKG_SOURCE=""
+    PKG_VERSION=""
+    REL_S_PKG_EXPECTED="$m_version"
+    if read_package_version && [[ -n "$PKG_VERSION" ]]; then
+        REL_S_PKG_ACTUAL="$PKG_VERSION"
+        if [[ -z "$m_version" ]]; then
+            REL_S_PKG_STATUS="INCOMPLETE"
+            REL_S_PKG_DETAIL="manifest version is empty ($PKG_SOURCE has $PKG_VERSION)"
+        elif [[ "$PKG_VERSION" == "$m_version" ]]; then
+            REL_S_PKG_STATUS="MATCH"
+            REL_S_PKG_DETAIL="$PKG_SOURCE version $PKG_VERSION matches manifest"
+        else
+            REL_S_PKG_STATUS="STALE"
+            REL_S_PKG_DETAIL="$PKG_SOURCE version $PKG_VERSION != manifest version $m_version"
+        fi
+    else
+        REL_S_PKG_STATUS="INCOMPLETE"
+        REL_S_PKG_ACTUAL=""
+        if [[ -n "$PKG_SOURCE" ]]; then
+            REL_S_PKG_DETAIL="$PKG_SOURCE has no readable version field"
+        else
+            REL_S_PKG_DETAIL="no package version found (checked package.json, pyproject.toml, Cargo.toml, VERSION)"
+        fi
+    fi
+
+    # Surface 3: git_tag
+    local local_tag="" tag_commit=""
+    REL_S_TAG_EXPECTED="$m_tag"
+    if [[ -z "$m_tag" ]]; then
+        REL_S_TAG_STATUS="INCOMPLETE"
+        REL_S_TAG_ACTUAL=""
+        REL_S_TAG_DETAIL="manifest tag is empty (status=$m_status)"
+    elif ! command -v git >/dev/null 2>&1 || ! git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-parse --git-dir >/dev/null 2>&1; then
+        REL_S_TAG_STATUS="INCOMPLETE"
+        REL_S_TAG_ACTUAL=""
+        REL_S_TAG_DETAIL="not a git repository; cannot verify local tag"
+    else
+        local_tag="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1 || true)"
+        if [[ -z "$local_tag" ]]; then
+            local_tag="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false describe --tags --abbrev=0 2>/dev/null || true)"
+        fi
+        REL_S_TAG_ACTUAL="$local_tag"
+        if [[ -z "$local_tag" ]]; then
+            REL_S_TAG_STATUS="INCOMPLETE"
+            REL_S_TAG_DETAIL="no local git tag found"
+        elif [[ "$local_tag" != "$m_tag" ]]; then
+            REL_S_TAG_STATUS="STALE"
+            REL_S_TAG_DETAIL="latest local tag $local_tag != manifest tag $m_tag"
+        else
+            tag_commit="$(git -C "$kit_root" --no-optional-locks -c core.fsmonitor=false rev-list -n 1 "$local_tag" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+            if [[ -n "$m_commit" && -n "$tag_commit" && "$tag_commit" != "$m_commit" ]]; then
+                REL_S_TAG_STATUS="STALE"
+                REL_S_TAG_DETAIL="local tag $local_tag points to $tag_commit, manifest commit_sha is $m_commit"
+            else
+                REL_S_TAG_STATUS="MATCH"
+                REL_S_TAG_DETAIL="latest local tag $local_tag matches manifest tag and commit"
+            fi
+        fi
+    fi
+
+    # Surface 4: github_release (read-only via gh; fail-closed UNAVAILABLE)
+    local gh_cmd="${PK_DOCTOR_GH_CMD:-gh}"
+    local gh_tag="" gh_commit="" gh_asset_digest="" gh_asset_size="" gh_asset_found="0"
+    local gh_json="" gh_err_file="" gh_err="" gh_rc=0 gh_parsed=""
+    local asset_name=""
+    if [[ -n "$m_asset_path" ]]; then
+        asset_name="$(basename -- "$m_asset_path")"
+    fi
+    REL_S_GH_EXPECTED="$m_tag"
+    if [[ "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then
+        REL_S_GH_STATUS="UNAVAILABLE"
+        REL_S_GH_ACTUAL=""
+        REL_S_GH_DETAIL="offline mode (PK_DOCTOR_OFFLINE=1); GitHub release unverified"
+    elif [[ ! -x "$gh_cmd" ]] && ! command -v "$gh_cmd" >/dev/null 2>&1; then
+        REL_S_GH_STATUS="UNAVAILABLE"
+        REL_S_GH_ACTUAL=""
+        REL_S_GH_DETAIL="gh CLI unavailable; GitHub release unverified"
+    elif [[ -z "$m_repo" ]]; then
+        REL_S_GH_STATUS="INCOMPLETE"
+        REL_S_GH_ACTUAL=""
+        REL_S_GH_DETAIL="manifest repository is empty"
+    else
+        gh_err_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh.XXXXXX" 2>/dev/null || true)"
+        if [[ -n "$gh_err_file" ]]; then
+            gh_json="$("$gh_cmd" api "repos/$m_repo/releases/latest" 2>"$gh_err_file")" || gh_rc=$?
+            gh_err="$(head -n 1 "$gh_err_file" 2>/dev/null || true)"
+            rm -f -- "$gh_err_file"
+        else
+            gh_json="$("$gh_cmd" api "repos/$m_repo/releases/latest" 2>/dev/null)" || gh_rc=$?
+        fi
+        if [[ "$gh_rc" -ne 0 ]]; then
+            if [[ "$gh_err" == *"404"* || "$gh_err" == *"Not Found"* ]]; then
+                REL_S_GH_STATUS="INCOMPLETE"
+                REL_S_GH_ACTUAL=""
+                REL_S_GH_DETAIL="no GitHub release found for $m_repo"
+            else
+                REL_S_GH_STATUS="UNAVAILABLE"
+                REL_S_GH_ACTUAL=""
+                REL_S_GH_DETAIL="GitHub API unreachable or gh unauthenticated${gh_err:+ ($gh_err)}"
+            fi
+        else
+            gh_parsed="$(printf '%s' "$gh_json" | json_parse_gh_release "$asset_name")"
+            gh_tag="$(printf '%s\n' "$gh_parsed" | sed -n '1p')"
+            gh_commit="$(printf '%s\n' "$gh_parsed" | sed -n '2p')"
+            gh_asset_digest="$(printf '%s\n' "$gh_parsed" | sed -n '3p')"
+            gh_asset_size="$(printf '%s\n' "$gh_parsed" | sed -n '4p')"
+            gh_asset_found="$(printf '%s\n' "$gh_parsed" | sed -n '5p')"
+            REL_S_GH_ACTUAL="$gh_tag"
+            if [[ -z "$gh_tag" ]]; then
+                REL_S_GH_STATUS="UNAVAILABLE"
+                REL_S_GH_DETAIL="GitHub release response missing tag_name"
+            elif [[ -z "$m_tag" ]]; then
+                REL_S_GH_STATUS="INCOMPLETE"
+                REL_S_GH_DETAIL="manifest tag is empty (GitHub latest is $gh_tag)"
+            elif [[ "$gh_tag" != "$m_tag" ]]; then
+                REL_S_GH_STATUS="STALE"
+                REL_S_GH_DETAIL="GitHub latest release tag $gh_tag != manifest tag $m_tag"
+            elif [[ "$gh_commit" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]]; then
+                local gh_commit_lc
+                gh_commit_lc="$(printf '%s' "$gh_commit" | tr '[:upper:]' '[:lower:]')"
+                if [[ -n "$m_commit" && "$gh_commit_lc" != "$m_commit" ]]; then
+                    REL_S_GH_STATUS="STALE"
+                    REL_S_GH_DETAIL="GitHub release commit $gh_commit_lc != manifest commit_sha $m_commit"
+                else
+                    REL_S_GH_STATUS="MATCH"
+                    REL_S_GH_DETAIL="GitHub latest release $gh_tag matches manifest"
+                fi
+            else
+                REL_S_GH_STATUS="MATCH"
+                REL_S_GH_DETAIL="GitHub latest release $gh_tag matches manifest"
+            fi
+        fi
+    fi
+
+    # Surface 5: asset_hash
+    local gh_asset_sha="" local_sha="" local_size="" asset_stale="" asset_verified="" asset_actual=""
+    REL_S_ASSET_EXPECTED="$m_asset_sha256"
+    if [[ -z "$m_asset_sha256" ]]; then
+        REL_S_ASSET_STATUS="INCOMPLETE"
+        REL_S_ASSET_ACTUAL=""
+        REL_S_ASSET_DETAIL="manifest asset_sha256 is empty (status=$m_status)"
+    else
+        if [[ -n "$gh_asset_digest" ]]; then
+            gh_asset_sha="${gh_asset_digest#sha256:}"
+            gh_asset_sha="$(printf '%s' "$gh_asset_sha" | tr '[:upper:]' '[:lower:]')"
+        fi
+        if [[ -n "$m_asset_path" ]] && is_safe_rel_path "$m_asset_path" &&
+            [[ -f "$kit_root/$m_asset_path" && ! -L "$kit_root/$m_asset_path" ]] &&
+            host_path_resolves_in_root "$kit_root/$m_asset_path"; then
+            local_sha="$(file_sha256 "$kit_root/$m_asset_path")"
+            local_size="$(wc -c < "$kit_root/$m_asset_path" 2>/dev/null | tr -d '[:space:]' || true)"
+        fi
+        if [[ -n "$gh_asset_sha" ]]; then
+            asset_actual="$gh_asset_sha"
+            if [[ "$gh_asset_sha" != "$m_asset_sha256" ]]; then
+                asset_stale="GitHub asset digest $gh_asset_sha != manifest asset_sha256 $m_asset_sha256"
+            elif [[ -n "$m_asset_size" && -n "$gh_asset_size" && "$gh_asset_size" != "$m_asset_size" ]]; then
+                asset_stale="GitHub asset size $gh_asset_size != manifest asset_size_bytes $m_asset_size"
+            else
+                asset_verified="github"
+            fi
+        elif [[ "$gh_asset_found" == "1" && -n "$m_asset_size" && -n "$gh_asset_size" && "$gh_asset_size" != "$m_asset_size" ]]; then
+            asset_stale="GitHub asset size $gh_asset_size != manifest asset_size_bytes $m_asset_size"
+        fi
+        if [[ -n "$local_sha" ]]; then
+            [[ -n "$asset_actual" ]] || asset_actual="$local_sha"
+            if [[ "$local_sha" != "$m_asset_sha256" ]]; then
+                asset_actual="$local_sha"
+                asset_stale="${asset_stale:+$asset_stale; }local asset $m_asset_path sha256 $local_sha != manifest asset_sha256 $m_asset_sha256"
+            elif [[ -n "$m_asset_size" && -n "$local_size" && "$local_size" != "$m_asset_size" ]]; then
+                asset_stale="${asset_stale:+$asset_stale; }local asset $m_asset_path size $local_size != manifest asset_size_bytes $m_asset_size"
+            else
+                asset_verified="${asset_verified:+$asset_verified+}local"
+            fi
+        fi
+        REL_S_ASSET_ACTUAL="$asset_actual"
+        if [[ -n "$asset_stale" ]]; then
+            REL_S_ASSET_STATUS="STALE"
+            REL_S_ASSET_DETAIL="$asset_stale"
+        elif [[ -n "$asset_verified" ]]; then
+            REL_S_ASSET_STATUS="MATCH"
+            REL_S_ASSET_DETAIL="asset_sha256 verified ($asset_verified)"
+        elif [[ "$REL_S_GH_STATUS" == "UNAVAILABLE" ]]; then
+            REL_S_ASSET_STATUS="UNAVAILABLE"
+            REL_S_ASSET_DETAIL="GitHub unavailable and local asset ${m_asset_path:-<none>} not present"
+        else
+            REL_S_ASSET_STATUS="INCOMPLETE"
+            REL_S_ASSET_DETAIL="no GitHub asset digest and local asset ${m_asset_path:-<none>} not present"
+        fi
+    fi
+
+    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH
+    local st has_stale=0 has_unavail=0 has_incomp=0
+    for st in "$REL_S_MANIFEST_STATUS" "$REL_S_PKG_STATUS" "$REL_S_TAG_STATUS" "$REL_S_GH_STATUS" "$REL_S_ASSET_STATUS"; do
+        case "$st" in
+            STALE) has_stale=1 ;;
+            UNAVAILABLE) has_unavail=1 ;;
+            INCOMPLETE) has_incomp=1 ;;
+        esac
+    done
+    if [[ "$has_stale" -eq 1 ]]; then
+        REL_VERDICT="STALE"
+    elif [[ "$has_unavail" -eq 1 ]]; then
+        REL_VERDICT="UNAVAILABLE"
+    elif [[ "$has_incomp" -eq 1 ]]; then
+        REL_VERDICT="INCOMPLETE"
+    else
+        REL_VERDICT="MATCH"
+    fi
+
+    local reasons="" rel_detail rel_remediation
+    if [[ "$REL_S_MANIFEST_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }manifest: $REL_S_MANIFEST_DETAIL"; fi
+    if [[ "$REL_S_PKG_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }package_version: $REL_S_PKG_DETAIL"; fi
+    if [[ "$REL_S_TAG_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }git_tag: $REL_S_TAG_DETAIL"; fi
+    if [[ "$REL_S_GH_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }github_release: $REL_S_GH_DETAIL"; fi
+    if [[ "$REL_S_ASSET_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }asset_hash: $REL_S_ASSET_DETAIL"; fi
+
+    rel_detail="verdict=$REL_VERDICT manifest=$REL_S_MANIFEST_STATUS package_version=$REL_S_PKG_STATUS git_tag=$REL_S_TAG_STATUS github_release=$REL_S_GH_STATUS asset_hash=$REL_S_ASSET_STATUS"
+    if [[ -n "$reasons" ]]; then
+        rel_detail="$rel_detail ($reasons)"
+    fi
+    case "$REL_VERDICT" in
+        MATCH)
+            rel_remediation="-"
+            ;;
+        STALE)
+            rel_remediation="Reconcile disagreeing release surfaces against $REL_MANIFEST_PATH and re-run pk:doctor --release"
+            ;;
+        UNAVAILABLE)
+            rel_remediation="Ensure network access and an authenticated gh CLI, then re-run pk:doctor --release"
+            ;;
+        *)
+            rel_remediation="Provide the missing release manifest, package version, local tag, or asset evidence and re-run pk:doctor --release"
+            ;;
+    esac
+    emit 'release-consistency' "$REL_VERDICT" "$rel_detail" "$rel_remediation"
+    return 0
+}
+
+if [[ "$release" -eq 1 ]]; then
+    check_release_consistency
 fi
-exit 0
+
+if [[ "$fail" -ne 0 ]]; then
+    finish_run 1
+fi
+finish_run 0
