@@ -56,6 +56,8 @@ verify-surface: [none | path/to/verify]
 - **Backend & Database**: [e.g. PostgreSQL 16, Drizzle ORM]
 - **Testing**: [e.g. Vitest (Unit), Playwright (E2E)]
 
+> Pin the runtime version from the **project's** version source (`.nvmrc`, `.node-version`, `package.json#engines`, `go.mod`, `rust-toolchain.toml`, `.python-version`) — never from the agent shell's global `node -v`.
+
 ---
 
 ## 3. Project Commands & Evidence-Gated Verification
@@ -63,6 +65,7 @@ PromptKit OS enforces Evidence-Gated Verification. Every completion claim requir
 - **Fast Tier (Level 0/1)**: `pnpm tsc --noEmit` [or cargo check / ruff check . / flutter analyze]
 - **Required Tier (Level 1/2)**: `pnpm test` [or cargo test / pytest / go test -race ./...]
 - **Extended Tier (Level 2/3)**: `pnpm test:e2e && pnpm lint` [or cargo clippy -- -D warnings / mypy]
+- **Isolated Verification (Optional)**: `env -u PROJECT_ENV_VAR TZ=UTC pnpm test` [Bash; or `$env:TZ='UTC'; Remove-Item Env:PROJECT_ENV_VAR -ErrorAction SilentlyContinue; pnpm test` in PowerShell] — declare only variables this project owns, and never hardcode another repository's variable names.
 - **Cross-OS Execution Bridge (Optional)**: `N/A` [e.g. wsl bash -c "<command>" when host agent runs on Windows and code runs in WSL]
 
 ### 3a. Active Stack Playbooks (JIT Loaded)

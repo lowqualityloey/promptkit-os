@@ -187,13 +187,21 @@ function Get-ShortSha {
     return ((& git -C $Dir rev-parse --short HEAD | Out-String)).Trim()
 }
 
+function Write-HostFile {
+    param([string]$Dir, [string]$Rel, [string]$Sha)
+    $full = Join-Path $Dir $Rel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
+    $content = "<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: v1.2.3 ($Sha) - stamped at install time`nLite - 6 workflows`n<!-- PROMPTKIT_END -->`n"
+    [IO.File]::WriteAllText($full, $content, $utf8)
+}
+
 function Write-Hosts {
     param([string]$Dir, [string]$Sha)
     foreach ($rel in $hostRels) {
-        $full = Join-Path $Dir $rel
-        New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
-        $content = "<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: v1.2.3 ($Sha) - stamped at install time`nLite - 6 workflows`n<!-- PROMPTKIT_END -->`n"
-        [IO.File]::WriteAllText($full, $content, $utf8)
+        # #764: a normal install writes the managed block to AGENTS.md only.
+        # GEMINI.md is written explicitly by the split fixtures below.
+        if ($rel -eq 'GEMINI.md') { continue }
+        Write-HostFile $Dir $rel $Sha
     }
 }
 
@@ -1567,6 +1575,108 @@ try {
     Want-Status 0
     Want-Contains "state-freshness`tSKIP(guard off)"
     Report-Scenario 'S19 state-guard: off -> SKIP(guard off), exit 0'
+
+    # N22: every installed host directive is audited, not just the first match.
+    Begin-Scenario
+    $rootN22 = New-HealthyKit 'n22' 'balanced'
+    $engineN22 = Join-Path $rootN22 '.promptkit'
+    $oldN22 = Get-ShortSha $engineN22
+    [IO.File]::AppendAllText((Join-Path $engineN22 'ENGINE.md'), "engine refresh`n", $utf8)
+    Invoke-SetupGit $engineN22 @('add', 'ENGINE.md')
+    Invoke-SetupGit $engineN22 @('commit', '-qm', 'engine refresh')
+    $newN22 = Get-ShortSha $engineN22
+    Write-Hosts $rootN22 $newN22
+    Write-HostFile $rootN22 'GEMINI.md' $newN22
+    Write-HostFile $rootN22 'CLAUDE.md' $oldN22
+    Write-HostFile $rootN22 '.cursorrules' 'deadbeef'
+    Write-State $rootN22 $newN22
+    Invoke-Doctor -Root $rootN22
+    Want-Status 1
+    Want-Contains "host:CLAUDE.md`tSTALE"
+    Want-Contains "host:.cursorrules`tDIVERGED"
+    Want-Contains "host:GEMINI.md`tOK"
+    Report-Scenario 'N22 all host stamps audited: stale and diverged secondary hosts'
+
+    # N23: an explicit split declaration makes a GEMINI-only install valid while
+    # AGENTS.md intentionally carries no managed block.
+    Begin-Scenario
+    $rootN23 = New-HealthyKit 'n23' 'balanced'
+    $shaN23 = Get-ShortSha (Join-Path $rootN23 '.promptkit')
+    Write-HostFile $rootN23 'GEMINI.md' $shaN23
+    [IO.File]::AppendAllText((Join-Path $rootN23 'PROMPTKIT.md'), ('  gemini-directive: `GEMINI.md`' + "`n"), $utf8)
+    [IO.File]::WriteAllText((Join-Path $rootN23 'AGENTS.md'), "# Agent notes without a managed block`n", $utf8)
+    Invoke-Doctor -Root $rootN23
+    Want-Status 0
+    Want-Contains "host:AGENTS.md`tSKIP(intentional host split)"
+    Want-Contains "host:GEMINI.md`tOK"
+    Report-Scenario 'N23 declared split GEMINI.md -> AGENTS SKIP, GEMINI OK'
+
+    # N24: a declared split does not excuse a stale GEMINI.md stamp.
+    Begin-Scenario
+    $rootN24 = New-HealthyKit 'n24' 'balanced'
+    $engineN24 = Join-Path $rootN24 '.promptkit'
+    $oldN24 = Get-ShortSha $engineN24
+    [IO.File]::AppendAllText((Join-Path $engineN24 'ENGINE.md'), "engine refresh`n", $utf8)
+    Invoke-SetupGit $engineN24 @('add', 'ENGINE.md')
+    Invoke-SetupGit $engineN24 @('commit', '-qm', 'engine refresh')
+    $newN24 = Get-ShortSha $engineN24
+    Write-Hosts $rootN24 $newN24
+    [IO.File]::AppendAllText((Join-Path $rootN24 'PROMPTKIT.md'), "gemini-directive: GEMINI.md`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $rootN24 'AGENTS.md'), "# Agent notes without a managed block`n", $utf8)
+    Write-HostFile $rootN24 'GEMINI.md' $oldN24
+    Write-State $rootN24 $newN24
+    Invoke-Doctor -Root $rootN24
+    Want-Status 1
+    Want-Contains "host:GEMINI.md`tSTALE"
+    Want-Contains "host:AGENTS.md`tSKIP(intentional host split)"
+    Report-Scenario 'N24 declared split with stale GEMINI stamp -> STALE, exit 1'
+
+    # N25: the documented 24,000-byte host cap is a second valid split signal.
+    Begin-Scenario
+    $rootN25 = New-HealthyKit 'n25' 'balanced'
+    $shaN25 = Get-ShortSha (Join-Path $rootN25 '.promptkit')
+    Write-HostFile $rootN25 'GEMINI.md' $shaN25
+    $padN25 = [string]::new('x', 23990) + "`n"
+    [IO.File]::WriteAllText((Join-Path $rootN25 'AGENTS.md'), $padN25, $utf8)
+    Invoke-Doctor -Root $rootN25
+    Want-Status 0
+    Want-Contains "host:AGENTS.md`tSKIP(intentional host split)"
+    Want-Contains "host:GEMINI.md`tOK"
+    Report-Scenario 'N25 24,000-byte host-cap split -> AGENTS SKIP, GEMINI OK'
+
+    # N26: a split declaration with both managed blocks is a duplicate install.
+    Begin-Scenario
+    $rootN26 = New-HealthyKit 'n26' 'balanced'
+    $shaN26 = Get-ShortSha (Join-Path $rootN26 '.promptkit')
+    Write-HostFile $rootN26 'GEMINI.md' $shaN26
+    [IO.File]::AppendAllText((Join-Path $rootN26 'PROMPTKIT.md'), "gemini-directive: GEMINI.md`n", $utf8)
+    Invoke-Doctor -Root $rootN26
+    Want-Status 1
+    Want-Contains "host:AGENTS.md`tDIVERGED"
+    Want-Contains "host:GEMINI.md`tOK"
+    Report-Scenario 'N26 declared split with duplicate blocks -> DIVERGED'
+
+    # N27: a managed block without an Engine stamp is INCOMPLETE.
+    Begin-Scenario
+    $rootN27 = New-HealthyKit 'n27' 'balanced'
+    $blockN27 = "<!-- PROMPTKIT_START -->`n## PromptKit OS`nNo Engine stamp here`n<!-- PROMPTKIT_END -->`n"
+    [IO.File]::WriteAllText((Join-Path $rootN27 'CLAUDE.md'), $blockN27, $utf8)
+    Invoke-Doctor -Root $rootN27
+    Want-Status 1
+    Want-Contains "host:CLAUDE.md`tINCOMPLETE"
+    Report-Scenario 'N27 host block without Engine stamp -> INCOMPLETE'
+
+    # N28: the #764 default is one block in AGENTS.md; an undeclared GEMINI.md
+    # duplicate is double injection and fails even without a split declaration.
+    Begin-Scenario
+    $rootN28 = New-HealthyKit 'n28' 'balanced'
+    $shaN28 = Get-ShortSha (Join-Path $rootN28 '.promptkit')
+    Write-HostFile $rootN28 'GEMINI.md' $shaN28
+    Invoke-Doctor -Root $rootN28
+    Want-Status 1
+    Want-Contains "host:AGENTS.md`tDIVERGED"
+    Want-Contains "host:GEMINI.md`tOK"
+    Report-Scenario 'N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

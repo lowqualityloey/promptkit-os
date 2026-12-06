@@ -168,6 +168,19 @@ When the engine and the project root are the same directory (self-hosted install
 
 `init.sh` unconditionally runs `ensure_target "AGENTS.md"`, so `AGENTS.md` is always an expected artifact. An absent `AGENTS.md` reports `MISSING` (remediation: re-run the installer), not `SKIP(not installed)`. Other absent host files remain `SKIP(not installed)` because the selected host set is unknown, and an existing host file without the managed marker remains `MISSING`.
 
+### Multi-host stamp audit and intentional GEMINI.md split (#880, #882)
+
+The hosts row audits every installed directive file instead of stopping at the first match. For each file carrying the managed marker it reads the `Engine: <version> (<sha>)` stamp and compares that commit with the engine directory's `HEAD`: the same commit is `OK`, an ancestor is `STALE`, a non-ancestor is `DIVERGED`, and an unresolvable or absent stamp is `DIVERGED` or `INCOMPLETE` as appropriate. A stale or diverged secondary file therefore fails the row even when the primary host file is current; `--fix` never rewrites stamps.
+
+The default install remains the #764 layout: one managed block in `AGENTS.md`, none in `GEMINI.md`. Two intentional splits are recognized without double injection:
+
+* `PROMPTKIT.md` declares `gemini-directive: GEMINI.md` (surrounding whitespace and backticks tolerated, case-insensitive), and `GEMINI.md` carries the block.
+* `GEMINI.md` carries the block, `AGENTS.md` carries no block, and `AGENTS.md` plus the `GEMINI.md` managed block exceed the 24,000-byte host cap measured with `wc -c` / `.Length`.
+
+Under a valid split, `AGENTS.md` reports `SKIP(intentional host split)` rather than `MISSING`, and `GEMINI.md` is audited normally. If both files carry the block the split is not intentional and `AGENTS.md` reports `DIVERGED`.
+
+Fixtures `N22`–`N28` in both `scripts/tests/run-doctor-tests.{sh,ps1}` cover every host stamp audited, a valid declared split, a stale declared split, the cap-triggered split, a declared and an undeclared duplicate block, and a host block without an `Engine:` stamp.
+
 ### Historical record: six-state table reconciliation (#744)
 
 This spec is retained as the **historical implementation record** for `pk:doctor`. The shipped `workflows/doctor.md` and `workflows/sync.md` are the authoritative contract; where this spec and the shipped workflows disagree, the workflows win.
