@@ -80,7 +80,12 @@ These guardrails are fail-closed: an ambiguous path is a refusal, never a best-e
 
 **3. ignore-state**: run `git check-ignore -v` on the kit directory, `PROMPTKIT.md`, `docs/`, and the installed host files, using the three-way status branch pattern from `scripts/check-harness-security.sh`; report `IGNORED(<rule source>)` (naming the rule and its source line) or `OK`. An unexpected git exit status → `INCOMPLETE`, never `OK`.
 
-**4. docs-drift**: compare `docs/STATE.md` §3A ↔ the latest canonical Task Record ↔ the harness handoff store. Agreement → `OK`; disagreement → `DIVERGED(<pair>)` with the exact differing field (e.g. `DIVERGED(STATE §3A vs Task Record): milestone`). When §3A carries concrete projection values and the referenced Task Record exists but exposes none of the canonical headers (``Mapped `pk:tasks` Status``, `Ceremony Level`, `Current Actor`, …), so zero fields compare, → `INCOMPLETE(no comparable labels)` naming the expected canonical labels and the header-alignment fix — never `SKIP(no comparable field)`, and never a label alias. A missing store, an absent or empty §3A, an unresolvable Task Record, or a fully placeholder projection → `SKIP(<reason>)`; the unsettled three-store precedence contract (#550/#553) also degrades to `SKIP`.
+**4. docs-drift**: compare `docs/STATE.md` §3A ↔ the latest canonical Task Record ↔ the harness handoff store across the ten required shared projection fields (Task ID, Execution State, Active Task Pointer, Next Action, Owner / Current Actor ↔ Current Actor, Ceremony Level, Specification, Execution Scope, Start Time, Mapped `pk:tasks` Status). Every required field is classified as concrete-matching, concrete-diverging, missing, or placeholder. The verdict counts every concrete pair examined as `compared = matched + diverged` against the ten required fields; every detail carries `coverage=<compared>/N`, and a `DIVERGED` detail also carries `matched=<matched>/N` and `diverged=<diverged>`. Verdicts:
+- `OK(N/N)` only when every required field is concrete on both sides and agrees; a bare `OK` is never emitted.
+- `DIVERGED(<compared>/N: <fields>)` when at least one concrete pair disagrees; `<compared>` is every concrete pair examined, not just the matches, so a fully populated 10/10 projection with one mismatch reports `DIVERGED(10/10: Next Action)` and the detail carries `coverage=10/10 matched=9/10 diverged=1`. The detail names every diverging field and asymmetric labels such as `Owner / Current Actor` ↔ `Current Actor`.
+- `PARTIAL(<compared>/N)` when no concrete pair disagrees but at least one required field is missing or a placeholder; `<compared>` equals the matching concrete pairs, and the detail lists each gap with the store that lacks it and carries `coverage=<compared>/N`. PARTIAL is advisory by default (exit `0`) and fails under `--strict` / `--release`.
+- `INCOMPLETE(no comparable labels)` when §3A carries concrete projection values but the referenced Task Record exists and exposes none of the canonical headers, naming the expected canonical labels and the header-alignment fix — never `SKIP(no comparable field)`, and never a label alias.
+- `SKIP(<reason>)` for a missing store, an absent or empty §3A, an unresolvable Task Record, or a fully placeholder projection; the unsettled three-store precedence contract (#550/#553) also degrades to `SKIP`.
 
 **4b. state-freshness** (issue #791): read the optional `state-guard: lines=<n> tokens=<n> commits=<n>` machine line in `PROMPTKIT.md` (defaults 500 / 6,000 / 25; `off` disables the row), then measure `docs/STATE.md`: line count, tokens as `(bytes + 2) / 4` — the repository's measurement convention — and commits since the last commit that touched the file (`git rev-list -1 HEAD -- docs/STATE.md`, then `git rev-list --count <sha>..HEAD`). Those two `rev-list` calls are the only git operations this row adds to the read-only allowlist above, and it never writes or repairs. Rows: `OK` when every threshold holds; `STALE(bloat: eligible)` when over a size threshold and at least one archivable block exists under the checkpoint rollover contract (checked Section 2 tasks, resolved Section 5 blockers, Section 8 session rows beyond the retention window, Section 9 ledger rows beyond ~30 days); `STALE(bloat: irreducible)` when over a size threshold and zero archivable blocks exist; `STALE(+n)` when the file is `n` commits stale; `STALE(bloat: eligible+n)` / `STALE(bloat: irreducible+n)` when both apply; `SKIP(no STATE.md)` when the store is absent or unreadable; `SKIP(guard off)` when the guard is disabled; `SKIP(staleness unverified)` when size is within guard but history cannot be read; `INCOMPLETE` when the file cannot be measured. Remediation names the one-step archival flow in [`workflows/checkpoint.md`](./checkpoint.md) that moves eligible completed entries to `docs/STATE-ARCHIVE.md` under the State Mutation Contract, plus the bounded, human-approved Section 1 compaction path for an irreducible overage; the check itself never edits either file and never silently waives the guard.
 
@@ -102,26 +107,28 @@ These guardrails are fail-closed: an ambiguous path is a refusal, never a best-e
 <scope>\t<STATUS>\t<detail>\t<remediation>
 ```
 
-Status vocabulary: `OK` | `STALE` | `MISSING` | `IGNORED` | `DIVERGED` | `SKIP` | `INCOMPLETE`.
+Status vocabulary: `OK` | `PARTIAL` | `STALE` | `MISSING` | `IGNORED` | `DIVERGED` | `SKIP` | `INCOMPLETE`. Coverage rows qualify the verdict with `(n/N)`; every docs-drift detail carries `coverage=n/N`.
 
 **Exit-code contract:**
 
 | Code | Meaning |
 | :--- | :--- |
-| `0` | Every configured check is `OK`, `IGNORED`, or `SKIP` |
-| `1` | At least one `STALE`, `MISSING`, `DIVERGED`, or `INCOMPLETE` finding |
+| `0` | Every configured check is `OK`, `PARTIAL` (default mode), `IGNORED`, or `SKIP` |
+| `1` | At least one `STALE`, `MISSING`, `DIVERGED`, or `INCOMPLETE` finding, or any `PARTIAL` under `--strict` / `--release` |
 | `2` | `pk:doctor` could not run at all (missing prerequisite) |
 
 - `IGNORED` **never** contributes to exit `1`: a path the developer intentionally ignores is a valid configuration, not a health failure.
 - `INCOMPLETE` is **fail-closed** and contributes to exit `1`, never `0` and never `2`. Exit `2` means no check ran because `pk:doctor` itself lacked a prerequisite; `INCOMPLETE` means a check *did* run and could not establish its answer.
 - Precedence when both apply: `2` only when no check could run at all, otherwise `1`. Both twins must implement this line identically.
+- `--strict` and `--release` promote advisory `PARTIAL` coverage to exit `1` without changing any other row; use them for release evidence. Both flags are read-only and perform no network or ref operations.
 
 ---
 
 ## Completion Criteria
 - [ ] Every configured check emitted exactly one TAB-separated row in `<scope>\t<STATUS>\t<detail>\t<remediation>` order.
 - [ ] Every `OK` row is backed by a check executed this run (Provenance Invariant); every non-executed check reads `SKIP(<reason>)`.
-- [ ] Exit code matches the contract above, including `IGNORED` → `0`, `INCOMPLETE` → `1`, and `2` only when nothing could run.
+- [ ] Exit code matches the contract above, including `IGNORED` → `0`, `INCOMPLETE` → `1`, `PARTIAL` → `0` by default and `1` under `--strict` / `--release`, and `2` only when nothing could run.
+- [ ] docs-drift coverage is explicit: `OK(N/N)` only at full coverage, `PARTIAL(n/N)` naming every missing or placeholder field, and `DIVERGED(<compared>/N: <fields>)` naming every disagreement with `coverage=<compared>/N matched=<matched>/N diverged=<diverged>`; `<compared>` counts every concrete pair examined, and no partial comparison reports a bare `OK`.
 - [ ] Mode-scoped expectations hold: no `MISSING` row for a workflow outside the declared profile.
 - [ ] Read-only by default: without `--fix`, zero writes, stages, commits, or upgrades performed; with `--fix`, the only write was re-emitting a missing managed host directive block, and every symlinked or out-of-root host path reported `INCOMPLETE` with nothing written.
 - [ ] `scripts/check-doctor.sh` and `scripts/check-doctor.ps1` produce identical rows and exit codes for the same input.

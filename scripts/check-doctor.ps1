@@ -1,6 +1,6 @@
 # Read-only pk:doctor health detector for a PromptKit OS install (#547).
 #
-# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix]
+# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict | -Release]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift and freshness/size guard, and intake
@@ -13,21 +13,26 @@
 #
 # Machine-readable output: exactly one TAB-separated row per check, stable field
 # order `<scope>\t<STATUS>\t<detail>\t<remediation>`. STATUS is the base token,
-# optionally qualified in parentheses: OK | STALE(+n) | MISSING |
-# IGNORED(<rule source>) | DIVERGED(<pair>) | SKIP(<reason>) | INCOMPLETE.
+# optionally qualified in parentheses: OK(n/N) | PARTIAL(n/N) | STALE(+n) |
+# MISSING | IGNORED(<rule source>) | DIVERGED(n/N: <fields>) | SKIP(<reason>) |
+# INCOMPLETE. Coverage rows carry a coverage=n/N token in the detail.
 #
 # Exit codes (contract):
 #   0  every row is OK, IGNORED(...), or SKIP(...)
-#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE
+#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE; also
+#      PARTIAL coverage when -Strict or -Release is passed
 #   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, or -Fix
 #      requested while no directive template exists)
-# IGNORED never contributes to exit 1. INCOMPLETE is fail-closed and does
-# (exit 1, never 0 and never 2). Precedence: 2 only when no check could run.
+# IGNORED never contributes to exit 1. PARTIAL is advisory by default (exit 0)
+# and fails closed under -Strict/-Release. INCOMPLETE always fails closed (exit
+# 1, never 0 and never 2). Precedence: 2 only when no check could run.
 
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)][string]$KitRoot = '.',
-    [switch]$Fix
+    [switch]$Fix,
+    [switch]$Strict,
+    [switch]$Release
 )
 
 Set-StrictMode -Version Latest
@@ -35,6 +40,7 @@ $ErrorActionPreference = 'Stop'
 
 $script:fail = $false
 $script:gitStatus = 0
+$script:strict = ($Strict -or $Release)
 
 function ConvertTo-Sanitized {
     param([string]$Value)
@@ -50,6 +56,7 @@ function Emit {
     $idx = $Status.IndexOf('(')
     if ($idx -ge 0) { $base = $Status.Substring(0, $idx) }
     if ($base -in @('STALE', 'MISSING', 'DIVERGED', 'INCOMPLETE')) { $script:fail = $true }
+    if ($base -eq 'PARTIAL' -and $script:strict) { $script:fail = $true }
 }
 
 # Known host -> directive file map. Most ids mirror init.ps1 host_file(); cline
@@ -649,10 +656,13 @@ Check-Submodule
 # Three-store precedence (protocols/context-sync.md §3.2): the Task Record at
 # docs/tasks/<task-id>.md is canonical, STATE.md §3A is a synchronized
 # projection that must not override it, and a harness handoff store is
-# reference-only and can NEVER introduce a DIVERGED verdict. The comparison is
-# deliberately conservative: only fields present in both stores with
-# unambiguous, non-placeholder values are compared. Any absent store degrades
-# to SKIP(<reason>) and never fails the run.
+# reference-only and can NEVER introduce a DIVERGED verdict. Every required
+# shared field is accounted for: concrete matches count toward coverage,
+# missing or placeholder values are named as gaps, and concrete disagreements
+# are DIVERGED. OK(N/N) requires every required shared field to be concrete
+# and matching; fewer matches report PARTIAL(n/N), which is advisory by
+# default and fails closed under -Strict/-Release (#885). Any absent store
+# degrades to SKIP(<reason>) and never fails the run.
 # Shared fields derived from the shipped state-tracker-template.md section 3A
 # and the shipped execution-task-record-template.md. Each entry is
 # "<3A label>|<Task Record label>|<class>". Owner is projected as "Owner /
@@ -750,22 +760,23 @@ function Test-CanonicalTaskId {
 }
 
 function Check-DocsDrift {
+    $totalFields = $sharedProjectionFields.Count
     $stateFile = Join-Path $kitRoot 'docs/STATE.md'
     if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
-        Emit 'docs-drift' 'SKIP(no STATE.md)' 'no docs/STATE.md' 'Create docs/STATE.md to enable the projection comparison'
+        Emit 'docs-drift' 'SKIP(no STATE.md)' "no docs/STATE.md (coverage=0/$totalFields)" 'Create docs/STATE.md to enable the projection comparison'
         return
     }
     $stateText = Get-Content -LiteralPath $stateFile -Raw
     $sectionMatch = [regex]::Match($stateText, '(?ms)^##\s+3A\.(.*?)(?=^##\s|\z)')
     $section = if ($sectionMatch.Success) { $sectionMatch.Groups[1].Value } else { '' }
     if ([string]::IsNullOrWhiteSpace($section)) {
-        Emit 'docs-drift' 'SKIP(no execution-control projection)' 'docs/STATE.md has no section 3A' 'Populate 3A when using Controlled Work'
+        Emit 'docs-drift' 'SKIP(no execution-control projection)' "docs/STATE.md has no section 3A (coverage=0/$totalFields)" 'Populate 3A when using Controlled Work'
         return
     }
     $taskId = Get-ProjectionField $section 'Task ID'
     $taskRecord = Get-ProjectionField $section 'Task Record'
     if ((Test-Placeholder $taskRecord) -and (Test-Placeholder $taskId)) {
-        Emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (no handoff.md and no Task Record)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        Emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (no handoff.md and no Task Record) (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return
     }
     $recRel = $taskRecord
@@ -773,24 +784,31 @@ function Check-DocsDrift {
         if (Test-CanonicalTaskId $taskId) {
             $recRel = "docs/tasks/$taskId.md"
         } else {
-            Emit 'docs-drift' 'SKIP(no task record)' 'no canonical Task Record referenced (Task ID is not a canonical task identifier)' 'Create docs/tasks/<task-id>.md for Controlled Work'
+            Emit 'docs-drift' 'SKIP(no task record)' "no canonical Task Record referenced (Task ID is not a canonical task identifier) (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
             return
         }
     }
     if ((Test-Placeholder $recRel) -or $recRel.StartsWith('/') -or $recRel.Contains('..')) {
-        Emit 'docs-drift' 'SKIP(no task record)' 'canonical Task Record path is absent or unusable' 'Create docs/tasks/<task-id>.md for Controlled Work'
+        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record path is absent or unusable (coverage=0/$totalFields)" 'Create docs/tasks/<task-id>.md for Controlled Work'
         return
     }
     $recPath = Join-Path $kitRoot $recRel
-    if (-not (Test-Path -LiteralPath $recPath -PathType Leaf)) {
-        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $recRel" 'Create the referenced Task Record or fix its path'
+    if (-not (Test-Path -LiteralPath $recPath -PathType Leaf) -or -not (Test-FileReadable $recPath)) {
+        Emit 'docs-drift' 'SKIP(no task record)' "canonical Task Record not found at $recRel (coverage=0/$totalFields)" 'Create the referenced Task Record or fix its path'
         return
     }
     $recText = Get-Content -LiteralPath $recPath -Raw
-    $diffFields = @()
+    $diffCount = 0
+    $diffJoined = ''
+    $gapJoined = ''
+    $recordConcrete = $false
+    $hints = ''
+    $remedies = ''
     $compared = 0
+    $matched = 0
     $concrete3a = $false
     $missingLabels = @()
+    $missingDetail = ''
     foreach ($pair in $sharedProjectionFields) {
         $parts = $pair.Split('|')
         $pLabel = $parts[0]
@@ -810,24 +828,34 @@ function Check-DocsDrift {
             }
         }
         if (-not (Test-Placeholder $pVal)) { $concrete3a = $true }
-        if (Test-Placeholder $rVal) {
-            # Name every canonical record label the record does not expose, not
-            # only those with a 3A counterpart: the operator needs the full set
-            # of headers to align.
-            $missingLabels += $rLabel
+        if (-not (Test-Placeholder $rVal)) { $recordConcrete = $true }
+        if ((Test-Placeholder $pVal) -or (Test-Placeholder $rVal)) {
+            if ([string]::IsNullOrEmpty($pVal) -and [string]::IsNullOrEmpty($rVal)) {
+                $gapItem = "$pLabel (missing in both stores)"
+            } elseif ([string]::IsNullOrEmpty($pVal)) {
+                $gapItem = "$pLabel (missing in STATE 3A)"
+            } elseif ([string]::IsNullOrEmpty($rVal)) {
+                $gapItem = "$rLabel (missing in Task Record)"
+            } elseif (Test-Placeholder $pVal) {
+                $gapItem = "$pLabel (placeholder in STATE 3A)"
+            } else {
+                $gapItem = "$rLabel (placeholder in Task Record)"
+            }
+            if ($gapJoined) { $gapJoined += '; ' }
+            $gapJoined += $gapItem
+            if (Test-Placeholder $rVal) {
+                $missingLabels += $rLabel
+                if ($missingDetail) { $missingDetail += ', ' }
+                $missingDetail += '`' + $rLabel + '`'
+            }
             continue
         }
-        if ((Test-Placeholder $pVal) -or ($pVal -ne $rVal)) { $diffFields += $pLabel }
-        else { $compared++ }
-    }
-    if ($diffFields.Count -gt 0) {
-        # One run names every diverging field (#670); a single divergence keeps the
-        # exact historical single-field verdict, joined fields use "; ".
-        $joined = $diffFields -join '; '
-        $hints = ''
-        $remedies = ''
-        foreach ($f in $diffFields) {
-            $pairLabels = Get-FieldLabelPair $f
+        $compared++
+        if ($pVal -ne $rVal) {
+            $diffCount++
+            if ($diffJoined) { $diffJoined += '; ' }
+            $diffJoined += $pLabel
+            $pairLabels = Get-FieldLabelPair $pLabel
             if ($pairLabels) {
                 $labelParts = $pairLabels.Split("`t")
                 $pLabelName = $labelParts[0]
@@ -837,23 +865,26 @@ function Check-DocsDrift {
                 if ($remedies) { $remedies += ' ' }
                 $remedies += "Copy the record's `"$rLabelName`" value into 3A's `"$pLabelName`"."
             }
+        } else {
+            $matched++
         }
-        $detail = "projection disagrees with the canonical Task Record on $joined"
+    }
+    if ($diffCount -gt 0) {
+        $detail = "projection disagrees with the canonical Task Record on $diffJoined (coverage=$compared/$totalFields matched=$matched/$totalFields diverged=$diffCount)"
+        if ($gapJoined) { $detail += "; gaps: $gapJoined" }
         if ($hints) { $detail += " — $hints" }
         $remediation = 'Reconcile 3A to the Task Record (the Task Record is authoritative).'
         if ($remedies) { $remediation += " $remedies" }
-        Emit 'docs-drift' "DIVERGED(STATE 3A vs Task Record: $joined)" $detail $remediation
-    } elseif ($compared -gt 0) {
-        Emit 'docs-drift' 'OK' 'projection agrees with the canonical Task Record' '-'
-    } elseif ($concrete3a -and $missingLabels.Count -gt 0) {
-        # #832: a populated 3A projection with a real Task Record and zero
-        # comparable labels means the record headers are missing, not that the
-        # comparison is legitimately vacuous. Fail closed and name the canonical
-        # labels instead of emitting SKIP. No label aliases are introduced.
-        $missing = @($missingLabels | ForEach-Object { '`' + $_ + '`' }) -join ', '
-        Emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missing" "Align the Task Record headers to the canonical labels ($missing); label aliases are not supported."
+        Emit 'docs-drift' "DIVERGED($compared/${totalFields}: $diffJoined)" $detail $remediation
+    } elseif ($compared -eq $totalFields) {
+        Emit 'docs-drift' "OK($compared/$totalFields)" "projection agrees with the canonical Task Record on all $totalFields required shared fields (coverage=$compared/$totalFields)" '-'
+    } elseif ($concrete3a -and -not $recordConcrete) {
+        if (-not $missingDetail) { $missingDetail = 'no canonical label is present' }
+        Emit 'docs-drift' 'INCOMPLETE(no comparable labels)' "STATE 3A carries concrete projection values but the Task Record exposes none of the canonical headers: $missingDetail (coverage=$compared/$totalFields)" "Align the Task Record headers to the canonical labels ($missingDetail); label aliases are not supported."
+    } elseif (-not $concrete3a) {
+        Emit 'docs-drift' 'SKIP(no comparable field)' "no shared field has concrete values in STATE 3A (coverage=$compared/$totalFields)" 'Populate the 3A projection and the Task Record with concrete, aligned values'
     } else {
-        Emit 'docs-drift' 'SKIP(no comparable field)' 'no shared field has concrete values in both stores' 'Populate the 3A projection and the Task Record with concrete, aligned values'
+        Emit 'docs-drift' "PARTIAL($compared/$totalFields)" "projection covers $compared of $totalFields required shared fields; gaps: $gapJoined (coverage=$compared/$totalFields)" "Populate the missing or placeholder shared fields in both stores so coverage reaches $totalFields/$totalFields; -Strict/-Release fails closed on partial coverage."
     }
 }
 
