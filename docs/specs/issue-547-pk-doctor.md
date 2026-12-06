@@ -181,6 +181,37 @@ Under a valid split, `AGENTS.md` reports `SKIP(intentional host split)` rather t
 
 Fixtures `N22`–`N35` in both `scripts/tests/run-doctor-tests.{sh,ps1}` cover every host stamp audited, a valid declared split, a stale declared split, the cap-triggered split, a declared and an undeclared duplicate block, a host block without an `Engine:` stamp, and the three review regressions: an unqualified-split `--fix` refusal (`N31`), an out-of-block `Engine:` decoy (`N32`), and dual Cursor current, stale, and unresolvable stamps (`N33`–`N35`).
 
+### Release-consistency verdict and machine-readable JSON output (#886)
+
+`scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--manifest <path>] [--json]` and its PowerShell twin `scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict] [-Release] [-Manifest <path>] [-Json]` extend `--release` / `-Release` with a single read-only `release-consistency` verdict consuming the `#884` consumer release manifest (`docs/releases/<version>.json` and `scripts/validate-release-manifest.{sh,ps1}`). No competing manifest format is introduced, and `--release` performs zero file writes, zero network writes, and zero auto-tagging.
+
+* **Flag interaction and Bash 3.2 default isolation:** `--release` / `-Release` implies `--strict` / `-Strict`, preserving `#885` fail-closed `PARTIAL` behavior on `docs-drift`. Combining `--fix` / `-Fix` with `--release` / `-Release` exits `2` with `prereq\tINCOMPLETE\t--fix cannot be combined with --release\tRun pk:doctor --release read-only without --fix`. Default mode (without `--release`) stays 100% zero-dependency Bash 3.2-safe; JSON parsers (`jq`, `python3`, `node`) are gated strictly inside `--release`, and their absence fails closed with `INCOMPLETE` (exit `1`).
+* **Verdict states and precedence:** the `release-consistency` TSV row emits a bare status token — `MATCH`, `STALE`, `INCOMPLETE`, or `UNAVAILABLE` (precedence: any `STALE` → `STALE`; else any `UNAVAILABLE` → `UNAVAILABLE`; else any `INCOMPLETE` → `INCOMPLETE`; else `MATCH`) — with per-surface breakdown in `<detail>` and named fix in `<remediation>` (`-` when `MATCH`). `MATCH` contributes to exit `0`; `STALE`, `INCOMPLETE`, and `UNAVAILABLE` fail closed with exit `1` and never return green.
+* **Five compared surfaces:**
+  * `manifest`: invokes `scripts/validate-release-manifest.{sh,ps1}` (reconciling README, `STATE.md`, and release-note status owners): exit `0` → `MATCH`, exit `1` → `STALE`, exit `2` → `INCOMPLETE`.
+  * `package_version`: reads the first of `package.json`, `pyproject.toml`, `Cargo.toml`, or `VERSION` and compares against manifest `version` (`MATCH`/`STALE`/`INCOMPLETE`).
+  * `git_tag`: compares the latest local `v[0-9]*` tag and its commit SHA against manifest `tag` and `commit_sha` (`MATCH`/`STALE`/`INCOMPLETE`).
+  * `github_release`: runs read-only `gh api repos/<repository>/releases/latest` and compares against manifest `tag` (and `target_commitish` when it is a full SHA). Offline mode, missing `gh`, unauthenticated `gh`, or network errors report `UNAVAILABLE` (exit `1`, never green); a 404 (no published release) reports `INCOMPLETE`.
+  * `asset_hash`: compares manifest `asset_sha256` (and `asset_size_bytes`) against the GitHub release asset `digest` (stripping a `sha256:` prefix) and/or the local `asset_path` SHA-256 (`MATCH`/`STALE`/`INCOMPLETE`).
+* **Release-mode edge cases:**
+  * `branch-freshness` without a configured upstream falls back to the remote default branch (`origin/HEAD`, `origin/main`, `origin/master`, `upstream/main`, `upstream/master`) via `git rev-list --left-right --count HEAD...<ref>`: behind → `STALE(+<behind>)` (exit `1`), level/ahead → `OK` noting the remote default fallback, and no remote default branch (or non-git, no commits, or detached HEAD) → `INCOMPLETE(no-upstream)` or `INCOMPLETE(detached)` with a named remedy (exit `1`).
+  * `version` on a courier install (`not-a-git-install`, no `<engine>/.git`) never silently skips under `--release`: when a release manifest exists and the local `asset_path` SHA-256 matches manifest `asset_sha256`, it reports `SKIP(not-a-git-install: manifest-hash-verified)` with an explicit warning that git drift is unmeasured; otherwise it reports `PARTIAL(not-a-git-install)` (exit `1` under `--release`) stating git drift is unmeasured and no local manifest asset hash was verified.
+* **Machine-readable `--json` / `-Json` output schema:** stdout is valid JSON only:
+  ```json
+  {
+    "schema_version": "1",
+    "mode": "default|strict|release",
+    "exit_code": 0,
+    "ok": true,
+    "checks": [
+      {"scope": "...", "status": "...", "detail": "...", "remediation": "..."}
+    ],
+    "release": null
+  }
+  ```
+  Under `--release`, `release` is `{"verdict":"MATCH|STALE|INCOMPLETE|UNAVAILABLE","manifest_path":"...","surfaces":{"manifest":<surface>,"package_version":<surface>,"git_tag":<surface>,"github_release":<surface>,"asset_hash":<surface>},"edge_cases":{"branch_freshness":"<status token>","courier_install":false}}`, where each `<surface>` is `{"status":"MATCH|STALE|INCOMPLETE|UNAVAILABLE","expected":"...","actual":"...","detail":"..."}` (empty string `""` when N/A).
+* **Read-only testability overrides:** `PK_DOCTOR_OFFLINE=1` forces `github_release` to `UNAVAILABLE` without network calls; `PK_DOCTOR_GH_CMD=<path>` overrides the `gh` executable for deterministic mock fixtures (PowerShell invokes `.ps1` mocks via `pwsh -NoProfile -File`); `PK_DOCTOR_JSON_PARSER=none` exercises the missing-parser `INCOMPLETE` path.
+
 ### Historical record: six-state table reconciliation (#744)
 
 This spec is retained as the **historical implementation record** for `pk:doctor`. The shipped `workflows/doctor.md` and `workflows/sync.md` are the authoritative contract; where this spec and the shipped workflows disagree, the workflows win.

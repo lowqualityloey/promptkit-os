@@ -95,7 +95,16 @@ These guardrails are fail-closed: an ambiguous path is a refusal, never a best-e
 
 **6. submodule registration** (issue #667): when the engine directory is a gitlink (`160000` index mode) inside the consumer repository, verify a `[submodule]` mapping in `.gitmodules` names the kit path. The parser splits each line on the first `=` after stripping one trailing `\r`, so a CRLF `.gitmodules` (a `core.autocrlf=true` checkout) parses identically to an LF one — the v2.0.1 hardening; the `[ \t]` trims alone do not remove the `\r`. Rows: `OK` when the mapping resolves; `MISSING(.gitmodules)` when the gitlink has no mapping (remediation: re-register the submodule or restore the `.gitmodules` mapping — do not delete the gitlink); `SKIP(engine outside repo)` or `SKIP(not a submodule install)` otherwise. `ls-files` is the one git op this check adds to the read-only allowlist above.
 
-**Degradation rule.** When an input is absent or a tool is missing (`handoff.md`, Task Records, `git`, `jq`), the owning check reports `SKIP(<reason>)` and does not affect the exit code. Never report `OK` for a check that did not run.
+**Release-consistency check (`--release` / `-Release`, issue #886):** opt-in, strictly read-only (zero file writes, zero network writes, zero auto-tagging; combining `--fix` with `--release` exits `2` with `prereq\tINCOMPLETE`). Implies `--strict` (preserving `#885` fail-closed `PARTIAL` on `docs-drift`). Default mode stays 100% zero-dependency Bash 3.2-safe; JSON parsers (`jq`/`python3`/`node`) are gated strictly inside `--release` (missing parser fails closed `INCOMPLETE`, exit `1`). Consumes the `#884` manifest (`docs/releases/<version>.json`, optional `--manifest <path>` / `-Manifest <path>`) via `scripts/validate-release-manifest.{sh,ps1}` — never a competing format — and emits one `release-consistency` row with bare verdict `MATCH` | `STALE` | `INCOMPLETE` | `UNAVAILABLE` (precedence: `STALE` > `UNAVAILABLE` > `INCOMPLETE` > `MATCH`) across five surfaces:
+- `manifest`: `validate-release-manifest` exit `0` → `MATCH`, `1` → `STALE` (covers README/`STATE.md`/release-note owners), `2` → `INCOMPLETE`.
+- `package_version`: first of `package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION` vs manifest `version`.
+- `git_tag`: latest local `v[0-9]*` tag and commit SHA vs manifest `tag` and `commit_sha`.
+- `github_release`: read-only `gh api repos/<repository>/releases/latest` vs manifest `tag` (and `target_commitish` if full SHA); offline, missing `gh`, unauth, or network error fails closed `UNAVAILABLE` (exit `1`, never green); 404 → `INCOMPLETE`.
+- `asset_hash`: manifest `asset_sha256` (and `asset_size_bytes`) vs GitHub release asset `digest` (stripping `sha256:`) and/or local `asset_path` SHA-256.
+
+Release-mode edge cases: (a) `branch-freshness` without an upstream falls back to the remote default branch (`origin/HEAD`, `origin/main`, `origin/master`, `upstream/main`, `upstream/master`) via `rev-list --left-right --count` (`STALE(+n)` if behind, `OK` if level/ahead, else `INCOMPLETE(no-upstream)` or `INCOMPLETE(detached)` with named remedy); (b) courier install (`not-a-git-install`) never silently skips — if a manifest exists and local `asset_path` SHA-256 matches `asset_sha256`, `version` reports `SKIP(not-a-git-install: manifest-hash-verified)` warning git drift is unmeasured; otherwise `PARTIAL(not-a-git-install)` (exit `1`).
+
+**Degradation rule.** When an input is absent or a tool is missing (`handoff.md`, Task Records, `git`, `jq`), the owning check reports `SKIP(<reason>)` and does not affect the exit code — except under `--release`, where missing JSON parsers (`INCOMPLETE`) and offline/unavailable `gh` (`UNAVAILABLE`) fail closed with exit `1`. Never report `OK` for a check that did not run.
 
 **Provenance Invariant.** No executed proof → no green claim: a row may read `OK` only when its check actually executed this run; anything not executed reads `SKIP(<reason>)`.
 
@@ -107,27 +116,28 @@ These guardrails are fail-closed: an ambiguous path is a refusal, never a best-e
 <scope>\t<STATUS>\t<detail>\t<remediation>
 ```
 
-Status vocabulary: `OK` | `PARTIAL` | `STALE` | `MISSING` | `IGNORED` | `DIVERGED` | `SKIP` | `INCOMPLETE`. Coverage rows qualify the verdict with `(n/N)`; every docs-drift detail carries `coverage=n/N`.
+Status vocabulary: `OK` | `MATCH` | `PARTIAL` | `STALE` | `MISSING` | `IGNORED` | `DIVERGED` | `SKIP` | `INCOMPLETE` | `UNAVAILABLE`. Coverage rows qualify the verdict with `(n/N)`; every docs-drift detail carries `coverage=n/N`. Passing `--json` / `-Json` emits valid JSON only on stdout: `{"schema_version":"1","mode":"default|strict|release","exit_code":<n>,"ok":<bool>,"checks":[{"scope","status","detail","remediation"}],"release":null|{"verdict","manifest_path","surfaces":{"manifest","package_version","git_tag","github_release","asset_hash"},"edge_cases":{"branch_freshness","courier_install"}}}` where each surface carries `{"status","expected","actual","detail"}`.
 
 **Exit-code contract:**
 
 | Code | Meaning |
 | :--- | :--- |
-| `0` | Every configured check is `OK`, `PARTIAL` (default mode), `IGNORED`, or `SKIP` |
-| `1` | At least one `STALE`, `MISSING`, `DIVERGED`, or `INCOMPLETE` finding, or any `PARTIAL` under `--strict` / `--release` |
-| `2` | `pk:doctor` could not run at all (missing prerequisite) |
+| `0` | Every configured check is `OK`, `MATCH`, `PARTIAL` (default mode), `IGNORED`, or `SKIP` |
+| `1` | At least one `STALE`, `MISSING`, `DIVERGED`, `INCOMPLETE`, or `UNAVAILABLE` finding, or any `PARTIAL` under `--strict` / `--release` |
+| `2` | `pk:doctor` could not run at all (missing prerequisite or invalid flag combination such as `--fix --release`) |
 
 - `IGNORED` **never** contributes to exit `1`: a path the developer intentionally ignores is a valid configuration, not a health failure.
-- `INCOMPLETE` is **fail-closed** and contributes to exit `1`, never `0` and never `2`. Exit `2` means no check ran because `pk:doctor` itself lacked a prerequisite; `INCOMPLETE` means a check *did* run and could not establish its answer.
+- `INCOMPLETE` and `UNAVAILABLE` are **fail-closed** and contribute to exit `1`, never `0` and never `2`. Exit `2` means no check ran because `pk:doctor` itself lacked a prerequisite; `INCOMPLETE` means a check *did* run and could not establish its answer; `UNAVAILABLE` means a required read-only release probe (such as `gh` or network) was unavailable.
 - Precedence when both apply: `2` only when no check could run at all, otherwise `1`. Both twins must implement this line identically.
-- `--strict` and `--release` promote advisory `PARTIAL` coverage to exit `1` without changing any other row; use them for release evidence. Both flags are read-only and perform no network or ref operations.
+- `--strict` promotes advisory `PARTIAL` coverage to exit `1` with zero network or ref operations. `--release` implies `--strict`, adds the `release-consistency` check (read-only `gh` query, zero network/file writes), and enforces fail-closed no-upstream and courier-install checks; use it for release evidence.
 
 ---
 
 ## Completion Criteria
 - [ ] Every configured check emitted exactly one TAB-separated row in `<scope>\t<STATUS>\t<detail>\t<remediation>` order.
 - [ ] Every `OK` row is backed by a check executed this run (Provenance Invariant); every non-executed check reads `SKIP(<reason>)`.
-- [ ] Exit code matches the contract above, including `IGNORED` → `0`, `INCOMPLETE` → `1`, `PARTIAL` → `0` by default and `1` under `--strict` / `--release`, and `2` only when nothing could run.
+- [ ] Exit code matches the contract above, including `IGNORED` → `0`, `INCOMPLETE`/`UNAVAILABLE` → `1`, `PARTIAL` → `0` by default and `1` under `--strict` / `--release`, and `2` only when nothing could run.
+- [ ] Under `--release` / `-Release`, `release-consistency` consumes `#884` (`docs/releases/<version>.json` + `scripts/validate-release-manifest.{sh,ps1}`), reports `MATCH`/`STALE`/`INCOMPLETE`/`UNAVAILABLE` (offline/`gh`-unavailable fails closed `UNAVAILABLE`), handles no-upstream and courier-install edge cases, and supports `--json` / `-Json` with zero writes.
 - [ ] docs-drift coverage is explicit: `OK(N/N)` only at full coverage, `PARTIAL(n/N)` naming every missing or placeholder field, and `DIVERGED(<compared>/N: <fields>)` naming every disagreement with `coverage=<compared>/N matched=<matched>/N diverged=<diverged>`; `<compared>` counts every concrete pair examined, and no partial comparison reports a bare `OK`.
 - [ ] Mode-scoped expectations hold: no `MISSING` row for a workflow outside the declared profile.
 - [ ] Read-only by default: without `--fix`, zero writes, stages, commits, or upgrades performed; with `--fix`, the only write was re-emitting a missing managed host directive block, and every symlinked or out-of-root host path reported `INCOMPLETE` with nothing written.
