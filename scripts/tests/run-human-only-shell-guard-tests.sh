@@ -100,7 +100,12 @@ expect_allowed "gh release view is read-only" "gh release view v1"
 expect_allowed "gh release list is read-only" "gh release list"
 expect_allowed "gh release download is read-only" "gh release download v1"
 expect_allowed "gh release verify is read-only" "gh release verify v1"
+expect_allowed "gh workflow list is read-only" "gh workflow list"
+expect_allowed "gh workflow view is read-only" "gh workflow view deploy.yml"
+expect_allowed "gh workflow help is read-only" "gh workflow --help"
 expect_allowed "gh api GET releases is read-only" "gh api repos/o/r/releases"
+expect_allowed "gh api GET workflow dispatch is read-only" "gh api repos/o/r/actions/workflows/deploy.yml/dispatches"
+expect_allowed "gh api explicit GET workflow dispatch is read-only" "gh api -X GET repos/o/r/actions/workflows/deploy.yml/dispatches"
 expect_allowed "ordinary branch push is allowed" "git push origin main"
 expect_allowed "git status is unrelated" "git status"
 expect_allowed "quoted tag text is not executed" "echo \"git tag v1\""
@@ -139,6 +144,49 @@ expect_blocked "gh api attached uppercase field" "gh api repos/o/r/releases -Fta
 expect_blocked "gh api git tags field" "gh api repos/o/r/git/tags -f tag=v1.0.0"
 expect_blocked "push --delete blocks an ordinary branch" "git push origin --delete feat/my-branch"
 
+# --- non-semver local tags are resolved from the repository --------------
+
+tag_repo="$tmp/tag-repo"
+mkdir -p "$tag_repo"
+git -C "$tag_repo" init -q
+git -C "$tag_repo" config user.email "fixture@example.invalid"
+git -C "$tag_repo" config user.name "Fixture"
+git -C "$tag_repo" config commit.gpgsign false
+git -C "$tag_repo" commit -q --allow-empty -m "fixture commit"
+git -C "$tag_repo" branch feature/ordinary
+git -C "$tag_repo" tag nightly
+git -C "$tag_repo" branch stable
+git -C "$tag_repo" tag stable
+git -C "$tag_repo" tag production
+
+run_guard "git push origin nightly" --root "$tag_repo"
+expect_exit "local tag push blocks with the repository root" 2 "$guard_rc"
+expect_contains "local tag push names the tag ref" "Rule: non-semver or ambiguous tag push (nightly)" "$guard_out"
+run_guard "git push origin HEAD:nightly" --root "$tag_repo"
+expect_exit "local tag as a split destination blocks" 2 "$guard_rc"
+run_guard "git push origin nightly:refs/heads/release" --root "$tag_repo"
+expect_exit "local tag as a split source blocks" 2 "$guard_rc"
+run_guard "git push origin :nightly" --root "$tag_repo"
+expect_exit "local tag deletion blocks" 2 "$guard_rc"
+run_guard "git push origin stable" --root "$tag_repo"
+expect_exit "ambiguous tag and branch blocks" 2 "$guard_rc"
+run_guard "git -C $tag_repo push origin production"
+expect_exit "git -C resolves the repository for tag detection" 2 "$guard_rc"
+run_guard "git push origin feature/ordinary" --root "$tag_repo"
+expect_exit "ordinary non-semver branch push is allowed" 0 "$guard_rc"
+run_guard "git push origin refs/heads/feature/ordinary" --root "$tag_repo"
+expect_exit "explicit ordinary branch ref push is allowed" 0 "$guard_rc"
+run_guard "git -C $tag_repo push origin feature/ordinary"
+expect_exit "git -C allows an ordinary branch" 0 "$guard_rc"
+
+# --- unreadable repository metadata fails closed -------------------------
+
+broken_repo="$tmp/broken-repo"
+mkdir -p "$broken_repo/.git"
+run_guard "git push origin feature/ordinary" --root "$broken_repo"
+expect_exit "unreadable repository metadata fails closed" 2 "$guard_rc"
+expect_contains "unreadable repository metadata is named" "could not inspect local git refs" "$guard_out"
+
 # --- hosted release writes fail closed -----------------------------------
 
 expect_blocked "gh release create" "gh release create v1 --notes release"
@@ -153,6 +201,14 @@ expect_blocked "gh api compact POST" "gh api -XPOST repos/o/r/releases"
 expect_blocked "gh api graphql mutation" "gh api graphql -f query='mutation { deleteRelease(input:{}) { clientMutationId } }'"
 expect_blocked "gh api graphql input file" "gh api graphql -f query=@mutation.gql"
 expect_blocked "gh api GET with fields" "gh api repos/o/r/releases -f tag_name=v1"
+expect_blocked "gh workflow run" "gh workflow run deploy.yml"
+expect_blocked "gh workflow enable" "gh workflow enable deploy.yml"
+expect_blocked "gh workflow disable" "gh workflow disable deploy.yml"
+expect_blocked "gh workflow option-ordered run" "gh --repo o/r workflow run deploy.yml"
+expect_blocked "gh workflow run through a shell" "bash -c \"gh workflow run deploy.yml\""
+expect_blocked "gh api POST workflow dispatch" "gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main"
+expect_blocked "gh api field-bearing workflow dispatch" "gh api repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main"
+expect_blocked "gh api PATCH workflow dispatch" "gh api -X PATCH repos/o/r/actions/workflows/deploy.yml/dispatches"
 
 
 # --- wrappers and nested shells cannot hide a release write --------------
@@ -323,6 +379,16 @@ if grep -q "check-human-only-shell-guard.mjs" "$created/.claude/settings.json"; 
 run_installer "$created" --check
 expect_exit "canonical settings report current" 0 "$inst_rc"
 expect_contains "canonical settings status" "human-only-shell-guard-install|CURRENT" "$inst_out"
+
+hook_command="$(node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(d.hooks.PreToolUse[0].hooks[0].command)' "$created/.claude/settings.json")"
+expect_contains "hook command checks for node" "command -v node" "$hook_command"
+expect_contains "hook command names the missing runtime" "Node.js is unavailable" "$hook_command"
+expect_contains "hook command names --remove" "--remove" "$hook_command"
+node_rc=0
+node_out="$(env -i PATH=/nonexistent CLAUDE_PROJECT_DIR="$created" /bin/sh -c "$hook_command" 2>&1)" || node_rc=$?
+expect_exit "hook fails closed when node is absent" 2 "$node_rc"
+expect_contains "hook explains the missing node runtime" "Node.js is unavailable" "$node_out"
+expect_contains "hook names the removal route" "--remove" "$node_out"
 
 hash_before="$(sha256sum "$created/.claude/settings.json" | cut -d" " -f1)"
 run_installer "$created" --install

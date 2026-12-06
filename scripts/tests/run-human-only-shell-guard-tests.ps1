@@ -117,7 +117,12 @@ function Test-Blocked([string]$Name, [string]$Command) {
     @("gh release view is read-only", "gh release view v1"),
     @("gh release list is read-only", "gh release list"),
     @("gh release download is read-only", "gh release download v1"),
+    @("gh workflow list is read-only", "gh workflow list"),
+    @("gh workflow view is read-only", "gh workflow view deploy.yml"),
+    @("gh workflow help is read-only", "gh workflow --help"),
     @("gh api GET releases is read-only", "gh api repos/o/r/releases"),
+    @("gh api GET workflow dispatch is read-only", "gh api repos/o/r/actions/workflows/deploy.yml/dispatches"),
+    @("gh api explicit GET workflow dispatch is read-only", "gh api -X GET repos/o/r/actions/workflows/deploy.yml/dispatches"),
     @("ordinary branch push is allowed", "git push origin main"),
     @("git status is unrelated", "git status"),
     @("quoted tag text is not executed", "echo git tag v1"),
@@ -158,6 +163,50 @@ function Test-Blocked([string]$Name, [string]$Command) {
     @("push --delete blocks an ordinary branch", "git push origin --delete feat/my-branch")
 ) | ForEach-Object { Test-Blocked $_[0] $_[1] }
 
+# --- non-semver local tags are resolved from the repository --------------
+
+$tagRepo = Join-Path $tmpRoot "tag-repo"
+New-Item -ItemType Directory -Path $tagRepo -Force | Out-Null
+& git -C $tagRepo init -q 2>&1 | Out-Null
+& git -C $tagRepo config user.email "fixture@example.invalid" 2>&1 | Out-Null
+& git -C $tagRepo config user.name "Fixture" 2>&1 | Out-Null
+& git -C $tagRepo config commit.gpgsign false 2>&1 | Out-Null
+& git -C $tagRepo commit -q --allow-empty -m "fixture commit" 2>&1 | Out-Null
+& git -C $tagRepo branch feature/ordinary 2>&1 | Out-Null
+& git -C $tagRepo tag nightly 2>&1 | Out-Null
+& git -C $tagRepo branch stable 2>&1 | Out-Null
+& git -C $tagRepo tag stable 2>&1 | Out-Null
+& git -C $tagRepo tag production 2>&1 | Out-Null
+
+Invoke-Guard "git push origin nightly" --root $tagRepo
+Expect-Exit "local tag push blocks with the repository root" 2 $script:guardRc
+Expect-Contains "local tag push names the tag ref" "Rule: non-semver or ambiguous tag push (nightly)" $script:guardOut
+Invoke-Guard "git push origin HEAD:nightly" --root $tagRepo
+Expect-Exit "local tag as a split destination blocks" 2 $script:guardRc
+Invoke-Guard "git push origin nightly:refs/heads/release" --root $tagRepo
+Expect-Exit "local tag as a split source blocks" 2 $script:guardRc
+Invoke-Guard "git push origin :nightly" --root $tagRepo
+Expect-Exit "local tag deletion blocks" 2 $script:guardRc
+Invoke-Guard "git push origin stable" --root $tagRepo
+Expect-Exit "ambiguous tag and branch blocks" 2 $script:guardRc
+$tagRepoForward = $tagRepo -replace '\\', '/'
+Invoke-Guard ("git -C " + $tagRepoForward + " push origin production")
+Expect-Exit "git -C resolves the repository for tag detection" 2 $script:guardRc
+Invoke-Guard "git push origin feature/ordinary" --root $tagRepo
+Expect-Exit "ordinary non-semver branch push is allowed" 0 $script:guardRc
+Invoke-Guard "git push origin refs/heads/feature/ordinary" --root $tagRepo
+Expect-Exit "explicit ordinary branch ref push is allowed" 0 $script:guardRc
+Invoke-Guard ("git -C " + $tagRepoForward + " push origin feature/ordinary")
+Expect-Exit "git -C allows an ordinary branch" 0 $script:guardRc
+
+# --- unreadable repository metadata fails closed -------------------------
+
+$brokenRepo = Join-Path $tmpRoot "broken-repo"
+New-Item -ItemType Directory -Path (Join-Path $brokenRepo ".git") -Force | Out-Null
+Invoke-Guard "git push origin feature/ordinary" --root $brokenRepo
+Expect-Exit "unreadable repository metadata fails closed" 2 $script:guardRc
+Expect-Contains "unreadable repository metadata is named" "could not inspect local git refs" $script:guardOut
+
 # --- hosted release writes fail closed -----------------------------------
 
 @(
@@ -168,7 +217,15 @@ function Test-Blocked([string]$Name, [string]$Command) {
     @("gh api POST release", "gh api -X POST repos/o/r/releases -f tag_name=v1"),
     @("gh api PATCH tag ref", "gh api -X PATCH repos/o/r/git/refs/tags/v1"),
     @("gh api compact POST", "gh api -XPOST repos/o/r/releases"),
-    @("gh api graphql mutation", "gh api graphql -f query=mutation")
+    @("gh api graphql mutation", "gh api graphql -f query=mutation"),
+    @("gh workflow run", "gh workflow run deploy.yml"),
+    @("gh workflow enable", "gh workflow enable deploy.yml"),
+    @("gh workflow disable", "gh workflow disable deploy.yml"),
+    @("gh workflow option-ordered run", "gh --repo o/r workflow run deploy.yml"),
+    @("gh workflow run through a shell", 'bash -c "gh workflow run deploy.yml"'),
+    @("gh api POST workflow dispatch", "gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main"),
+    @("gh api field-bearing workflow dispatch", "gh api repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main"),
+    @("gh api PATCH workflow dispatch", "gh api -X PATCH repos/o/r/actions/workflows/deploy.yml/dispatches")
 ) | ForEach-Object { Test-Blocked $_[0] $_[1] }
 
 # --- wrappers and nested shells cannot hide a release write --------------
@@ -343,6 +400,32 @@ Expect-Equal "hook type is command" "command" (@($group.hooks)[0].type)
 Expect-Contains "hook invokes the guard module" "check-human-only-shell-guard.mjs" (@($group.hooks)[0].command)
 Expect-Contains "hook passes the project root" '--root "$pk_root"' (@($group.hooks)[0].command)
 Expect-Contains "hook fails closed with exit 2" "|| exit 2" (@($group.hooks)[0].command)
+$hookCommand = [string](@($group.hooks)[0].command)
+Expect-Contains "hook command checks for node" "command -v node" $hookCommand
+Expect-Contains "hook command names the missing runtime" "Node.js is unavailable" $hookCommand
+Expect-Contains "hook command names --remove" "--remove" $hookCommand
+
+$bashPath = (Get-Command bash -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($bashPath) {
+    $savedPath = $env:PATH
+    $savedProject = $env:CLAUDE_PROJECT_DIR
+    $nodeHookOut = ""
+    $nodeHookRc = 0
+    try {
+        $env:PATH = ""
+        $env:CLAUDE_PROJECT_DIR = $fresh
+        $nodeHookOut = (& $bashPath -c $hookCommand 2>&1 | Out-String)
+        $nodeHookRc = $LASTEXITCODE
+    } finally {
+        $env:PATH = $savedPath
+        $env:CLAUDE_PROJECT_DIR = $savedProject
+    }
+    Expect-Exit "hook fails closed when node is absent" 2 $nodeHookRc
+    Expect-Contains "hook explains the missing node runtime" "Node.js is unavailable" $nodeHookOut
+    Expect-Contains "hook names the removal route" "--remove" $nodeHookOut
+} else {
+    Write-Output "SKIP|hook no-node execution (bash is unavailable)"
+}
 
 Invoke-Installer $fresh --remove
 Expect-Exit "remove succeeds" 0 $script:instRc

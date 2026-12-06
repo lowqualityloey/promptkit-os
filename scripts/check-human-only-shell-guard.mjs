@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -460,8 +461,77 @@ function isReleaseRef(value) {
   return /^v?[0-9]+(?:\.[0-9]+)*(?:[-+].*)?$/.test(ref);
 }
 
-function inspectGitPush(args) {
-  const refs = [];
+function hasGitMetadata(cwd) {
+  let current = path.resolve(cwd);
+  for (;;) {
+    if (existsSync(path.join(current, '.git'))) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+function localGitRefs(cwd) {
+  const probe = spawnSync('git', ['-C', cwd, 'rev-parse', '--git-dir'], {
+    encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024,
+  });
+  if (probe.error || probe.status !== 0) {
+    if (!hasGitMetadata(cwd)) return null;
+    const probeReason = probe.error ? probe.error.message : (String(probe.stderr || '').trim() || ('exit ' + probe.status));
+    throw new GuardError('could not inspect local git refs under ' + cwd + ': ' + probeReason);
+  }
+  const shown = spawnSync('git', ['-C', cwd, 'show-ref', '--heads', '--tags'], {
+    encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024,
+  });
+  if (shown.error || shown.signal || (shown.status !== 0 && shown.status !== 1)) {
+    const reason = shown.error ? shown.error.message : (String(shown.stderr || '').trim() || ('exit ' + shown.status));
+    throw new GuardError('could not inspect local git refs under ' + cwd + ': ' + reason);
+  }
+  if (shown.status === 1 && !String(shown.stdout || '').trim()) {
+    return { tags: new Set(), branches: new Set() };
+  }
+  if (shown.status !== 0) {
+    throw new GuardError('could not inspect local git refs under ' + cwd);
+  }
+  const tags = new Set();
+  const branches = new Set();
+  for (const line of String(shown.stdout || '').split(/\r?\n/)) {
+    const match = /^[0-9a-f]+ refs\/(heads|tags)\/(.+)$/.exec(line.trim());
+    if (!match) continue;
+    if (match[1] === 'tags') tags.add(match[2]);
+    else branches.add(match[2]);
+  }
+  return { tags, branches };
+}
+
+function pushedRef(value) {
+  let ref = value;
+  if (ref.startsWith('+')) ref = ref.slice(1);
+  if (!ref || ref === 'HEAD' || /^[0-9a-f]{40}$/.test(ref)) return null;
+  if (ref.startsWith('refs/heads/')) return { kind: 'branch', name: ref.slice('refs/heads/'.length) };
+  if (ref.startsWith('refs/tags/')) return { kind: 'tag', name: ref.slice('refs/tags/'.length) };
+  if (ref.startsWith('refs/remotes/')) return { kind: 'other', name: ref.slice('refs/remotes/'.length) };
+  return { kind: 'plain', name: ref };
+}
+
+function inspectLocalTagPush(refspecs, cwd) {
+  const refs = localGitRefs(cwd);
+  if (!refs) return;
+  for (const refspec of refspecs) {
+    for (const side of refspec.split(':')) {
+      const ref = pushedRef(side);
+      if (!ref) continue;
+      if (ref.kind === 'tag') throw new Blocked('tag ref push', refspec);
+      if (ref.kind !== 'plain') continue;
+      if (refs.tags.has(ref.name)) {
+        throw new Blocked('non-semver or ambiguous tag push', refspec);
+      }
+    }
+  }
+}
+
+function inspectGitPush(args, cwd) {
+  const positionals = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--tags' || arg === '--follow-tags' || arg === '--mirror' || arg === '--delete' || arg === '-d') {
@@ -469,14 +539,15 @@ function inspectGitPush(args) {
     }
     if (['--repo', '--push-option', '-o', '--receive-pack', '--exec'].includes(arg)) { i++; continue; }
     if (arg.startsWith('-')) continue;
-    refs.push(arg);
+    positionals.push(arg);
   }
-  for (const ref of refs) {
-    const sides = ref.split(':');
-    for (const side of sides) {
+  for (const ref of positionals) {
+    for (const side of ref.split(':')) {
       if (isReleaseRef(side)) throw new Blocked('release or tag push', ref);
     }
   }
+  const refspecs = positionals.slice(1);
+  if (refspecs.length) inspectLocalTagPush(refspecs, cwd);
 }
 
 function inspectGitUpdateRef(args) {
@@ -486,17 +557,29 @@ function inspectGitUpdateRef(args) {
   }
 }
 
-function inspectGit(args) {
+function inspectGit(args, root) {
   let i = 0;
+  let cwd = root;
   while (i < args.length) {
     const arg = args[i];
     if (arg === '--version' || arg === '--help') return;
-    if (['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--exec-path'].includes(arg)) {
+    if (arg === '-C') {
+      if (!args[i + 1]) throw new GuardError('git global option requires a value: ' + arg);
+      cwd = path.resolve(cwd, args[i + 1]);
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('-C') && arg.length > 2) {
+      cwd = path.resolve(cwd, arg.slice(2));
+      i++;
+      continue;
+    }
+    if (['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--exec-path'].includes(arg)) {
       if (!args[i + 1]) throw new GuardError('git global option requires a value: ' + arg);
       i += 2;
       continue;
     }
-    if (arg.startsWith('--git-dir=') || arg.startsWith('--work-tree=') || arg.startsWith('--namespace=') || arg.startsWith('--config-env=') || arg.startsWith('--exec-path=') || arg.startsWith('-C') || (arg.startsWith('-c') && arg.length > 2)) { i++; continue; }
+    if (arg.startsWith('--git-dir=') || arg.startsWith('--work-tree=') || arg.startsWith('--namespace=') || arg.startsWith('--config-env=') || arg.startsWith('--exec-path=') || (arg.startsWith('-c') && arg.length > 2)) { i++; continue; }
     if (arg === '--no-pager' || arg === '--paginate' || arg === '-P' || arg === '-p' || arg === '--no-optional-locks' || arg === '--bare' || arg === '--literal-pathspecs') { i++; continue; }
     break;
   }
@@ -504,7 +587,7 @@ function inspectGit(args) {
   if (!sub) return;
   const rest = args.slice(i + 1);
   if (sub === 'tag') return inspectGitTag(rest);
-  if (sub === 'push') return inspectGitPush(rest);
+  if (sub === 'push') return inspectGitPush(rest, cwd);
   if (sub === 'update-ref') return inspectGitUpdateRef(rest);
 }
 
@@ -548,10 +631,30 @@ function inspectGhApi(args) {
     }
     return;
   }
+  if (/(?:^|\/)actions\/workflows\/[^/]+\/dispatches(?:\/|$)/.test(target)) {
+    if (method === 'GET' && fields === 0) return;
+    throw new Blocked('gh api Actions workflow dispatch write', method + ' ' + target);
+  }
   if (target.indexOf('releases') !== -1 || target.indexOf('git/refs') !== -1 || target.indexOf('git/tags') !== -1 || target.indexOf('deployments') !== -1) {
     if (method === 'GET' && fields === 0) return;
     throw new Blocked('gh api release or tag write', method + ' ' + target);
   }
+}
+
+function inspectGhWorkflow(args) {
+  let i = 0;
+  while (i < args.length && args[i].startsWith('-')) {
+    if (['-R', '--repo', '--hostname'].includes(args[i])) i += 2;
+    else i++;
+  }
+  const action = args[i];
+  if (!action) return;
+  if (action === '--help' || action === '-h') return;
+  const write = new Set(['run', 'enable', 'disable']);
+  if (write.has(action)) throw new Blocked('gh workflow write', action);
+  const read = new Set(['list', 'view']);
+  if (read.has(action)) return;
+  throw new Blocked('unknown gh workflow subcommand', action);
 }
 
 function inspectGh(args) {
@@ -568,53 +671,57 @@ function inspectGh(args) {
   const rest = args.slice(i + 1);
   if (sub === 'release') return inspectGhRelease(rest);
   if (sub === 'api') return inspectGhApi(rest);
+  if (sub === 'workflow') return inspectGhWorkflow(rest);
 }
 
-function inspectSimple(segment, depth, config) {
+function inspectSimple(segment, depth, config, root) {
   const tokens = tokenize(segment);
   if (!tokens.length) return;
   const stripped = stripWrappers(tokens);
   if (!stripped.length) return;
   const name = basename(stripped[0]);
   const args = stripped.slice(1);
-  if (name === 'git') { inspectGit(args); return; }
+  if (name === 'git') { inspectGit(args, root); return; }
   if (name === 'gh') { inspectGh(args); return; }
   const configured = matchesConfig(stripped, config);
   if (configured) throw new Blocked('configured deploy, rollback or production-migration command', configured);
   if (SHELLS.has(name)) {
     const script = findShellScript(args);
-    if (script !== null) inspectCommand(script, depth + 1, config);
+    if (script !== null) inspectCommand(script, depth + 1, config, root);
     return;
   }
   if (name === 'pwsh' || name === 'powershell') {
     if (args.some((arg) => /^-(e|ec|encodedcommand)$/i.test(arg))) throw new Blocked('opaque encoded PowerShell command', 'EncodedCommand');
     const script = findShellScript(args);
-    if (script !== null) inspectCommand(script, depth + 1, config);
+    if (script !== null) inspectCommand(script, depth + 1, config, root);
     return;
   }
   if (name === 'cmd') {
     for (let i = 0; i < args.length; i++) {
-      if (/^\/[ck]$/i.test(args[i]) && args[i + 1]) { inspectCommand(args[i + 1], depth + 1, config); return; }
+      if (/^\/[ck]$/i.test(args[i]) && args[i + 1]) { inspectCommand(args[i + 1], depth + 1, config, root); return; }
     }
     return;
   }
   if (name === 'eval') {
-    inspectCommand(args.join(' '), depth + 1, config);
+    inspectCommand(args.join(' '), depth + 1, config, root);
   }
 }
 
 let nodeCount = 0;
 
-function inspectCommand(raw, depth, config) {
+function inspectCommand(raw, depth, config, root) {
   if (depth > MAX_DEPTH) throw new GuardError('command nesting exceeds the ' + MAX_DEPTH + '-level limit');
   nodeCount++;
   if (nodeCount > MAX_NODES) throw new GuardError('command contains too many segments');
   const split = splitSegments(raw);
-  for (const substitution of split.substitutions) inspectCommand(substitution, depth + 1, config);
-  for (const segment of split.segments) inspectSimple(segment, depth, config);
+  for (const substitution of split.substitutions) inspectCommand(substitution, depth + 1, config, root);
+  for (const segment of split.segments) inspectSimple(segment, depth, config, root);
 }
 
 function actionFor(rule) {
+  if (rule.toLowerCase().indexOf('workflow') !== -1) {
+    return 'The authorized human operator must dispatch, enable or disable the GitHub Actions workflow in their own terminal after explicit approval; the agent records it only as a proposal.';
+  }
   if (rule.indexOf('tag') !== -1 && rule.indexOf('push') === -1) {
     return 'The Release Coordinator must create or push the tag in their own terminal after explicit release approval; the agent records it only as a proposal.';
   }
@@ -648,7 +755,7 @@ function main() {
   if (extracted.skip) { emit('SKIP', extracted.skip); return 0; }
   const config = loadConfig(root, opts.config);
   try {
-    inspectCommand(extracted.command, 0, config);
+    inspectCommand(extracted.command, 0, config, root);
   } catch (error) {
     if (error instanceof Blocked) {
       printBlock(error, extracted.command);

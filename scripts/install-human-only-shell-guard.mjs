@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const MODULE_MARKER = 'check-human-only-shell-guard.mjs';
 const DEFAULT_SETTINGS = path.join('.claude', 'settings.json');
-const GUARD_COMMAND = 'if [ -n "$CLAUDE_PROJECT_DIR" ]; then pk_root="$CLAUDE_PROJECT_DIR"; else pk_root="$(pwd)"; fi; pk_guard="$pk_root/.promptkit/scripts/check-human-only-shell-guard.mjs"; if [ ! -f "$pk_guard" ]; then pk_guard="$pk_root/scripts/check-human-only-shell-guard.mjs"; fi; node "$pk_guard" --root "$pk_root" || exit 2';
+const GUARD_COMMAND = 'if [ -n "$CLAUDE_PROJECT_DIR" ]; then pk_root="$CLAUDE_PROJECT_DIR"; else pk_root="$(pwd)"; fi; pk_guard="$pk_root/.promptkit/scripts/check-human-only-shell-guard.mjs"; if [ ! -f "$pk_guard" ]; then pk_guard="$pk_root/scripts/check-human-only-shell-guard.mjs"; fi; if ! command -v node >/dev/null 2>&1; then printf "%s\\n" "PromptKit human-only shell guard: Node.js is unavailable in the hook environment, so ordinary Bash calls are blocked. Restore node on PATH and run the installer with --remove; if node cannot be restored, remove the guard entry manually from .claude/settings.json." >&2; exit 2; fi; node "$pk_guard" --root "$pk_root" || exit 2';
 const CANONICAL_ENTRY = {
   matcher: 'Bash',
   hooks: [{ type: 'command', command: GUARD_COMMAND }],
