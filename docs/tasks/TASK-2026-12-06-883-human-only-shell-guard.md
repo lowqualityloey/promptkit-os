@@ -115,8 +115,8 @@
 | Behavioral contract (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-behavioral-contract-tests.ps1` | `Passed: 1205 | Failed: 0` |
 | Doctor fixtures (Bash) | `bash scripts/tests/run-doctor-tests.sh` | `Passed: 68 | Failed: 0 | Skipped: 0` |
 | Doctor fixtures (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1` | `Passed: 68 | Failed: 0 | Skipped: 0` |
-| Execution control (Bash) | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID|RECORDS=106|ROOT=.` before this record; expected 107 after it |
-| Execution control (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-execution-control.ps1 -Root . -Strict` | `VALID|RECORDS=106|ROOT=.` before this record; expected 107 after it |
+| Execution control (Bash) | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID|RECORDS=107|ROOT=.` |
+| Execution control (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-execution-control.ps1 -Root . -Strict` | `VALID|RECORDS=107|ROOT=.` |
 | Reference validation (Bash) | `bash scripts/validate-references.sh . --strict` | exit 0, all references valid |
 | Reference validation (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-references.ps1 -PromptKitDir . -Strict` | exit 0, all references valid |
 | Invocation manifest (Bash) | `bash scripts/validate-workflow-invocation.sh --root .` | `PASS|26 rows (5 user-only, 21 model-invocable)` |
@@ -130,7 +130,7 @@
 | Whitespace | `git diff --check` | exit 0 |
 - **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. No CI run was triggered: pushing is not authorized in this session.`
 - **Review Evidence**: `Pending.`
-- **Commit Evidence**: `6222ee5` (guard implementation, installer, fixtures, CI, and documentation), `f3822d7` (benchmark restatement), `39885c3` (platform-neutral absolute-settings fixture), and a follow-up record commit. Nothing is pushed.`
+- **Commit Evidence**: `6222ee5` (guard implementation, installer, fixtures, CI, and documentation), `f3822d7` (benchmark restatement), `39885c3` (platform-neutral absolute-settings fixture), and `7bd739d` (this record). Nothing is pushed.`
 - **Pull Request Evidence**: `Not authorized.`
 - **Release Evidence**: `Not authorized.`
 - **Blocker and Resume Condition**: `None.`
