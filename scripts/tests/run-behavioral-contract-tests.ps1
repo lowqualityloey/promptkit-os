@@ -1049,8 +1049,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -2135,10 +2135,16 @@ function Get-DoctorExitCode {
     & $DoctorPs1 -KitRoot $KitRoot *> $null
     return $LASTEXITCODE
 }
+# The stamp must name the real engine HEAD because every host stamp is audited
+# against the on-disk engine.
+$doctorEngineSha = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Select-Object -First 1)
+if (-not $doctorEngineSha) { $doctorEngineSha = 'abcdef0' }
+$doctorEngineVer = (& git -C $RepoRoot describe --tags --match 'v[0-9]*' 2>$null | Select-Object -First 1)
+if (-not $doctorEngineVer) { $doctorEngineVer = 'v1.0.0' }
 $dHealthy = Join-Path $DoctorTmp 'healthy'
 New-Item -ItemType Directory -Path $dHealthy -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $dHealthy 'PROMPTKIT.md'), "profile: balanced`n")
-[System.IO.File]::WriteAllText((Join-Path $dHealthy 'AGENTS.md'), "<!-- PROMPTKIT_START -->`n## PromptKit OS`n<!-- PROMPTKIT_END -->`n")
+[System.IO.File]::WriteAllText((Join-Path $dHealthy 'AGENTS.md'), "<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: $doctorEngineVer ($doctorEngineSha) - stamped at install time`n<!-- PROMPTKIT_END -->`n")
 $dMissing = Join-Path $DoctorTmp 'missing'
 New-Item -ItemType Directory -Path $dMissing -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $dMissing 'PROMPTKIT.md'), "profile: balanced`n")

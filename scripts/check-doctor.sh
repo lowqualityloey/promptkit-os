@@ -149,11 +149,26 @@ host_relpath() {
     esac
 }
 HOST_IDS="agents claude opencode cursor gemini windsurf copilot cline trae aider"
+# Cursor can read both the legacy .cursorrules file and the modern
+# .cursor/rules/promptkit.mdc file. The installer writes one target, but doctor
+# audits both when both exist so a stale secondary block is never invisible.
+CURSOR_MDC_REL=".cursor/rules/promptkit.mdc"
 
 # Exact marker regex from init.sh: `[[:space:]]*` also swallows a trailing CR,
 # so CRLF host files match just like LF ones.
 has_block() {
     grep -qE '^[[:space:]]*<!-- PROMPTKIT_START -->[[:space:]]*$' -- "$1" 2>/dev/null
+}
+
+# Engine stamp extraction is scoped to the managed block. Host prose can carry
+# an unrelated `Engine:` line; only the line between PROMPTKIT_START and
+# PROMPTKIT_END is authoritative for the version row and the stamp audit.
+host_block_engine_line() {
+    awk '
+        /^[[:space:]]*<!-- PROMPTKIT_START -->[[:space:]]*$/ { inblock = 1; next }
+        inblock && /^[[:space:]]*<!-- PROMPTKIT_END -->[[:space:]]*$/ { exit }
+        inblock && /^[[:space:]]*Engine:/ { print; exit }
+    ' "$1" 2>/dev/null
 }
 
 sed_replacement_escape() {
@@ -162,14 +177,17 @@ sed_replacement_escape() {
 
 # Engine stamp: first installed host directive carrying an `Engine: <ver> (<sha>)`
 # line. This is the reporting authority for the version row.
+# Parsed from a variable: a literal `=~` regex containing `)` inside a bracket
+# expression trips the Bash conditional parser.
+ENGINE_STAMP_RE='^[[:space:]]*Engine:[[:space:]]*([^[:space:]]+)[[:space:]]*\(([^[:space:])]+)\)'
 stamp_ver=""
 stamp_sha=""
 for id in $HOST_IDS; do
     rel="$(host_relpath "$id")"
     path="$kit_root/$rel"
     [[ -f "$path" && -r "$path" ]] || continue
-    stamp_line="$(grep -m1 -E '^[[:space:]]*Engine:' -- "$path" 2>/dev/null || true)"
-    if [[ -n "$stamp_line" && "$stamp_line" =~ ^[[:space:]]*Engine:[[:space:]]*([^[:space:]]+)[[:space:]]*\(([^\)]*)\) ]]; then
+    stamp_line="$(host_block_engine_line "$path")"
+    if [[ -n "$stamp_line" && "$stamp_line" =~ $ENGINE_STAMP_RE ]]; then
         stamp_ver="${BASH_REMATCH[1]}"
         stamp_sha="${BASH_REMATCH[2]}"
         break
@@ -298,53 +316,209 @@ fix_host_block() {
 }
 
 # --- Check 1: hosts -------------------------------------------------------
-# Enumerate the installer's host_file() map. A file that INSTALLED (exists) is
-# checked for the managed block; a file not present is SKIP(not installed) and
-# is never flagged MISSING. Declared mode scopes expectations: a Lite install
-# is not judged against Balanced-only workflow lists, so the only host-level
-# expectation is the managed directive block itself, identical for both modes.
-INSTALLED_HOSTS=()
-seen_rels=" "
-for id in $HOST_IDS; do
-    rel="$(host_relpath "$id")"
-    [[ -n "$rel" ]] || continue
-    # Several host ids can resolve to the same file (gemini -> AGENTS.md, issue
-    # #764). Report each target file once so the row list stays one row per file.
-    case "$seen_rels" in
-        *" $rel "*) continue ;;
-    esac
-    seen_rels="$seen_rels$rel "
-    path="$kit_root/$rel"
+# Enumerate the installer's host_file() map, plus GEMINI.md when it is present
+# or an intentional split is declared. Every present directive file carrying a
+# managed block gets its own Engine: stamp audit; the first stamp remains the
+# reporting authority for the version row only. A file not present is
+# SKIP(not installed) and is never flagged MISSING, except AGENTS.md (the
+# universal target) and a declared GEMINI.md split target.
+#
+# Issue #880 split rule: GEMINI.md is a legitimate second host directive when
+# PROMPTKIT.md declares it with `gemini-directive: GEMINI.md`, or when adding
+# the managed block to AGENTS.md would exceed the documented 24,000-byte host
+# cap. The declaration is doctor-only: init still writes AGENTS.md and never
+# double-injects. --fix never creates or rewrites GEMINI.md.
+HOST_FILE_CAP_BYTES=24000
+gemini_rel="GEMINI.md"
+gemini_path="$kit_root/$gemini_rel"
+gemini_present=0
+gemini_has_block=0
+gemini_declared=0
+gemini_split_valid=0
+
+if [[ -e "$gemini_path" || -L "$gemini_path" ]]; then
+    gemini_present=1
+fi
+if [[ "$gemini_present" -eq 1 && -f "$gemini_path" && -r "$gemini_path" ]] &&
+    ! host_path_has_symlink "$gemini_rel" &&
+    host_path_resolves_in_root "$gemini_path"; then
+    if has_block "$gemini_path"; then
+        gemini_has_block=1
+    fi
+fi
+
+gemini_decl="$(grep -E '^[[:space:]]*gemini-directive:' "$kit_root/PROMPTKIT.md" 2>/dev/null | tail -n 1 | tr -d '\r' | sed -e 's/^[[:space:]]*gemini-directive:[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^`//' -e 's/`$//' || true)"
+gemini_decl_lc="$(printf '%s' "$gemini_decl" | tr '[:upper:]' '[:lower:]')"
+if [[ "$gemini_decl_lc" == "gemini.md" ]]; then
+    gemini_declared=1
+fi
+
+agents_bytes=0
+agents_has_block=0
+if [[ -f "$kit_root/AGENTS.md" && -r "$kit_root/AGENTS.md" ]]; then
+    agents_bytes="$(wc -c < "$kit_root/AGENTS.md" 2>/dev/null | tr -d ' ' || true)"
+    if [[ ! "$agents_bytes" =~ ^[0-9]+$ ]]; then
+        agents_bytes=0
+    fi
+    if has_block "$kit_root/AGENTS.md"; then
+        agents_has_block=1
+    fi
+fi
+
+gemini_block_bytes=0
+if [[ "$gemini_has_block" -eq 1 ]]; then
+    gemini_block_bytes="$(awk '/<!-- PROMPTKIT_START -->/{inblock=1} inblock{print} inblock && /<!-- PROMPTKIT_END -->/{exit}' "$gemini_path" | wc -c | tr -d ' ' || true)"
+    if [[ ! "$gemini_block_bytes" =~ ^[0-9]+$ ]]; then
+        gemini_block_bytes=0
+    fi
+fi
+
+# A size-based split is only meaningful while AGENTS.md has no block yet: if it
+# already carries one, the duplicate-copy check below governs instead.
+if [[ "$gemini_has_block" -eq 1 && "$agents_has_block" -eq 0 ]]; then
+    if [[ $((agents_bytes + gemini_block_bytes)) -gt "$HOST_FILE_CAP_BYTES" ]]; then
+        gemini_split_valid=1
+    fi
+fi
+if [[ "$gemini_has_block" -eq 1 && "$gemini_declared" -eq 1 ]]; then
+    gemini_split_valid=1
+fi
+
+# On-disk engine identity for the per-host stamp audit. This is read-only and
+# never changes the version row's reporting authority above.
+disk_sha=""
+disk_ver=""
+if command -v git >/dev/null 2>&1; then
+    disk_sha="$(git -C "$engine_dir" -c core.fsmonitor=false rev-parse --short HEAD 2>/dev/null || true)"
+    disk_ver="$(git -C "$engine_dir" -c core.fsmonitor=false describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
+fi
+if [[ -z "$disk_ver" ]]; then
+    disk_ver="$disk_sha"
+fi
+
+# Audit one present host block's Engine: stamp. A stamp matching the on-disk
+# short SHA is current. A resolvable older stamp that is an ancestor of HEAD is
+# STALE; an unresolvable or non-ancestor stamp is DIVERGED. Without a git engine
+# (courier install) every host is compared with the first installed stamp.
+audit_host_stamp() {
+    local rel="$1" path="$2" line ver sha
+    line="$(host_block_engine_line "$path")"
+    if [[ -z "$line" || ! "$line" =~ $ENGINE_STAMP_RE ]]; then
+        emit "host:$rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
+        return 0
+    fi
+    ver="${BASH_REMATCH[1]}"
+    sha="${BASH_REMATCH[2]}"
+    local disk_detail="${disk_ver:-unknown} (${disk_sha:-unknown})"
+    if [[ -n "$disk_sha" ]]; then
+        if [[ "$sha" == "$disk_sha"* || "$disk_sha" == "$sha"* ]]; then
+            emit "host:$rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) matches on-disk $disk_detail" '-'
+        elif ! git -C "$engine_dir" -c core.fsmonitor=false rev-parse --verify --quiet "$sha^{commit}" >/dev/null 2>&1; then
+            emit "host:$rel" 'DIVERGED' "host Engine stamp $ver ($sha) does not resolve to a commit in the engine repository (on-disk $disk_detail)" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+        elif git -C "$engine_dir" -c core.fsmonitor=false merge-base --is-ancestor "$sha" HEAD >/dev/null 2>&1; then
+            emit "host:$rel" 'STALE' "host Engine stamp $ver ($sha) is behind on-disk engine $disk_detail" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+        else
+            emit "host:$rel" 'DIVERGED' "host Engine stamp $ver ($sha) is not an ancestor of on-disk engine $disk_detail" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+        fi
+    elif [[ -n "$stamp_sha" ]]; then
+        if [[ "$sha" == "$stamp_sha"* || "$stamp_sha" == "$sha"* ]]; then
+            emit "host:$rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) matches the first installed host stamp" '-'
+        else
+            emit "host:$rel" 'DIVERGED' "host Engine stamp $ver ($sha) differs from the first installed host stamp ($stamp_sha) and no git engine is available to compare" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+        fi
+    else
+        emit "host:$rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) (engine identity unavailable)" '-'
+    fi
+}
+
+check_host_rel() {
+    local rel="$1" path="$kit_root/$1"
     # Never write through a link (#848). A symlinked host file (including a
     # dangling one) or a symlinked parent directory has no trustworthy
     # in-project target: --fix would append through whatever it resolves to.
     if host_path_has_symlink "$rel"; then
         emit "host:$rel" 'INCOMPLETE' 'host path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
         INSTALLED_HOSTS+=("$rel")
-        continue
+        return 0
     fi
+
+    # A GEMINI.md block beside an AGENTS.md block is double injection whether
+    # or not a split was declared: #764 keeps the default install to AGENTS.md.
+    if [[ "$rel" == "AGENTS.md" && "$gemini_has_block" -eq 1 ]] && [[ -f "$path" && -r "$path" ]] && has_block "$path"; then
+        emit "host:$rel" 'DIVERGED' 'GEMINI.md and AGENTS.md both carry the managed directive block' 'Remove the duplicate block from GEMINI.md, or remove the AGENTS.md block when a split is intended'
+        INSTALLED_HOSTS+=("$rel")
+        return 0
+    fi
+    if [[ "$rel" == "AGENTS.md" && "$gemini_split_valid" -eq 1 ]]; then
+        if [[ -e "$path" && ( ! -f "$path" || ! -r "$path" ) ]]; then
+            emit "host:$rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+        else
+            emit "host:$rel" 'SKIP(intentional host split)' 'managed directive block lives in GEMINI.md (split declared or host cap reached)' '-'
+        fi
+        INSTALLED_HOSTS+=("$rel")
+        return 0
+    fi
+
+    # --fix must not append a second directive block when an unqualified
+    # GEMINI.md block already exists beside an AGENTS.md that has none. Report
+    # the conflict and leave AGENTS.md byte-identical.
+    if [[ "$rel" == "AGENTS.md" && "$fix" -eq 1 && "$gemini_has_block" -eq 1 && "$gemini_split_valid" -eq 0 ]] &&
+        [[ -f "$path" && -r "$path" ]] && ! has_block "$path"; then
+        emit "host:$rel" 'DIVERGED' 'GEMINI.md carries a managed directive block but no valid split is declared; refusing to append a second block to AGENTS.md' 'Declare gemini-directive: GEMINI.md, remove the GEMINI.md block, or move the managed block to AGENTS.md manually'
+        INSTALLED_HOSTS+=("$rel")
+        return 0
+    fi
+
+    if [[ "$rel" == "GEMINI.md" ]]; then
+        if [[ ! -e "$path" ]]; then
+            if [[ "$gemini_declared" -eq 1 ]]; then
+                emit "host:$rel" 'MISSING' 'declared host split file absent' 'Create GEMINI.md with the managed directive block, or remove the gemini-directive declaration'
+            fi
+            return 0
+        fi
+        if ! host_path_resolves_in_root "$path"; then
+            emit "host:$rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
+            INSTALLED_HOSTS+=("$rel")
+            return 0
+        fi
+        if [[ ! -f "$path" || ! -r "$path" ]]; then
+            emit "host:$rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+            INSTALLED_HOSTS+=("$rel")
+            return 0
+        fi
+        if has_block "$path"; then
+            audit_host_stamp "$rel" "$path"
+        elif [[ "$gemini_declared" -eq 1 ]]; then
+            emit "host:$rel" 'MISSING' 'declared host split has no managed directive block' 'Add the managed directive block to GEMINI.md, or remove the gemini-directive declaration'
+        else
+            emit "host:$rel" 'SKIP(no managed block)' 'host file present without a managed directive block' '-'
+        fi
+        INSTALLED_HOSTS+=("$rel")
+        return 0
+    fi
+
     if [[ ! -e "$path" ]]; then
         if [[ "$rel" == "AGENTS.md" ]]; then
             emit "host:$rel" 'MISSING' 'universal host file absent' 'Re-run the installer to create AGENTS.md'
         else
             emit "host:$rel" 'SKIP(not installed)' 'host file not present' '-'
         fi
-        continue
+        return 0
     fi
     # Defence in depth: even a link-free path must canonicalize under the
     # project root before --fix is allowed to append to it.
     if ! host_path_resolves_in_root "$path"; then
         emit "host:$rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
         INSTALLED_HOSTS+=("$rel")
-        continue
+        return 0
     fi
     if [[ ! -f "$path" || ! -r "$path" ]]; then
         emit "host:$rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
         INSTALLED_HOSTS+=("$rel")
-        continue
+        return 0
     fi
     if has_block "$path"; then
-        emit "host:$rel" 'OK' 'managed directive block present' '-'
+        audit_host_stamp "$rel" "$path"
     elif [[ "$fix" -eq 1 ]]; then
         # The rendered block embeds the engine path, so a repair that cannot
         # resolve it would write an unusable block into the host file. Verify
@@ -360,6 +534,36 @@ for id in $HOST_IDS; do
         emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
     fi
     INSTALLED_HOSTS+=("$rel")
+}
+
+INSTALLED_HOSTS=()
+audit_rels=()
+seen_rels=" "
+for id in $HOST_IDS; do
+    rel="$(host_relpath "$id")"
+    [[ -n "$rel" ]] || continue
+    # Several host ids can resolve to the same file (gemini -> AGENTS.md, issue
+    # #764). Report each target file once so the row list stays one row per file.
+    case "$seen_rels" in
+        *" $rel "*) continue ;;
+    esac
+    seen_rels="$seen_rels$rel "
+    audit_rels+=("$rel")
+done
+if [[ "$gemini_present" -eq 1 || "$gemini_declared" -eq 1 ]]; then
+    case "$seen_rels" in
+        *" GEMINI.md "*) ;;
+        *) audit_rels+=("GEMINI.md") ;;
+    esac
+fi
+if [[ -e "$kit_root/$CURSOR_MDC_REL" || -L "$kit_root/$CURSOR_MDC_REL" ]]; then
+    case "$seen_rels" in
+        *" $CURSOR_MDC_REL "*) ;;
+        *) audit_rels+=("$CURSOR_MDC_REL") ;;
+    esac
+fi
+for rel in "${audit_rels[@]+"${audit_rels[@]}"}"; do
+    check_host_rel "$rel"
 done
 
 # --- Check 2: version -----------------------------------------------------

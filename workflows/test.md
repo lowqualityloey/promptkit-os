@@ -190,7 +190,8 @@ A disagreement between the test plan, Planning Record, and Task Record blocks re
 
 ### Step 6: Establish CI Execution and Coverage Targets
 1. Define test execution commands and parallelization strategy.
-2. Establish coverage thresholds for core domain business logic.
+2. When a suite reads host environment variables or calendar dates, record an optional isolated variant: strip only the variables this project owns (`env -u PROJECT_ENV_VAR ...` in Bash; `Remove-Item Env:PROJECT_ENV_VAR -ErrorAction SilentlyContinue` in PowerShell) and set `TZ=UTC`. Document the variant beside the normal command; never hardcode another repository's variable names in PromptKit core scripts.
+3. Establish coverage thresholds for core domain business logic.
 
 ### Step 7: Generate Test Plan Artifact
 1. Use `templates/test-plan-template.md`.

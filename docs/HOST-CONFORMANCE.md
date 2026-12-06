@@ -273,6 +273,8 @@ halves the static directive cost. The change shipped in `init.sh` and `init.ps1`
 the installed-host detection guard, the doctor row dedupe, and a migration note for installs that
 still carry a `GEMINI.md` from an earlier run.
 
+The doctor now audits **every** installed host directive rather than stopping at the first readable file, so a stale secondary `CLAUDE.md`, `.cursorrules`, or `GEMINI.md` stamp fails the hosts row instead of hiding behind a current `AGENTS.md`. A split install is recognized only when it is explicit — `PROMPTKIT.md` declares `gemini-directive: GEMINI.md`, or the `GEMINI.md` block would push an unblocked `AGENTS.md` past the documented 24,000-byte host cap — and in that case `AGENTS.md` reports `SKIP(intentional host split)` while `GEMINI.md` is audited. Both files carrying the managed block remains a defect and reports `DIVERGED`.
+
 ---
 
 #### Command Code CLI — five probes, one host, one requested model id

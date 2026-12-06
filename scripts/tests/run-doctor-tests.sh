@@ -95,17 +95,25 @@ make_kit() {
     printf '%s' "$dir"
 }
 
+write_host() {
+    local dir="$1" rel="$2" sha="$3"
+    mkdir -p "$dir/$(dirname -- "$rel")"
+    {
+        printf '<!-- PROMPTKIT_START -->\n'
+        printf '## PromptKit OS\n'
+        printf 'Engine: v1.2.3 (%s) - stamped at install time\n' "$sha"
+        printf 'Lite - 6 workflows\n'
+        printf '<!-- PROMPTKIT_END -->\n'
+    } > "$dir/$rel"
+}
+
 write_hosts() {
     local dir="$1" sha="$2" rel
     for rel in $HOST_RELS; do
-        mkdir -p "$dir/$(dirname -- "$rel")"
-        {
-            printf '<!-- PROMPTKIT_START -->\n'
-            printf '## PromptKit OS\n'
-            printf 'Engine: v1.2.3 (%s) - stamped at install time\n' "$sha"
-            printf 'Lite - 6 workflows\n'
-            printf '<!-- PROMPTKIT_END -->\n'
-        } > "$dir/$rel"
+        # #764: a normal install writes the managed block to AGENTS.md only.
+        # GEMINI.md is written explicitly by the split fixtures below.
+        [[ "$rel" == "GEMINI.md" ]] && continue
+        write_host "$dir" "$rel" "$sha"
     done
 }
 
@@ -1510,6 +1518,229 @@ h4() {
     scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'external target mutated through a symlinked parent directory'
 }
 
+# N22: every installed host directive is audited, not just the first match.
+# A stale secondary stamp is STALE; an unresolvable stamp is DIVERGED.
+n22() {
+    local root oldsha newsha
+    root="$(make_healthy n22 balanced)"
+    oldsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    printf 'engine refresh\n' >> "$root/.promptkit/ENGINE.md"
+    git -C "$root/.promptkit" add ENGINE.md
+    git -C "$root/.promptkit" commit -qm 'engine refresh'
+    newsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_hosts "$root" "$newsha" balanced
+    write_host "$root" GEMINI.md "$newsha"
+    write_host "$root" CLAUDE.md "$oldsha"
+    write_host "$root" .cursorrules "deadbeef"
+    write_state "$root" "$newsha"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tSTALE'
+    want_contains $'host:.cursorrules\tDIVERGED'
+    want_contains $'host:GEMINI.md\tOK'
+}
+
+# N23: an explicit split declaration makes a GEMINI-only install valid while
+# AGENTS.md intentionally carries no managed block.
+n23() {
+    local root sha
+    root="$(make_healthy n23 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.md "$sha"
+    printf '  gemini-directive: `GEMINI.md`\n' >> "$root/PROMPTKIT.md"
+    printf '# Agent notes without a managed block\n' > "$root/AGENTS.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'host:AGENTS.md\tSKIP(intentional host split)'
+    want_contains $'host:GEMINI.md\tOK'
+}
+
+# N24: a declared split does not excuse a stale GEMINI.md stamp.
+n24() {
+    local root oldsha newsha
+    root="$(make_healthy n24 balanced)"
+    oldsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    printf 'engine refresh\n' >> "$root/.promptkit/ENGINE.md"
+    git -C "$root/.promptkit" add ENGINE.md
+    git -C "$root/.promptkit" commit -qm 'engine refresh'
+    newsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_hosts "$root" "$newsha" balanced
+    printf 'gemini-directive: GEMINI.md\n' >> "$root/PROMPTKIT.md"
+    printf '# Agent notes without a managed block\n' > "$root/AGENTS.md"
+    write_host "$root" GEMINI.md "$oldsha"
+    write_state "$root" "$newsha"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:GEMINI.md\tSTALE'
+    want_contains $'host:AGENTS.md\tSKIP(intentional host split)'
+}
+
+# N25: the documented 24,000-byte host cap is a second valid split signal.
+# AGENTS.md is just under the cap, but its size plus the GEMINI block exceeds it.
+n25() {
+    local root sha
+    root="$(make_healthy n25 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.md "$sha"
+    awk 'BEGIN { for (i = 0; i < 23990; i++) printf "x"; printf "\n" }' > "$root/AGENTS.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'host:AGENTS.md\tSKIP(intentional host split)'
+    want_contains $'host:GEMINI.md\tOK'
+}
+
+# N26: a split declaration with both managed blocks is a duplicate install.
+n26() {
+    local root sha
+    root="$(make_healthy n26 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.md "$sha"
+    printf 'gemini-directive: GEMINI.md\n' >> "$root/PROMPTKIT.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:AGENTS.md\tDIVERGED'
+    want_contains $'host:GEMINI.md\tOK'
+}
+
+# N27: a managed block without an Engine stamp is INCOMPLETE.
+n27() {
+    local root
+    root="$(make_healthy n27 balanced)"
+    cat > "$root/CLAUDE.md" <<'EOF'
+<!-- PROMPTKIT_START -->
+## PromptKit OS
+No Engine stamp here
+<!-- PROMPTKIT_END -->
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tINCOMPLETE'
+}
+
+# N28: the #764 default is one block in AGENTS.md; an undeclared GEMINI.md
+# duplicate is double injection and fails even without a split declaration.
+n28() {
+    local root sha
+    root="$(make_healthy n28 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.md "$sha"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:AGENTS.md\tDIVERGED'
+    want_contains $'host:GEMINI.md\tOK'
+}
+
+# N29: an empty Engine SHA is not a match and must be INCOMPLETE.
+n29() {
+    local root
+    root="$(make_healthy n29 balanced)"
+    cat > "$root/CLAUDE.md" <<'EOF'
+<!-- PROMPTKIT_START -->
+## PromptKit OS
+Engine: v1.2.3 () - stamped at install time
+Lite - 6 workflows
+<!-- PROMPTKIT_END -->
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tINCOMPLETE'
+}
+
+# N30: a symlinked GEMINI.md never grants AGENTS.md an intentional-split SKIP.
+n30() {
+    local root sha
+    root="$(make_healthy n30 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.real.md "$sha"
+    ln -s "$root/GEMINI.real.md" "$root/GEMINI.md"
+    printf 'gemini-directive: GEMINI.md\n' >> "$root/PROMPTKIT.md"
+    printf '# Agent notes without a managed block\n' > "$root/AGENTS.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:GEMINI.md\tINCOMPLETE'
+    want_contains 'host path is or contains a symlink'
+    want_not_contains $'host:AGENTS.md\tSKIP(intentional host split)'
+}
+
+# N31: --fix refuses to append a second block when an unqualified GEMINI.md
+# block already exists, and leaves AGENTS.md byte-identical.
+n31() {
+    local root sha before after
+    root="$(make_healthy n31 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.md "$sha"
+    printf '# Agent notes without a managed block\n' > "$root/AGENTS.md"
+    before="$(sha1sum < "$root/AGENTS.md")"
+    run_doctor "$root" --fix
+    after="$(sha1sum < "$root/AGENTS.md")"
+    want_status 1
+    want_contains $'host:AGENTS.md\tDIVERGED'
+    want_contains 'refusing to append a second block'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'AGENTS.md mutated under --fix'
+}
+
+# N32: an Engine line in host prose outside the managed block must not hijack
+# the version row or the host stamp audit.
+n32() {
+    local root sha
+    root="$(make_healthy n32 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    cat > "$root/AGENTS.md" <<EOF
+Engine: v9.9.9 (deadbeef)
+# Host prose before the managed block
+<!-- PROMPTKIT_START -->
+## PromptKit OS
+Engine: v1.2.3 ($sha) - stamped at install time
+<!-- PROMPTKIT_END -->
+EOF
+    run_doctor "$root"
+    want_status 0
+    want_contains $'host:AGENTS.md\tOK'
+    want_contains $'version\tOK\tengine v1.2.3'
+    want_not_contains 'v9.9.9'
+}
+
+# N33: both Cursor directive files matching the engine are audited as OK.
+n33() {
+    local root sha
+    root="$(make_healthy n33 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" .cursor/rules/promptkit.mdc "$sha"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'host:.cursorrules\tOK'
+    want_contains $'host:.cursor/rules/promptkit.mdc\tOK'
+}
+
+# N34: a stale modern Cursor file is STALE even when .cursorrules is current.
+n34() {
+    local root oldsha newsha
+    root="$(make_healthy n34 balanced)"
+    oldsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    printf 'engine refresh\n' >> "$root/.promptkit/ENGINE.md"
+    git -C "$root/.promptkit" add ENGINE.md
+    git -C "$root/.promptkit" commit -qm 'engine refresh'
+    newsha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_hosts "$root" "$newsha"
+    write_state "$root" "$newsha"
+    write_host "$root" .cursor/rules/promptkit.mdc "$oldsha"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:.cursorrules\tOK'
+    want_contains $'host:.cursor/rules/promptkit.mdc\tSTALE'
+}
+
+# N35: an unresolvable modern Cursor stamp is DIVERGED, not silently ignored.
+n35() {
+    local root
+    root="$(make_healthy n35 balanced)"
+    write_host "$root" .cursor/rules/promptkit.mdc "deadbeef"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:.cursorrules\tOK'
+    want_contains $'host:.cursor/rules/promptkit.mdc\tDIVERGED'
+}
+
 # H5: --fix verifies engine usability before touching the host file.
 h5() {
     local root before after
@@ -1596,6 +1827,20 @@ begin; h2; report 'H2 symlinked host file escape -> INCOMPLETE, target unchanged
 begin; h3; report 'H3 in-root symlinked host file -> INCOMPLETE, no write-through'
 begin; h4; report 'H4 symlinked parent directory -> INCOMPLETE, zero writes'
 begin; h5; report 'H5 unusable engine path -> MISSING, host file untouched'
+begin; n22; report 'N22 all host stamps audited: stale and diverged secondary hosts'
+begin; n23; report 'N23 declared split GEMINI.md -> AGENTS SKIP, GEMINI OK'
+begin; n24; report 'N24 declared split with stale GEMINI stamp -> STALE, exit 1'
+begin; n25; report 'N25 24,000-byte host-cap split -> AGENTS SKIP, GEMINI OK'
+begin; n26; report 'N26 declared split with duplicate blocks -> DIVERGED'
+begin; n27; report 'N27 host block without Engine stamp -> INCOMPLETE'
+begin; n28; report 'N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
+begin; n29; report 'N29 empty Engine SHA -> INCOMPLETE'
+begin; n30; report 'N30 symlinked GEMINI.md -> no intentional-split SKIP'
+begin; n31; report 'N31 --fix refuses unqualified GEMINI split -> AGENTS unchanged'
+begin; n32; report 'N32 Engine line outside the managed block is ignored'
+begin; n33; report 'N33 dual Cursor files both current -> both OK'
+begin; n34; report 'N34 stale modern Cursor file -> STALE, .cursorrules OK'
+begin; n35; report 'N35 unresolvable modern Cursor stamp -> DIVERGED'
 
 printf 'Passed: %s | Failed: %s | Skipped: %s\n' "$PASS" "$FAIL" "$SKIPPED"
 [[ "$FAIL" -eq 0 ]] || exit 1

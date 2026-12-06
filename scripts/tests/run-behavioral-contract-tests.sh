@@ -1030,9 +1030,9 @@ check_benchmark_figure "Balanced static directive" "$(static_metric BALANCED)" \
 check_benchmark_figure "Lite static directive" "$(static_metric LITE)" \
     "$(benchmark_metric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')"
 check_benchmark_figure "Balanced static reduction percent" "$(static_savings_percent "$BALANCED_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Balanced')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Balanced')"
 check_benchmark_figure "Lite static reduction percent" "$(static_savings_percent "$LITE_SAVINGS_OUT")" \
-    "$(benchmark_metric 'Profile' 'Reduction vs ~37.8k current core-subset baseline¹' 'Lite')"
+    "$(benchmark_metric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Lite')"
 check_benchmark_figure "Full workflow-set token total" "$(fullset_measured_tokens "$FULLSET_OUT")" \
     "$(benchmark_metric 'Inventory' 'Measured Tokens' 'Full workflow set')"
 check_benchmark_figure "Core-six workflow-set token total" "$(core_six_measured_tokens "$FULLSET_OUT")" \
@@ -2309,11 +2309,14 @@ doctor_exit_of() {  # $1 = kit root; prints the checker's exit code
     printf '%s' "$rc"
 }
 # Healthy fixture: PROMPTKIT.md + one installed host carrying the block, no git,
-# no STATE.md -> every row is OK or SKIP -> exit 0.
+# no STATE.md -> every row is OK or SKIP -> exit 0. The stamp must name the real
+# engine HEAD because every host stamp is audited against the on-disk engine.
+DOCTOR_ENGINE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'abcdef0')"
+DOCTOR_ENGINE_VER="$(git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null || printf 'v1.0.0')"
 D_HEALTHY="$DOCTOR_TMP/healthy"
 mkdir -p "$D_HEALTHY"
 printf 'profile: balanced\n' > "$D_HEALTHY/PROMPTKIT.md"
-printf '<!-- PROMPTKIT_START -->\n## PromptKit OS\n<!-- PROMPTKIT_END -->\n' > "$D_HEALTHY/AGENTS.md"
+printf '<!-- PROMPTKIT_START -->\n## PromptKit OS\nEngine: %s (%s) - stamped at install time\n<!-- PROMPTKIT_END -->\n' "$DOCTOR_ENGINE_VER" "$DOCTOR_ENGINE_SHA" > "$D_HEALTHY/AGENTS.md"
 # Missing-block fixture: an installed host without the managed block -> exit 1.
 D_MISSING="$DOCTOR_TMP/missing"
 mkdir -p "$D_MISSING"

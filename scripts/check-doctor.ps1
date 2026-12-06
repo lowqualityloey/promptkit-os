@@ -65,6 +65,10 @@ function Emit {
 # (.clinerules/promptkit.md) or mdc-form cursor (.cursor/rules/promptkit.mdc)
 # install is not misread as an unreadable directory or a missing host.
 $hostIds = @('agents', 'claude', 'opencode', 'cursor', 'gemini', 'windsurf', 'copilot', 'cline', 'trae', 'aider')
+# Cursor can read both the legacy .cursorrules file and the modern
+# .cursor/rules/promptkit.mdc file. The installer writes one target, but doctor
+# audits both when both exist so a stale secondary block is never invisible.
+$cursorMdcRel = '.cursor/rules/promptkit.mdc'
 function Get-HostRelpath {
     param([string]$Id)
     switch ($Id) {
@@ -98,6 +102,24 @@ function Test-Block {
     try { $content = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop } catch { return $false }
     if ($null -eq $content) { return $false }
     return [bool]([regex]::IsMatch($content, '(?m)^[ \t]*<!-- PROMPTKIT_START -->[ \t\r]*$'))
+}
+
+# Engine stamp extraction is scoped to the managed block. Host prose can carry
+# an unrelated "Engine:" line; only the line between PROMPTKIT_START and
+# PROMPTKIT_END is authoritative for the version row and the stamp audit.
+function Get-HostBlockEngineLine {
+    param([string]$Path)
+    try { $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop) } catch { return '' }
+    $inBlock = $false
+    foreach ($line in $lines) {
+        if (-not $inBlock) {
+            if ($line -match '^[ \t]*<!-- PROMPTKIT_START -->[ \t\r]*$') { $inBlock = $true }
+            continue
+        }
+        if ($line -match '^[ \t]*<!-- PROMPTKIT_END -->[ \t\r]*$') { break }
+        if ($line -match '^[ \t]*Engine:') { return $line }
+    }
+    return ''
 }
 
 function Get-SedReplacementEscape {
@@ -187,15 +209,15 @@ foreach ($id in $hostIds) {
     if ([string]::IsNullOrEmpty($rel)) { continue }
     $path = Join-Path $kitRoot $rel
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-    try { $lines = Get-Content -LiteralPath $path } catch { continue }
-    foreach ($line in $lines) {
-        if ($line -match '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
+    $stampLine = Get-HostBlockEngineLine $path
+    if ([string]::IsNullOrEmpty($stampLine)) { continue }
+    if ($stampLine -match '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
+        if (-not [string]::IsNullOrWhiteSpace([string]$Matches[2])) {
             $stampVer = $Matches[1]
             $stampSha = $Matches[2]
             break
         }
     }
-    if (-not [string]::IsNullOrEmpty($stampVer)) { break }
 }
 
 # STATE.md engine stamp (fallback identity source for -Fix; never authoritative).
@@ -317,78 +339,6 @@ function Test-HostPathInRoot {
     return $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)
 }
 
-# --- Check 1: hosts -------------------------------------------------------
-# Enumerate the installer's host_file() map. A file that INSTALLED (exists) is
-# checked for the managed block; a file not present is SKIP(not installed) and
-# is never flagged MISSING. Declared mode scopes expectations: a Lite install
-# is not judged against Balanced-only workflow lists, so the only host-level
-# expectation is the managed directive block itself, identical for both modes.
-$installedHosts = [System.Collections.Generic.List[string]]::new()
-$seenRels = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-foreach ($id in $hostIds) {
-    $rel = Get-HostRelpath $id
-    if ([string]::IsNullOrEmpty($rel)) { continue }
-    # Several host ids can resolve to the same file (gemini -> AGENTS.md, issue
-    # #764). Report each target file once so the row list stays one row per file.
-    if (-not $seenRels.Add($rel)) { continue }
-    $path = Join-Path $kitRoot $rel
-    # Never write through a link (#848): a linked host file, a dangling link, or
-    # a linked parent directory is INCOMPLETE and stays byte-identical.
-    if (Test-HostPathSymlinked $rel) {
-        Emit "host:$rel" 'INCOMPLETE' 'host path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
-        $installedHosts.Add($rel)
-        continue
-    }
-    if (-not (Test-Path -LiteralPath $path)) {
-        if ($rel -eq 'AGENTS.md') {
-            Emit "host:$rel" 'MISSING' 'universal host file absent' 'Re-run the installer to create AGENTS.md'
-        } else {
-            Emit "host:$rel" 'SKIP(not installed)' 'host file not present' '-'
-        }
-        continue
-    }
-    # Defence in depth: even a link-free path must canonicalize under the
-    # project root before -Fix is allowed to append to it.
-    if (-not (Test-HostPathInRoot $path)) {
-        Emit "host:$rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
-        $installedHosts.Add($rel)
-        continue
-    }
-    $fileItem = Get-Item -LiteralPath $path -Force
-    if ($fileItem.PSIsContainer -or ($fileItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        Emit "host:$rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
-        $installedHosts.Add($rel)
-        continue
-    }
-    if (Test-Block $path) {
-        Emit "host:$rel" 'OK' 'managed directive block present' '-'
-    } elseif ($Fix) {
-        # The rendered block embeds the engine path, so a repair that cannot
-        # resolve it would write an unusable block. Verify first, write second.
-        if (-not (Test-EngineDirectiveUsable)) {
-            Emit "host:$rel" 'MISSING' "repaired block would reference a missing engine path ($engineRelpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
-        } else {
-            try { Repair-HostBlock $path } catch { }
-            if (-not (Test-Block $path)) {
-                Emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
-            } else {
-                Emit "host:$rel" 'OK' 'managed directive block re-emitted by --fix' '-'
-            }
-        }
-    } else {
-        Emit "host:$rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
-    }
-    $installedHosts.Add($rel)
-}
-
-# --- Check 2: version -----------------------------------------------------
-# Issue #545's six-state table (workflows/sync.md, Engine Version & Drift
-# Audit), implemented as read-only git comparisons. Map: ok->OK (covers a
-# current engine and one strictly ahead of upstream), behind(+n)->STALE(+n),
-# diverged->DIVERGED (neither side is an ancestor of the other), unknown->
-# SKIP(no engine stamp), shallow-or-offline->SKIP(shallow-or-offline),
-# not-a-git-install->SKIP(not-a-git-install). Tests run top-to-bottom, first
-# match wins.
 function Invoke-LocalGit {
     param([string]$Dir, [string[]]$GitArgs)
     try {
@@ -401,6 +351,252 @@ function Invoke-LocalGit {
     }
 }
 
+# Issue #880 split rule: GEMINI.md is a legitimate second host directive when
+# PROMPTKIT.md declares it with gemini-directive: GEMINI.md, or when adding the
+# managed block to AGENTS.md would exceed the documented 24,000-byte host cap.
+# The declaration is doctor-only: init still writes AGENTS.md and never
+# double-injects. -Fix never creates or rewrites GEMINI.md.
+$HostFileCapBytes = 24000
+$geminiRel = 'GEMINI.md'
+$geminiPath = Join-Path $kitRoot $geminiRel
+$geminiPresent = $false
+$geminiHasBlock = $false
+$geminiDeclared = $false
+$geminiSplitValid = $false
+try { $geminiItem = Get-Item -LiteralPath $geminiPath -Force -ErrorAction Stop } catch { $geminiItem = $null }
+if ($null -ne $geminiItem) { $geminiPresent = $true }
+if ($geminiPresent -and (Test-Path -LiteralPath $geminiPath -PathType Leaf) -and (Test-FileReadable $geminiPath) -and
+    (-not (Test-HostPathSymlinked $geminiRel)) -and (Test-HostPathInRoot $geminiPath) -and (Test-Block $geminiPath)) {
+    $geminiHasBlock = $true
+}
+$geminiDecl = ''
+try {
+    foreach ($line in @(Get-Content -LiteralPath $profilePath)) {
+        if ($line -match '^\s*gemini-directive:\s*(.+?)\s*$') {
+            $geminiDecl = ([string]$Matches[1]).Trim().Trim([char]0x60)
+        }
+    }
+} catch { $geminiDecl = '' }
+if ($geminiDecl -ieq 'GEMINI.md') { $geminiDeclared = $true }
+
+$agentsPath = Join-Path $kitRoot 'AGENTS.md'
+$agentsBytes = 0
+$agentsHasBlock = $false
+if ((Test-Path -LiteralPath $agentsPath -PathType Leaf) -and (Test-FileReadable $agentsPath)) {
+    try { $agentsBytes = [long](Get-Item -LiteralPath $agentsPath -Force).Length } catch { $agentsBytes = 0 }
+    if (Test-Block $agentsPath) { $agentsHasBlock = $true }
+}
+$geminiBlockBytes = 0
+if ($geminiHasBlock) {
+    try {
+        $geminiContent = Get-Content -LiteralPath $geminiPath -Raw -ErrorAction Stop
+        if ($geminiContent -match '(?ms)^[ \t]*<!-- PROMPTKIT_START -->[ \t\r]*$.*?^[ \t]*<!-- PROMPTKIT_END -->[ \t\r]*$') {
+            $geminiBlockBytes = [Text.Encoding]::UTF8.GetByteCount([string]$Matches[0])
+        }
+    } catch { $geminiBlockBytes = 0 }
+}
+$geminiSplitSize = $geminiHasBlock -and (-not $agentsHasBlock) -and (($agentsBytes + $geminiBlockBytes) -gt $HostFileCapBytes)
+$geminiSplitValid = $geminiHasBlock -and ($geminiDeclared -or $geminiSplitSize)
+
+# On-disk engine identity for the per-host stamp audit. This is read-only and
+# never changes the version row's reporting authority above.
+$script:diskSha = ''
+$script:diskVer = ''
+if (Test-Path -LiteralPath (Join-Path $engineDir '.git')) {
+    # A .git file marks a linked worktree, so accept either shape.
+    $script:diskSha = (([string]((Invoke-LocalGit -Dir $engineDir @('rev-parse', '--short', 'HEAD')) | Out-String))).Trim()
+    $script:diskVer = (([string]((Invoke-LocalGit -Dir $engineDir @('describe', '--tags', '--match', 'v[0-9]*')) | Out-String))).Trim()
+}
+if ([string]::IsNullOrEmpty($script:diskVer)) { $script:diskVer = $script:diskSha }
+
+function Invoke-HostStampAudit {
+    param([string]$Rel, [string]$Path)
+    $line = Get-HostBlockEngineLine $Path
+    if ([string]::IsNullOrEmpty($line) -or $line -notmatch '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
+        Emit "host:$Rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
+        return
+    }
+    $ver = [string]$Matches[1]
+    $sha = [string]$Matches[2]
+    if ([string]::IsNullOrWhiteSpace($sha)) {
+        Emit "host:$Rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
+        return
+    }
+    $diskDetail = if ([string]::IsNullOrEmpty($script:diskVer)) { "unknown ($($script:diskSha))" } else { "$($script:diskVer) ($($script:diskSha))" }
+    if (-not [string]::IsNullOrEmpty($script:diskSha)) {
+        if ($sha.StartsWith($script:diskSha, [StringComparison]::Ordinal) -or $script:diskSha.StartsWith($sha, [StringComparison]::Ordinal)) {
+            Emit "host:$Rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) matches on-disk $diskDetail" '-'
+        } else {
+            $null = Invoke-LocalGit -Dir $engineDir @('rev-parse', '--verify', '--quiet', "$sha^{commit}")
+            if ($script:gitStatus -ne 0) {
+                Emit "host:$Rel" 'DIVERGED' "host Engine stamp $ver ($sha) does not resolve to a commit in the engine repository (on-disk $diskDetail)" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+            } else {
+                $null = Invoke-LocalGit -Dir $engineDir @('merge-base', '--is-ancestor', $sha, 'HEAD')
+                if ($script:gitStatus -eq 0) {
+                    Emit "host:$Rel" 'STALE' "host Engine stamp $ver ($sha) is behind on-disk engine $diskDetail" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+                } else {
+                    Emit "host:$Rel" 'DIVERGED' "host Engine stamp $ver ($sha) is not an ancestor of on-disk engine $diskDetail" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+                }
+            }
+        }
+    } elseif (-not [string]::IsNullOrEmpty($stampSha)) {
+        if ($sha.StartsWith($stampSha, [StringComparison]::Ordinal) -or $stampSha.StartsWith($sha, [StringComparison]::Ordinal)) {
+            Emit "host:$Rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) matches the first installed host stamp" '-'
+        } else {
+            Emit "host:$Rel" 'DIVERGED' "host Engine stamp $ver ($sha) differs from the first installed host stamp ($stampSha) and no git engine is available to compare" 'Re-run the installer to refresh this host directive block; doctor never rewrites it'
+        }
+    } else {
+        Emit "host:$Rel" 'OK' "managed directive block present; Engine stamp $ver ($sha) (engine identity unavailable)" '-'
+    }
+}
+
+function Invoke-HostRelCheck {
+    param([string]$Rel)
+    $path = Join-Path $kitRoot $Rel
+    # Never write through a link (#848): a linked host file, a dangling link, or
+    # a linked parent directory is INCOMPLETE and stays byte-identical.
+    if (Test-HostPathSymlinked $Rel) {
+        Emit "host:$Rel" 'INCOMPLETE' 'host path is or contains a symlink' 'Replace the symlink with a regular directory and file inside the project root'
+        $installedHosts.Add($Rel)
+        return
+    }
+    if ($Rel -eq 'AGENTS.md' -and $geminiHasBlock) {
+        $agentsExists = Test-Path -LiteralPath $path
+        if ($agentsExists -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Test-FileReadable $path) -and (Test-Block $path)) {
+            Emit "host:$Rel" 'DIVERGED' 'GEMINI.md and AGENTS.md both carry the managed directive block' 'Remove the duplicate block from GEMINI.md, or remove the AGENTS.md block when a split is intended'
+            $installedHosts.Add($Rel)
+            return
+        }
+    }
+    if ($Rel -eq 'AGENTS.md' -and $geminiSplitValid) {
+        $agentsExists = Test-Path -LiteralPath $path
+        if ($agentsExists -and -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            Emit "host:$Rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+        } elseif ($agentsExists -and -not (Test-FileReadable $path)) {
+            Emit "host:$Rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+        } else {
+            Emit "host:$Rel" 'SKIP(intentional host split)' 'managed directive block lives in GEMINI.md (split declared or host cap reached)' '-'
+        }
+        $installedHosts.Add($Rel)
+        return
+    }
+    # -Fix must not append a second directive block when an unqualified
+    # GEMINI.md block already exists beside an AGENTS.md that has none. Report
+    # the conflict and leave AGENTS.md byte-identical.
+    if ($Rel -eq 'AGENTS.md' -and $Fix -and $geminiHasBlock -and -not $geminiSplitValid) {
+        $agentsExists = Test-Path -LiteralPath $path
+        if ($agentsExists -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Test-FileReadable $path) -and -not (Test-Block $path)) {
+            Emit "host:$Rel" 'DIVERGED' 'GEMINI.md carries a managed directive block but no valid split is declared; refusing to append a second block to AGENTS.md' 'Declare gemini-directive: GEMINI.md, remove the GEMINI.md block, or move the managed block to AGENTS.md manually'
+            $installedHosts.Add($Rel)
+            return
+        }
+    }
+    if ($Rel -eq 'GEMINI.md') {
+        $geminiExists = Test-Path -LiteralPath $path
+        if (-not $geminiExists) {
+            if ($geminiDeclared) {
+                Emit "host:$Rel" 'MISSING' 'declared host split file absent' 'Create GEMINI.md with the managed directive block, or remove the gemini-directive declaration'
+            }
+            return
+        }
+        if (-not (Test-HostPathInRoot $path)) {
+            Emit "host:$Rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
+            $installedHosts.Add($Rel)
+            return
+        }
+        $geminiFile = Get-Item -LiteralPath $path -Force
+        if ($geminiFile.PSIsContainer -or ($geminiFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not (Test-FileReadable $path)) {
+            Emit "host:$Rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+            $installedHosts.Add($Rel)
+            return
+        }
+        if (Test-Block $path) {
+            Invoke-HostStampAudit -Rel $Rel -Path $path
+        } elseif ($geminiDeclared) {
+            Emit "host:$Rel" 'MISSING' 'declared host split has no managed directive block' 'Add the managed directive block to GEMINI.md, or remove the gemini-directive declaration'
+        } else {
+            Emit "host:$Rel" 'SKIP(no managed block)' 'host file present without a managed directive block' '-'
+        }
+        $installedHosts.Add($Rel)
+        return
+    }
+    if (-not (Test-Path -LiteralPath $path)) {
+        if ($Rel -eq 'AGENTS.md') {
+            Emit "host:$Rel" 'MISSING' 'universal host file absent' 'Re-run the installer to create AGENTS.md'
+        } else {
+            Emit "host:$Rel" 'SKIP(not installed)' 'host file not present' '-'
+        }
+        return
+    }
+    # Defence in depth: even a link-free path must canonicalize under the
+    # project root before -Fix is allowed to append to it.
+    if (-not (Test-HostPathInRoot $path)) {
+        Emit "host:$Rel" 'INCOMPLETE' 'host path resolves outside the project root' 'Restore a regular host directive file inside the project root'
+        $installedHosts.Add($Rel)
+        return
+    }
+    $fileItem = Get-Item -LiteralPath $path -Force
+    if ($fileItem.PSIsContainer -or ($fileItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not (Test-FileReadable $path)) {
+        Emit "host:$Rel" 'INCOMPLETE' 'host file unreadable' 'Restore read access to the host directive file'
+        $installedHosts.Add($Rel)
+        return
+    }
+    if (Test-Block $path) {
+        Invoke-HostStampAudit -Rel $Rel -Path $path
+    } elseif ($Fix) {
+        # The rendered block embeds the engine path, so a repair that cannot
+        # resolve it would write an unusable block. Verify first, write second.
+        if (-not (Test-EngineDirectiveUsable)) {
+            Emit "host:$Rel" 'MISSING' "repaired block would reference a missing engine path ($engineRelpath/workflows/route.md)" 'Restore the engine workflows/ directory or re-run the installer'
+        } else {
+            try { Repair-HostBlock $path } catch { }
+            if (-not (Test-Block $path)) {
+                Emit "host:$Rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
+            } else {
+                Emit "host:$Rel" 'OK' 'managed directive block re-emitted by --fix' '-'
+            }
+        }
+    } else {
+        Emit "host:$Rel" 'MISSING' 'no PROMPTKIT_START block' 'Run the installer or pk:doctor --fix to re-emit the managed directive block'
+    }
+    $installedHosts.Add($Rel)
+}
+
+$installedHosts = [System.Collections.Generic.List[string]]::new()
+$auditRels = [System.Collections.Generic.List[string]]::new()
+$seenRels = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($id in $hostIds) {
+    $rel = Get-HostRelpath $id
+    if ([string]::IsNullOrEmpty($rel)) { continue }
+    # Several host ids can resolve to the same file (gemini -> AGENTS.md, issue
+    # #764). Report each target file once so the row list stays one row per file.
+    if (-not $seenRels.Add($rel)) { continue }
+    $auditRels.Add($rel)
+}
+if (($geminiPresent -or $geminiDeclared) -and $seenRels.Add('GEMINI.md')) {
+    $auditRels.Add('GEMINI.md')
+}
+$cursorMdcPath = Join-Path $kitRoot $cursorMdcRel
+$cursorMdcPresent = $false
+try {
+    $null = Get-Item -LiteralPath $cursorMdcPath -Force -ErrorAction Stop
+    $cursorMdcPresent = $true
+} catch { $cursorMdcPresent = $false }
+if ($cursorMdcPresent -and $seenRels.Add($cursorMdcRel)) {
+    $auditRels.Add($cursorMdcRel)
+}
+foreach ($rel in $auditRels) {
+    Invoke-HostRelCheck -Rel $rel
+}
+
+# --- Check 2: version -----------------------------------------------------
+# Issue #545's six-state table (workflows/sync.md, Engine Version & Drift
+# Audit), implemented as read-only git comparisons. Map: ok->OK (covers a
+# current engine and one strictly ahead of upstream), behind(+n)->STALE(+n),
+# diverged->DIVERGED (neither side is an ancestor of the other), unknown->
+# SKIP(no engine stamp), shallow-or-offline->SKIP(shallow-or-offline),
+# not-a-git-install->SKIP(not-a-git-install). Tests run top-to-bottom, first
+# match wins.
 function Resolve-Upstream {
     $null = Invoke-LocalGit -Dir $engineDir @('symbolic-ref', '-q', 'refs/remotes/origin/HEAD')
     if ($script:gitStatus -eq 0) {
