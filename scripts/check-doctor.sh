@@ -162,6 +162,9 @@ sed_replacement_escape() {
 
 # Engine stamp: first installed host directive carrying an `Engine: <ver> (<sha>)`
 # line. This is the reporting authority for the version row.
+# Parsed from a variable: a literal `=~` regex containing `)` inside a bracket
+# expression trips the Bash conditional parser.
+ENGINE_STAMP_RE='^[[:space:]]*Engine:[[:space:]]*([^[:space:]]+)[[:space:]]*\(([^[:space:])]+)\)'
 stamp_ver=""
 stamp_sha=""
 for id in $HOST_IDS; do
@@ -169,7 +172,7 @@ for id in $HOST_IDS; do
     path="$kit_root/$rel"
     [[ -f "$path" && -r "$path" ]] || continue
     stamp_line="$(grep -m1 -E '^[[:space:]]*Engine:' -- "$path" 2>/dev/null || true)"
-    if [[ -n "$stamp_line" && "$stamp_line" =~ ^[[:space:]]*Engine:[[:space:]]*([^[:space:]]+)[[:space:]]*\(([^\)]*)\) ]]; then
+    if [[ -n "$stamp_line" && "$stamp_line" =~ $ENGINE_STAMP_RE ]]; then
         stamp_ver="${BASH_REMATCH[1]}"
         stamp_sha="${BASH_REMATCH[2]}"
         break
@@ -321,7 +324,9 @@ gemini_split_valid=0
 if [[ -e "$gemini_path" || -L "$gemini_path" ]]; then
     gemini_present=1
 fi
-if [[ "$gemini_present" -eq 1 && -f "$gemini_path" && -r "$gemini_path" ]]; then
+if [[ "$gemini_present" -eq 1 && -f "$gemini_path" && -r "$gemini_path" ]] &&
+    ! host_path_has_symlink "$gemini_rel" &&
+    host_path_resolves_in_root "$gemini_path"; then
     if has_block "$gemini_path"; then
         gemini_has_block=1
     fi
@@ -383,7 +388,7 @@ fi
 audit_host_stamp() {
     local rel="$1" path="$2" line ver sha
     line="$(grep -m1 -E '^[[:space:]]*Engine:' -- "$path" 2>/dev/null || true)"
-    if [[ -z "$line" || ! "$line" =~ ^[[:space:]]*Engine:[[:space:]]*([^[:space:]]+)[[:space:]]*\(([^\)]*)\) ]]; then
+    if [[ -z "$line" || ! "$line" =~ $ENGINE_STAMP_RE ]]; then
         emit "host:$rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
         return 0
     fi

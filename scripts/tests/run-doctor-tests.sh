@@ -1630,6 +1630,38 @@ n28() {
     want_contains $'host:GEMINI.md\tOK'
 }
 
+# N29: an empty Engine SHA is not a match and must be INCOMPLETE.
+n29() {
+    local root
+    root="$(make_healthy n29 balanced)"
+    cat > "$root/CLAUDE.md" <<'EOF'
+<!-- PROMPTKIT_START -->
+## PromptKit OS
+Engine: v1.2.3 () - stamped at install time
+Lite - 6 workflows
+<!-- PROMPTKIT_END -->
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:CLAUDE.md\tINCOMPLETE'
+}
+
+# N30: a symlinked GEMINI.md never grants AGENTS.md an intentional-split SKIP.
+n30() {
+    local root sha
+    root="$(make_healthy n30 balanced)"
+    sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
+    write_host "$root" GEMINI.real.md "$sha"
+    ln -s "$root/GEMINI.real.md" "$root/GEMINI.md"
+    printf 'gemini-directive: GEMINI.md\n' >> "$root/PROMPTKIT.md"
+    printf '# Agent notes without a managed block\n' > "$root/AGENTS.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'host:GEMINI.md\tINCOMPLETE'
+    want_contains 'host path is or contains a symlink'
+    want_not_contains $'host:AGENTS.md\tSKIP(intentional host split)'
+}
+
 # H5: --fix verifies engine usability before touching the host file.
 h5() {
     local root before after
@@ -1723,6 +1755,8 @@ begin; n25; report 'N25 24,000-byte host-cap split -> AGENTS SKIP, GEMINI OK'
 begin; n26; report 'N26 declared split with duplicate blocks -> DIVERGED'
 begin; n27; report 'N27 host block without Engine stamp -> INCOMPLETE'
 begin; n28; report 'N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
+begin; n29; report 'N29 empty Engine SHA -> INCOMPLETE'
+begin; n30; report 'N30 symlinked GEMINI.md -> no intentional-split SKIP'
 
 printf 'Passed: %s | Failed: %s | Skipped: %s\n' "$PASS" "$FAIL" "$SKIPPED"
 [[ "$FAIL" -eq 0 ]] || exit 1

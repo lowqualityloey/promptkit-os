@@ -1677,6 +1677,35 @@ try {
     Want-Contains "host:AGENTS.md`tDIVERGED"
     Want-Contains "host:GEMINI.md`tOK"
     Report-Scenario 'N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
+
+    # N29: an empty Engine SHA is not a match and must be INCOMPLETE.
+    Begin-Scenario
+    $rootN29 = New-HealthyKit 'n29' 'balanced'
+    $blockN29 = "<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: v1.2.3 () - stamped at install time`nLite - 6 workflows`n<!-- PROMPTKIT_END -->`n"
+    [IO.File]::WriteAllText((Join-Path $rootN29 'CLAUDE.md'), $blockN29, $utf8)
+    Invoke-Doctor -Root $rootN29
+    Want-Status 1
+    Want-Contains "host:CLAUDE.md`tINCOMPLETE"
+    Report-Scenario 'N29 empty Engine SHA -> INCOMPLETE'
+
+    # N30: a symlinked GEMINI.md never grants AGENTS.md an intentional-split SKIP.
+    if ($script:SymlinkCapable) {
+        Begin-Scenario
+        $rootN30 = New-HealthyKit 'n30' 'balanced'
+        $shaN30 = Get-ShortSha (Join-Path $rootN30 '.promptkit')
+        Write-HostFile $rootN30 'GEMINI.real.md' $shaN30
+        New-Item -ItemType SymbolicLink -Path (Join-Path $rootN30 'GEMINI.md') -Target (Join-Path $rootN30 'GEMINI.real.md') -ErrorAction Stop | Out-Null
+        [IO.File]::AppendAllText((Join-Path $rootN30 'PROMPTKIT.md'), "gemini-directive: GEMINI.md`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $rootN30 'AGENTS.md'), "# Agent notes without a managed block`n", $utf8)
+        Invoke-Doctor -Root $rootN30
+        Want-Status 1
+        Want-Contains "host:GEMINI.md`tINCOMPLETE"
+        Want-Contains 'host path is or contains a symlink'
+        Want-NotContains "host:AGENTS.md`tSKIP(intentional host split)"
+        Report-Scenario 'N30 symlinked GEMINI.md -> no intentional-split SKIP'
+    } else {
+        Skip-Scenario 'N30 symlinked GEMINI.md (symlink creation unavailable on this platform)'
+    }
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

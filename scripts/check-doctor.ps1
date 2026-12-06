@@ -190,9 +190,11 @@ foreach ($id in $hostIds) {
     try { $lines = Get-Content -LiteralPath $path } catch { continue }
     foreach ($line in $lines) {
         if ($line -match '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
-            $stampVer = $Matches[1]
-            $stampSha = $Matches[2]
-            break
+            if (-not [string]::IsNullOrWhiteSpace([string]$Matches[2])) {
+                $stampVer = $Matches[1]
+                $stampSha = $Matches[2]
+                break
+            }
         }
     }
     if (-not [string]::IsNullOrEmpty($stampVer)) { break }
@@ -343,7 +345,8 @@ $geminiDeclared = $false
 $geminiSplitValid = $false
 try { $geminiItem = Get-Item -LiteralPath $geminiPath -Force -ErrorAction Stop } catch { $geminiItem = $null }
 if ($null -ne $geminiItem) { $geminiPresent = $true }
-if ($geminiPresent -and (Test-Path -LiteralPath $geminiPath -PathType Leaf) -and (Test-FileReadable $geminiPath) -and (Test-Block $geminiPath)) {
+if ($geminiPresent -and (Test-Path -LiteralPath $geminiPath -PathType Leaf) -and (Test-FileReadable $geminiPath) -and
+    (-not (Test-HostPathSymlinked $geminiRel)) -and (Test-HostPathInRoot $geminiPath) -and (Test-Block $geminiPath)) {
     $geminiHasBlock = $true
 }
 $geminiDecl = ''
@@ -400,6 +403,10 @@ function Invoke-HostStampAudit {
     }
     $ver = [string]$Matches[1]
     $sha = [string]$Matches[2]
+    if ([string]::IsNullOrWhiteSpace($sha)) {
+        Emit "host:$Rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
+        return
+    }
     $diskDetail = if ([string]::IsNullOrEmpty($script:diskVer)) { "unknown ($($script:diskSha))" } else { "$($script:diskVer) ($($script:diskSha))" }
     if (-not [string]::IsNullOrEmpty($script:diskSha)) {
         if ($sha.StartsWith($script:diskSha, [StringComparison]::Ordinal) -or $script:diskSha.StartsWith($sha, [StringComparison]::Ordinal)) {
