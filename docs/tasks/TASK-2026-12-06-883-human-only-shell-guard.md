@@ -9,8 +9,8 @@
 - **Ceremony Level**: `Level 2 (Controlled)`
 - **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/883`; `docs/ENFORCEMENT.md` §5e; `workflows/ship.md` Human-Only Remote Action Boundary
 - **Owner / Actor**: `DeepSeek Harness agent (lead)`
-- **Execution Scope**: `The promptkit-os checkout on branch fix/883-human-only-shell-guard, based on origin/main b65f0ed for lowqualityloey/promptkit-os`
-- **Approval Boundary**: `Local implementation, verification, and commits only. Push, pull request, merge, tag, release, and issue closure are not authorized without explicit human confirmation. The first host adapter is limited to Claude Code by explicit owner decision.`
+- **Execution Scope**: `The promptkit-os checkout on branch fix/883-human-only-shell-guard, rebased onto origin/main ae64129 (the merge of PR #887 / #885) for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, commits, branch push, pull-request creation, and CI observation, all explicitly authorized on 2026-12-06. Merge, tag, release, and issue closure remain unauthorized without explicit human confirmation. The first host adapter is limited to Claude Code by explicit owner decision.`
 - **Created**: `2026-12-06 04:56 UTC`
 
 ## Boundaries
@@ -38,7 +38,7 @@
   - `No auto-install through init.sh, init.ps1, package/bin/promptkit-os.js, or scripts/setup-assert-files.txt: the adapter is strictly opt-in (I3).`
   - `No change to any workflow body, ladder tier, host Live Runtime Fidelity tier, or the 11/3/0 tier distribution.`
   - `No weakening of any fixture rubric or gate to reach a green result.`
-  - `No push, pull request, tag, release, or issue closure; no AI attribution in commits.`
+  - `No merge, tag, release, or issue closure; no AI attribution in commits.`
 - **Dependencies**: `Issue #857 invocation gating supplies the single-implementation-plus-thin-forwarder pattern this guard follows and remains complementary: it narrows skill auto-selection, not raw shell. Issue #856 supplies the managed-block idempotency and fail-closed refusal shape. T1 invariant I3 governs default-install isolation.`
 - **Risk**: `A host hook can be bypassed by another tool, by editing the hook settings, or by a host that does not implement PreToolUse; the parser is best-effort and can be evaded by sufficiently unusual command construction. The design therefore does not claim a sandbox, labels every host without a shipped adapter advisory, and places the host gate inside a three-layer boundary whose second and third layers do not depend on the hook.`
 - **Verification Condition**: `Both fixture suites pass in both shells, the guard blocks every listed agent command shape and permits read-only inspection plus direct human execution, the installer lifecycle is byte-identical on re-run and refuses invalid state with exit 2, the default installers contain no reference to the guard, the documentation records the host capability matrix and non-claims, and every repository gate in the gate table exits 0.`
@@ -58,7 +58,7 @@
   - **Evidence**: `docs/ENFORCEMENT.md` §5e is titled `The human-only shell guard (Claude Code pilot)` and records the installer command/status table, blocked and allowed surface, parser limits, a matrix where only Claude Code ships an adapter and every other host is advisory, the three layers (host gate where supported; explicit human authorization with no spoofable environment variable; trusted release identity whose credentials the agent lacks, with the shared-credential caveat), and what the guard does not claim. `workflows/ship.md` adds the Human-Only Remote Action Boundary and states that the guard executes and authorizes nothing. `CHANGELOG.md` and `docs/BENCHMARKS.md` are restated consistently.
 - [x] **AC-5**: Both fixture suites are wired into CI on both operating systems, the repository contract is recorded, and all gates pass.
   - **Result**: Complete
-  - **Evidence**: `.github/workflows/ci.yml` runs the Bash guard harness after the Linux invocation-adapter step and the PowerShell guard harness after the Windows invocation-adapter step. The Bash suite reports 316 assertions and the native PowerShell suite reports 294 assertions, 0 failed; the Windows CI job runs the same harness and the repository gates in the table below pass. `docs/BENCHMARKS.md` anchors at `22f541b` with the full workflow set at 135,516 tok, `pk:ship` at 19,204/18,261 tok, and directives unchanged.
+  - **Evidence**: `.github/workflows/ci.yml` runs the Bash guard harness after the Linux invocation-adapter step and the PowerShell guard harness after the Windows invocation-adapter step. The Bash suite reports 316 assertions and the native PowerShell suite reports 294 assertions, 0 failed; the Windows CI job runs the same harness and the repository gates in the table below pass. `docs/BENCHMARKS.md` anchors at `4c4a398` with the full workflow set at 136,031 tok (135,097 from #885 plus 934 from #883), `pk:ship` at 19,204/18,261 tok, and directives unchanged.
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -66,7 +66,7 @@
 - **Soft Checkpoint**: `After the Bash and PowerShell fixture suites both pass.`
 - **Hard Checkpoint**: `Before the documentation and benchmark commits, so the recorded host matrix matches the shipped artifacts.`
 - **Event-Driven Checkpoints**: `A gate that cannot pass without weakening a fixture stops the work rather than being relaxed.`
-- **Stop Conditions**: `A gate that cannot pass without weakening a rubric; any request to push, open a pull request, or close an issue.`
+- **Stop Conditions**: `A gate that cannot pass without weakening a rubric; any request to merge, tag, release, or close an issue.`
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
@@ -75,7 +75,7 @@
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-06 04:56 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Await owner review of the local commits; push, pull request, and issue closure remain unauthorized.`
+- **Next Action**: `Watch the PR CI run to completion, then await explicit merge approval; merge, tag, release, and issue closure remain unauthorized.`
 
 ### Transition History
 
@@ -83,7 +83,9 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `N/A` | `planned` | `2026-12-06 04:56 UTC` | `DeepSeek Harness agent (lead)` | `Created` | `N/A` |
 | `planned` | `in_progress` | `2026-12-06 05:00 UTC` | `DeepSeek Harness agent (lead)` | `Implementation started` | `N/A` |
-| `in_progress` | `awaiting_review` | `2026-12-06 05:30 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; review fixes applied; gate table green` | `6222ee5`, `f3822d7`, `39885c3`, `7bd739d`, `ef11c5d`, `29974f8`, `22f541b`, `f43822a` |
+| `in_progress` | `awaiting_review` | `2026-12-06 05:30 UTC` | `DeepSeek Harness agent (lead)` | `All five acceptance criteria satisfied; review fixes applied; gate table green` | `pre-rebase series rebased as 5264848, 11ddc51, b23a8e1, d48e91a, 6ee0da9, 55daa9e, 4c4a398, 6839b9a` |
+| `awaiting_review` | `in_progress` | `2026-12-06 08:00 UTC` | `DeepSeek Harness agent (lead)` | `Rebase onto merged main and reconcile #885/#883 changelog and benchmark totals` | `ae64129` |
+| `in_progress` | `awaiting_review` | `2026-12-06 08:10 UTC` | `DeepSeek Harness agent (lead)` | `Rebase conflicts confined to CHANGELOG.md and docs/BENCHMARKS.md; combined full set 136,031 tok; gates green` | `77b86f0` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -101,8 +103,8 @@
   - `CHANGELOG.md`
   - `docs/BENCHMARKS.md`
   - `docs/tasks/TASK-2026-12-06-883-human-only-shell-guard.md`
-- **Scope Change Records**: `Owner Decision 1 (2026-12-06) limited the first shipped adapter to Claude Code and required every other host to remain advisory. No other scope change.`
-- **Checkpoint Records**: `Soft checkpoint after both fixture suites passed. Hard checkpoint before documentation: the host matrix was reconciled against the shipped adapter before staging.`
+- **Scope Change Records**: `Owner Decision 1 (2026-12-06) limited the first shipped adapter to Claude Code and required every other host to remain advisory. On 2026-12-06 the owner authorized branch push, PR creation, and CI observation while withholding merge, tag, release, and issue closure. No other scope change.`
+- **Checkpoint Records**: `Soft checkpoint after both fixture suites passed. Hard checkpoint before documentation: the host matrix was reconciled against the shipped adapter before staging. Rebase checkpoint: conflicts were confined to CHANGELOG.md and docs/BENCHMARKS.md; the combined full set measured 136,031 tok.`
 - **Handoff Records**: `None.`
 - **Verification Evidence**:
 
@@ -112,30 +114,32 @@
 | Guard fixtures (PowerShell, native) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-human-only-shell-guard-tests.ps1` | `HUMAN_ONLY_SHELL_GUARD_TESTS_PS|PASS|294 passed, 0 failed` |
 | Behavioral contract (Bash) | `bash scripts/tests/run-behavioral-contract-tests.sh` | `Passed: 1205 | Failed: 0` |
 | Behavioral contract (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-behavioral-contract-tests.ps1` | `Passed: 1205 | Failed: 0` |
-| Doctor fixtures (Bash) | `bash scripts/tests/run-doctor-tests.sh` | `Passed: 68 | Failed: 0 | Skipped: 0` |
-| Doctor fixtures (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1` | `Passed: 68 | Failed: 0 | Skipped: 0` |
-| Execution control (Bash) | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID|RECORDS=107|ROOT=.` |
-| Execution control (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-execution-control.ps1 -Root . -Strict` | `VALID|RECORDS=107|ROOT=.` |
+| Doctor fixtures (Bash) | `bash scripts/tests/run-doctor-tests.sh` | `Passed: 70 | Failed: 0 | Skipped: 0` |
+| Doctor fixtures (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1` | `Passed: 70 | Failed: 0 | Skipped: 0` |
+| Execution control (Bash) | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID|RECORDS=108|ROOT=.` |
+| Execution control (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-execution-control.ps1 -Root . -Strict` | `VALID|RECORDS=108|ROOT=.` |
 | Reference validation (Bash) | `bash scripts/validate-references.sh . --strict` | exit 0, all references valid |
 | Reference validation (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-references.ps1 -PromptKitDir . -Strict` | exit 0, all references valid |
 | Invocation manifest (Bash) | `bash scripts/validate-workflow-invocation.sh --root .` | `PASS|26 rows (5 user-only, 21 model-invocable)` |
 | Invocation manifest (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-workflow-invocation.ps1 -Root .` | `PASS|26 rows (5 user-only, 21 model-invocable)` |
 | Token budgets (Bash) | `bash scripts/measure-tokens.sh --strict` | `BALANCED|2383|2425|PASS`, `LITE|1440|1450|PASS` |
 | Token budgets (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/measure-tokens.ps1 -Strict` | `BALANCED|2383|2425|PASS`, `LITE|1440|1450|PASS` |
+| Full workflow set (Bash) | `bash scripts/measure-tokens.sh` and `bash scripts/measure-per-task-tokens.sh` | `~136031 tokens`; `pk:ship` 19,204/18,261 tok |
+| Turbo bounds (Bash) | `bash scripts/measure-turbo-overhead.sh` | `pk:ship` 21,837–38,658 tok, 1.14x–2.01x |
 | Changelog entry | `bash scripts/check-changelog-entry.sh --base origin/main --head HEAD` | `CHANGELOG_GATE|PASS|behavior-surface changes carry a CHANGELOG.md entry` |
 | AI attribution | `git log --format=%B origin/main..HEAD \| bash scripts/check-ai-attribution.sh --root . --stdin` | `AI_ATTRIBUTION\|SKIP\|host-default\|./PROMPTKIT.md` |
 | Shell lint | `shellcheck -S warning` over the changed Bash forwarders and harness | no findings |
 | PowerShell lint | `Invoke-ScriptAnalyzer` over the changed PowerShell files with `PSScriptAnalyzerSettings.psd1` | 0 findings |
 | Default-install isolation (I3) | `rg -n 'human-only-shell-guard' init.sh init.ps1 package/package.json package/bin/promptkit-os.js` | no match beyond none; fixtures assert the same |
 | Whitespace | `git diff --check` | exit 0 |
-- **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. No CI run was triggered: pushing is not authorized in this session.`
+- **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. This record is committed before the branch push; the PR CI run starts after the push, and its result is reported on the PR rather than claimed here.`
 - **Review Evidence**: `Pending.`
-- **Commit Evidence**: `6222ee5` (guard implementation, installer, fixtures, CI, and documentation), `f3822d7` (benchmark restatement), `39885c3` (platform-neutral absolute-settings fixture), `7bd739d` (initial record), `ef11c5d` (final evidence), `29974f8` (split-refspec and option-prefixed parser fixes plus regressions), `22f541b` (conservative deletion documentation), and `f43822a` (benchmark restatement for the final token total). This record is the ninth commit. Nothing is pushed.`
-- **Pull Request Evidence**: `Not authorized.`
+- **Commit Evidence**: `5264848` (guard implementation, installer, fixtures, CI, and documentation), `11ddc51` (benchmark restatement at the rebased guard commit), `b23a8e1` (platform-neutral absolute-settings fixture), `d48e91a` (initial record), `6ee0da9` (final evidence), `55daa9e` (split-refspec and option-prefixed parser fixes plus regressions), `4c4a398` (conservative deletion documentation), `6839b9a` (benchmark restatement for the combined 136,031-token total), and `77b86f0` (final local evidence). This record update is the final docs commit. Nothing is pushed yet.`
+- **Pull Request Evidence**: `Not opened yet. The branch is pushed after this commit and the PR is opened with Refs #883; no PR number exists at record commit time. Merge, tag, release, and issue closure are not authorized.`
 - **Release Evidence**: `Not authorized.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
-- **Changed-File Summary**: `14 files across nine commits: one shared checker and two forwarders, one installer and two forwarders, two fixture suites, one CI workflow, three documentation surfaces, the benchmark restatement, and this record.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 05:30 UTC`
+- **Changed-File Summary**: `14 files across ten commits: one shared checker and two forwarders, one installer and two forwarders, two fixture suites, one CI workflow, three documentation surfaces, the benchmark restatement, and this record.`
+- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 08:10 UTC`
 - **Completion Exception**: `None.`
