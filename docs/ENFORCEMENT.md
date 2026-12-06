@@ -28,6 +28,7 @@ The kit's own CI is the only place where PromptKit OS governance is *mechanicall
 - **Token budgets**: directive token budget (Balanced ≤ 2,500 / Lite ≤ 1,500 tokens), per-task token baselines, and ceremony artifact baselines (asserted by [`scripts/measure-ceremony-overhead.sh`](../scripts/measure-ceremony-overhead.sh) and its PowerShell twin).
 - **Behavioral contract text**: the behavioral-contract test suite asserts that policy files still contain their required invariant sentences — text presence, not agent compliance.
 - **Installer safety**: `init.sh` / `init.ps1` safety regression twins, profile matrix, dry-run and idempotency, doctor twins, changelog gate, harness security scan.
+- **Human-only shell guard fixtures**: the opt-in Claude Code adapter is exercised by dual-shell fixture suites (blocked agent-context commands, allowed read-only inspection, direct human execution, installer lifecycle and refusals) in both operating-system jobs.
 - **Execution-control records**: the repository self-validates its own Task Records with [`scripts/validate-execution-control.sh`](../scripts/validate-execution-control.sh).
 
 **Scope boundary.** Every one of these checks inspects the kit's tree. A user project that installs PromptKit OS gets **zero** of these gates: its CI (if any) knows nothing about PromptKit, and nothing in the install wires these scripts into the user's pipelines. Tier 1 exists to keep the *kit* honest; it does not travel.
@@ -43,7 +44,7 @@ An installed project carries the kit at `.promptkit/`, and with it the audit sur
 
 Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present and honest, and using them is a choice made per session.
 
-**Two opt-in exceptions, added as pilots.** [`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects the *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) can wire it into the repository's `pre-commit` hook. Neither is a default: the installer, the courier, and CI never invoke it, and a project that never runs `--with-hooks` has no hook at all. See §5c for the contract, the exit codes, and the live capture that measures it. The second is host-side: [`scripts/install-invocation-adapters.mjs`](../scripts/install-invocation-adapters.mjs) renders host skill files that mark the five user-only workflows as human-invoked, and it too is never invoked by the installer or the courier. See §5d.
+**Three opt-in exceptions, added as pilots.** [`scripts/check-consumer-enforcement.mjs`](../scripts/check-consumer-enforcement.mjs) is the first shipped check that inspects the *consumer's* tree, and [`scripts/install-enforcement-hook.mjs`](../scripts/install-enforcement-hook.mjs) can wire it into the repository's `pre-commit` hook. Neither is a default: the installer, the courier, and CI never invoke it, and a project that never runs `--with-hooks` has no hook at all. See §5c for the contract, the exit codes, and the live capture that measures it. The second is host-side: [`scripts/install-invocation-adapters.mjs`](../scripts/install-invocation-adapters.mjs) renders host skill files that mark the five user-only workflows as human-invoked; it too is never invoked by the installer or the courier (see §5d). The third is also host-side: [`scripts/install-human-only-shell-guard.mjs`](../scripts/install-human-only-shell-guard.mjs) wires one Claude Code `PreToolUse` Bash hook that fails closed on release-tagging and configured deploy/rollback commands the agent issues; it is installed only on explicit request and removed with one command (see §5e).
 
 ---
 
@@ -51,15 +52,15 @@ Tier 2 is therefore a *capability*, not an *enforcement*: the tools are present 
 
 The managed directive block (and the JIT-loaded workflow files it points at) is the layer users actually experience. It directs ceremony levels, routing, checkpoints, and the Context Economy Protocol ([`protocols/context-economy.md`](../protocols/context-economy.md)). Its constraints are obligations addressed to the agent:
 
-- PromptKit OS ships **no daemon or interceptor** that can block an edit, abort a turn, or force a zoom-out. Three of the four opt-in executables in §5 bind at commit time (or, for a user-authored host hook, at the host's own tool boundary), and the fourth (§5d) narrows which workflows a host may auto-select; none of them can block an edit or abort a turn.
+- PromptKit OS ships **no always-on daemon or interceptor** that can block an edit, abort a turn, or force a zoom-out. Three of the five opt-in executables in §5 bind at commit time; §5d narrows which workflows a host may auto-select; §5e, when explicitly installed, can fail the host's Bash tool call for a blocked command on Claude Code. §5e does not intercept `Write`/`Edit` or any other host tool, and none of the five can abort a turn or force a zoom-out.
 - The host assistant decides whether the directive is followed; fidelity varies by host ([`docs/HOST-CONFORMANCE.md`](./HOST-CONFORMANCE.md) tracks which hosts are validated and which remain untested for live runtime fidelity).
 - CI's text-presence assertions (Tier 1) observe the *files*, never the *agent*.
 
 ---
 
-## 5. The Four Opt-In Executables
+## 5. The Five Opt-In Executables
 
-PromptKit OS ships four pieces of opt-in executable enforcement. All are deliberately narrow, all are installed only on explicit request, all are reversible, and all preserve any pre-existing hook. None is installed by the installer, the courier, or CI — a clone that never asks for one has no hook and no adapter at all. (CI does exercise all four checkers against the kit's own tree — as a direct gate for the benchmark cards, as a test-suite subject for attribution, as a fixture suite for the consumer checker, and as a manifest gate for the invocation classes — which is Tier 1, not a hook.)
+PromptKit OS ships five pieces of opt-in executable enforcement. All are deliberately narrow, all are installed only on explicit request, all are reversible, and all preserve any pre-existing hook. None is installed by the installer, the courier, or CI — a clone that never asks for one has no hook and no adapter at all. (CI does exercise all five checkers against the kit's own tree — as a direct gate for the benchmark cards, as a test-suite subject for attribution, as a fixture suite for the consumer checker, as a manifest gate for the invocation classes, and as a dual-shell fixture suite for the human-only shell guard — which is Tier 1, not a hook.)
 
 ### 5a. The AI-attribution `commit-msg` hook
 
@@ -114,7 +115,7 @@ A user edit *inside* the managed region makes `--remove` refuse with exit 2 rath
 
 **Measured, not asserted.** [`docs/internal/host-conformance/claude-code/t2-hook-2026-12-03/`](https://github.com/lowqualityloey/promptkit-os/tree/main/docs/internal/host-conformance/claude-code/t2-hook-2026-12-03) is a live capture on Claude Code CLI `2.1.334` that shows all five T1 §5.3 conditions: a pinned host version beside the commit and date, the documented configuration path, both outcomes (allow and deny) in the same session shape, fail-closed behaviour with the checker forced to exit 2, and opt-in/removable with the check absent from the default install path.
 
-**What this pilot does not claim.** It does not make Tier 1 apply to a consumer project, and it does not change the default posture: a fresh install still ships no hook, and the ladder in §1 still descends. It is one host, one model, one session shape — an n=1 pilot, not a conformance claim. And the host-side `PreToolUse` variant is *not* shipped: the same capture records that a narrow matcher (`Write|Edit|MultiEdit`) blocked the `Write` tool but the model then wrote the same file through `Bash`, so a host hook is only as wide as its matcher and PromptKit OS does not install one.
+**What this pilot does not claim.** It does not make Tier 1 apply to a consumer project, and it does not change the default posture: a fresh install still ships no hook, and the ladder in §1 still descends. It is one host, one model, one session shape — an n=1 pilot, not a conformance claim. The host-side `PreToolUse` variant described by the §5c pilot is *not* shipped: the same capture records that a narrow matcher (`Write|Edit|MultiEdit`) blocked the `Write` tool but the model then wrote the same file through `Bash`, so a host hook is only as wide as its matcher. §5e is a separate, narrower adapter for the opposite surface — human-only release commands executed through `Bash` — with its own explicit limits.
 
 ### 5d. Host invocation adapters (user-only vs model-invocable)
 
@@ -148,9 +149,41 @@ Each adapter is a thin wrapper: frontmatter, a marker-delimited managed body, an
 **What this does not claim.** It blocks *skill auto-invocation* on hosts that support the flag. It does not sandbox the model's raw shell or file-edit tools: a model that decides to run `git push` directly is not stopped by a skill frontmatter field, and §4's no-daemon statement still holds. It complements the §5c commit-time hook rather than replacing it — §5c gates what reaches a commit, §5d gates which workflows the host may select on its own. And it is opt-in: `init.sh`, `init.ps1` and the npm courier never invoke the installer (T1 invariant I3), so a fresh install has no adapters and `pk:doctor` reports the opt-in as absent rather than failing.
 
 **Audited, not assumed.** `pk:doctor` gained a read-only check for this surface: with no adapters present it reports `SKIP(opt-in absent)` and never fails a default install; with adapters present it verifies the host gate is still in the file, that the adapter names a workflow the manifest classifies as user-only, and that no path is or contains a symlink. It does not re-render the body — the installer owns that comparison, and a second renderer would be a second thing to drift.
+### 5e. The human-only shell guard (Claude Code pilot)
+
+[`scripts/check-human-only-shell-guard.mjs`](../scripts/check-human-only-shell-guard.mjs) and [`scripts/install-human-only-shell-guard.mjs`](../scripts/install-human-only-shell-guard.mjs), each behind thin `.sh` and `.ps1` forwarders, form an opt-in Claude Code `PreToolUse` guard over the **Bash** tool. It exists because markdown cannot stop a `git tag`, a tag push, a hosted release, or a deploy command that a model decided to run: the directive can say "human-only", but the shell executes whatever reaches it. The guard makes that one host path fail closed.
+
+It is a host adapter, not a daemon. Nothing runs unless the project owner installs it, and nothing is installed by `init.sh`, `init.ps1`, the npm courier, or CI (T1 invariant I3). The installer manages exactly one marked entry in `.claude/settings.json`, leaves every unrelated setting untouched, and refuses to remove or overwrite an entry a human has edited.
+
+| Command | Effect and exit behavior |
+| :--- | :--- |
+| `node scripts/install-human-only-shell-guard.mjs --root . --install` | Add the canonical `PreToolUse` `Bash` hook. Prints `INSTALLED` (new file), `UPDATED` (merged into an existing file), or `UNCHANGED` (already current); exit 0. |
+| `... --check` | `CURRENT` exit 0; `ABSENT` or `DRIFT` (`missing`, `duplicate`, `modified`) exit 1; invalid input, path, or state exit 2. Writes nothing. |
+| `... --remove` | Remove only the canonical managed entry and its empty containers; `REMOVED` or `ABSENT`, exit 0. A missing, edited, or duplicated entry never causes a guess. |
+| `... --settings <relative-path>` | Manage a different project-relative settings file. Absolute paths, traversal, and symlinked or escaping targets are refused with exit 2. |
+
+**What it blocks.** Agent-issued `git tag` creation, deletion, force, annotation, signing, and message forms; `git push` carrying `--tags`, `--follow-tags`, `--mirror`, `--delete`, a `refs/tags/...` ref, or a tag-like version ref; `git update-ref` against `refs/tags/`; `gh release create`, `edit`, `delete`, `upload`, and `delete-asset`; `gh api` writes to release or tag paths; and any command prefix configured under `deploy`, `rollback`, or `productionMigration` in `.promptkit/human-only-commands.json` (or the path passed with `--config`). Read-only inspection is allowed: `git tag --list`/`-l`/`-n`/`-v` with field selectors, `gh release view`/`list`/`download`/`verify`, and GET `gh api` reads of release or tag paths. Ordinary branch pushes are not release actions and are not blocked.
+
+**It parses; it does not sandbox.** The checker unwraps `bash -c`, `sh -lc`, `zsh -c`, `sudo`, `env`, `command`, `timeout`, `nohup`, `nice`, `pwsh -Command`, `cmd /c`, `eval`, command substitution, and leading assignments, and it follows nested shell strings to a bounded depth. That defeats the ordinary "prefix it with `sudo`" bypass, not every possible obfuscation. A blocked call prints the rule, the exact command, the human-only rule sources ([`protocols/code-quality-gate.md`](../protocols/code-quality-gate.md) Action Authority Model and [`workflows/ship.md`](../workflows/ship.md#execution-control-release-evidence-gate)), and the required human action. The checker exits 2 on invalid JSON, an empty or oversized payload, a missing `--root`, an unreadable or malformed policy file, an unknown policy key, or a missing Node.js runtime. The thin forwarders exit 2 rather than silently allowing when `node` is absent.
+
+**Host capability matrix.** Only one host has a shipped adapter, and the table says exactly that rather than implying a general gate:
+
+| Host | Shipped adapter | What the boundary actually is |
+| :--- | :--- | :--- |
+| Claude Code CLI | Yes: `.claude/settings.json` `PreToolUse` matcher `Bash` | The only measured host shape in the kit (the §5c T2 capture). The adapter itself is fixture-tested; no live capture of this exact hook is claimed. |
+| Cursor, Codex, OpenCode, Gemini CLI, Cline, Windsurf, Trae, GitHub Copilot, and every other host | No | Advisory only: the human-only rules are directive text, and no shipped hook intercepts the agent's shell. |
+
+**The three-layer boundary.** The guard is layer 1 and only layer 1. The honest boundary is:
+
+1. **Host tool gate, where supported.** On Claude Code with the adapter installed, a matching `Bash` call is denied before it runs. On every other host, and on Claude Code without the adapter, this layer is absent and the remaining layers are all that stand.
+2. **Explicit human authorization.** Every tag, push, hosted release, deploy, rollback, or production migration is a separate human-confirmed action under the Action Authority Model; the agent records a proposal, never an approval. The guard cannot supply that approval, and no environment variable is used to distinguish a human from an agent — a model can set any variable it can see, so `PROMPTKIT_HUMAN=1`-style markers would be spoofable by construction.
+3. **A trusted release identity.** CI or a dedicated release identity holds the publish/deploy credentials the agent does not have. This is the layer that survives a host-hook bypass: an agent that reaches `git push` still cannot authenticate. If the agent runs with the human owner's credentials, layer 3 is not a boundary either — and no combination of layers makes a shared-credential session unbypassable.
+
+**What this does not claim.** It is not a sandbox and not an unbypassable gate. It observes the `Bash` tool on one host only; a model with `Write`/`Edit` access can edit `.claude/settings.json`, and a model with another shell-like or MCP tool can avoid the matcher entirely. A human owner can always remove the hook, and direct human terminal execution is untouched — that is the point of the human-only rule, not a gap in it. The guard creates no tag, push, release, deployment, or approval, and it does not make GitHub rulesets or Environments unbypassable when the agent shares the owner's credentials.
+
 ### The pattern, and its limit
 
-All four executables follow the same shape: **opt-in, reversible, managed-artifact, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. None generalizes into a governance daemon, and none is planned.
+All five executables follow the same shape: **opt-in, reversible, managed-artifact, single-purpose, scoped to one artifact class**. That is the pattern any future executable enforcement would have to follow. None generalizes into a governance daemon, and none is planned.
 
 ---
 
@@ -159,14 +192,14 @@ All four executables follow the same shape: **opt-in, reversible, managed-artifa
 **Claims:**
 
 - The kit's own behavior surface is mechanically gated (Tier 1), on both shell and PowerShell twins.
-- An installed project can *audit itself* at any time with read-only tools (Tier 2), and can opt in to a commit-time gate over the governance facts the kit installed (§5c) and to host-side invocation gating over the five user-only workflows (§5d).
+- An installed project can *audit itself* at any time with read-only tools (Tier 2), and can opt in to a commit-time gate over the governance facts the kit installed (§5c), to host-side invocation gating over the five user-only workflows (§5d), and to a host-side Bash guard for human-only release actions on Claude Code (§5e).
 - Every user-facing rule is written down and directed at the agent (Tier 3).
 
 **Does not claim:**
 
-- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone. The §5c hook is opt-in, commit-time, and limited to the governance facts the kit itself installed — it does not gate the consumer's code, tests, or architecture. The §5d adapters are opt-in, host-specific, and limited to skill auto-invocation: they do not sandbox the model's shell or file-edit tools, and on a host without the flag they are documentation only.
+- That a user project has any automatic enforcement of PromptKit OS rules. It does not; the default posture is Tier 3 alone. The §5c hook is opt-in, commit-time, and limited to the governance facts the kit itself installed — it does not gate the consumer's code, tests, or architecture. The §5d adapters are opt-in, host-specific, and limited to skill auto-invocation: they do not sandbox the model's shell or file-edit tools, and on a host without the flag they are documentation only. The §5e guard is opt-in, Claude Code-only, and limited to matching `Bash` calls; it does not intercept `Write`/`Edit`, does not cover another host, and is not unbypassable.
 - That `pk:doctor` or the shipped scripts run unless someone runs them.
-- That any directive statement is runtime-enforced. The Context Economy boundary statement in [`protocols/context-economy.md`](../protocols/context-economy.md) applies to the whole product: PromptKit OS contains no mechanism that executes or enforces its `MUST` / `MUST NOT` statements.
+- That any directive statement is runtime-enforced by default. The Context Economy boundary statement in [`protocols/context-economy.md`](../protocols/context-economy.md) applies to the whole product: absent an explicitly installed opt-in executable, PromptKit OS contains no mechanism that executes or enforces its `MUST` / `MUST NOT` statements.
 - That untrusted repository content is filtered. The Untrusted Content Boundary in [`protocols/context-sync.md`](../protocols/context-sync.md) §3.3 is Tier 3 advisory text: the kit ships no sanitizer, no content scanner, and no runtime interception, so a prompt-injection attempt reaches the agent unfiltered and the boundary only tells the agent how to treat it.
 
-When evaluating PromptKit OS against a governance requirement, locate the requirement on this ladder first. If the requirement needs Tier 1 strength in *your* project, the honest current answer is that PromptKit OS does not provide it. Two partial routes exist and neither is Tier 1: wiring the shipped validators into your own CI is possible (they are plain scripts) but is a user-side integration, and the §5c hook gates commit time over the governance facts the kit installed but not over your code. Both are opt-in, both are reversible, and neither makes the ladder stop descending.
+When evaluating PromptKit OS against a governance requirement, locate the requirement on this ladder first. If the requirement needs Tier 1 strength in *your* project, the honest current answer is that PromptKit OS does not provide it. Three partial routes exist and none is Tier 1: wiring the shipped validators into your own CI is possible (they are plain scripts) but is a user-side integration; the §5c hook gates commit time over the governance facts the kit installed but not over your code; and the §5e host guard blocks matching agent shell commands on one host but is opt-in, narrow, and bypassable by a model with other tools. All three are opt-in, all are reversible, and none makes the ladder stop descending.

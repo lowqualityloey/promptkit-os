@@ -187,6 +187,28 @@ Before Step 3, record the execution evidence needed by the release evaluation:
 - Record host/timer limitations and any execution-control validator result as evidence only. A passing validator or CI job cannot approve a version or authorize a tag, hosted release, publication, deployment, or rollback.
 - Release Coordinator approval remains explicit and separate. Steps 3-5 below prepare proposals, verification plans, and records; executing tag, push, deployment, or rollback commands remains human-only (see Action Authority Model in `protocols/code-quality-gate.md`). Every approval request to the Release Coordinator renders the Decision Card per the Human Decision & Question Comprehensibility Contract in `protocols/code-quality-gate.md` (Type D — always human, card required).
 
+### Human-Only Remote Action Boundary
+
+The Action Authority Model in [`protocols/code-quality-gate.md`](../protocols/code-quality-gate.md) makes tag, push, hosted-release, deploy, rollback, and production-migration execution human-only. `pk:ship` prepares the candidate, evidence, and exact proposed commands; it never executes them. This section states what can mechanically support that boundary and what remains advisory.
+
+**The opt-in shell guard.** The kit ships one host adapter for the narrowest high-risk surface — an agent-issued release command over the `Bash` tool on Claude Code. It is never installed by `init.sh`, `init.ps1`, or the npm courier, and it is fully reversible:
+
+```bash
+node scripts/install-human-only-shell-guard.mjs --root . --install   # INSTALLED | UPDATED | UNCHANGED
+node scripts/install-human-only-shell-guard.mjs --root . --check     # CURRENT exit 0; ABSENT/DRIFT exit 1; invalid state exit 2
+node scripts/install-human-only-shell-guard.mjs --root . --remove    # REMOVED | ABSENT
+```
+
+When installed, a matching `Bash` call is denied before it runs: `git tag` write forms, tag or release/code pushes, `git update-ref refs/tags/...`, `gh release create|edit|delete|upload|delete-asset`, `gh api` release/tag writes, and configured `deploy`/`rollback`/`productionMigration` prefixes in `.promptkit/human-only-commands.json`. Read-only inspection (`git tag --list`, `gh release view`, GET `gh api` reads) and ordinary branch pushes are allowed. A blocked call names the rule and the exact human action. The checker fails closed with exit 2 on invalid JSON, an empty or oversized payload, a missing root, an unreadable policy, an unknown policy key, or a missing Node.js runtime; the thin `.sh`/`.ps1` forwarders also exit 2 when `node` is absent. The full command surface, fixture coverage, parser limits, and host capability matrix are in [`docs/ENFORCEMENT.md`](../docs/ENFORCEMENT.md#5e-the-human-only-shell-guard-claude-code-pilot).
+
+**Three layers, and only one is a hook.**
+
+1. **Host tool gate, where supported.** On Claude Code with the guard installed, a matching `Bash` call is blocked. Every other host is advisory: no shipped hook intercepts its shell. The guard does not intercept `Write`/`Edit`, and a model can edit `.claude/settings.json` or use another tool; it is not a sandbox.
+2. **Explicit human authorization.** Each remote action remains a separate human-confirmed decision with a Decision Card. The guard cannot supply that approval, and no environment variable may distinguish a human from an agent — a model can set any variable it can see, so `PROMPTKIT_HUMAN=1`-style markers would be spoofable by construction.
+3. **A trusted release identity.** CI or a dedicated release identity holds the publish/deploy credentials the agent does not have. This is the layer that survives a host-hook bypass; if the agent shares the human owner's credentials, it is not a boundary either, and no combination of layers makes a shared-credential session unbypassable.
+
+**What this does not change.** The guard executes nothing and authorizes nothing. It does not create a tag, push, release, deployment, or approval, and a `--check` result is evidence only, not release authority. Release Coordinator approval, the Pattern C audit, and the execution-control release evidence gate above remain the record of the decision. The guard makes one host path fail closed when the owner opts in; it does not make GitHub rulesets or Environments unbypassable, and direct human terminal execution is intentionally untouched.
+
 ### Pattern C Release Evidence Audit
 
 Before Release Coordinator review, a Pattern C **evidence audit** verifies checklist claims:
