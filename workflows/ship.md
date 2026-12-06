@@ -254,6 +254,18 @@ Record expected results and pass thresholds now; the human-authorized deploy and
 2. Draft the release record in `./docs/releases/` with revision, verification evidence, and sign-off status. Committing follows `pk:commit` with human confirmation — drafting the record does not approve the release.
 3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green.
 
+#### Consumer Release Status Manifest (consumer repositories only)
+
+A consumer repository may keep one machine-readable status projection at `docs/releases/<version>.json`. It records the lifecycle (`candidate` → `approved` → `tagged` → `published`), version, tag, commit SHA, CI run, source and mirror URLs, asset path/size/SHA-256, approval reference, and the Markdown files that project the same status.
+
+- The Markdown release record remains the authoritative evaluation and approval record. The manifest is a reconciled status projection; it never approves, tags, publishes, deploys, or rewrites a historical release record.
+- Every path in `status_owners` must carry exactly one `<!-- RELEASE-STATUS:START -->` / `<!-- RELEASE-STATUS:END -->` block whose `version`, `tag`, `commit`, `status`, `asset_size_bytes`, and `asset_sha256` agree with the manifest. Refresh a block with `--print-block` (`-PrintBlock`), then validate; do not hand-edit one owner out of agreement.
+- Validate before closeout with the installed twin, for example `bash .promptkit/scripts/validate-release-manifest.sh --root .` or `pwsh -NoProfile -File .promptkit/scripts/validate-release-manifest.ps1 -Root .`. A source checkout uses `scripts/...`. Exit `0` is `VALID`; exit `1` is a manifest or owner mismatch; exit `2` is usage, discovery, or JSON parse failure. The validator is read-only and offline.
+- Archive the `VALID|MANIFEST=...|STATUS=...|OWNERS=n` line with the release evidence. A pass proves internal consistency only; it is not approval and cannot authorize a remote action.
+- PromptKit OS's own kit releases are out of scope: they remain governed by their Markdown records under `docs/releases/` and `scripts/validate-release-records.{sh,ps1}`. Do not add a manifest to those records.
+
+The schema, lifecycle field rules, output contract, and fixtures are in [`docs/specs/issue-884-release-status-manifest.md`](../docs/specs/issue-884-release-status-manifest.md).
+
 ---
 
 ## Anti-Patterns to Avoid
