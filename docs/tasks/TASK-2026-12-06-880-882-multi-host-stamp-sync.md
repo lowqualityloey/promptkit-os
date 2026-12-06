@@ -1,0 +1,144 @@
+# Task Record: Issues #880 and #882 — Audit every host stamp and honor intentional GEMINI.md splits
+
+<a id="TASK-2026-12-06-880-882-multi-host-stamp-sync"></a>
+
+## Identity
+- **Record Type**: `Task Record`
+- **Record Form**: `Lite`
+- **Task ID**: `TASK-2026-12-06-880-882-multi-host-stamp-sync`
+- **Ceremony Level**: `Level 2 (Controlled)`
+- **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/880`; `https://github.com/lowqualityloey/promptkit-os/issues/882`; `workflows/sync.md`; `workflows/doctor.md`
+- **Owner / Actor**: `DeepSeek Harness agent (lead)`
+- **Execution Scope**: `The promptkit-os checkout on branch fix/880-882-multi-host-stamp-sync, cut from origin/main b4f47c0 (the merge of PR #888 / #883), for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, and commits authorized on 2026-12-06. Branch push, pull-request creation, merge, tag, release, and issue closure remain unauthorized without explicit human confirmation.`
+- **Created**: `2026-12-06 10:00 UTC`
+
+## Boundaries
+- **Objective**: `Make pk:doctor audit the Engine stamp of every installed host directive instead of stopping at the first readable file, recognise an intentional GEMINI.md split without reverting the #764 one-block AGENTS.md default or double-injecting, and align the sync documentation with the full supported host set and project runtime pins.`
+- **In Scope**:
+  - `scripts/check-doctor.sh`
+  - `scripts/check-doctor.ps1`
+  - `scripts/tests/run-doctor-tests.sh`
+  - `scripts/tests/run-doctor-tests.ps1`
+  - `scripts/tests/run-behavioral-contract-tests.sh`
+  - `scripts/tests/run-behavioral-contract-tests.ps1`
+  - `workflows/sync.md`
+  - `workflows/doctor.md`
+  - `workflows/test.md`
+  - `templates/project-profile-template.md`
+  - `docs/HOST-CONFORMANCE.md`
+  - `docs/specs/issue-547-pk-doctor.md`
+  - `CHANGELOG.md`
+  - `docs/BENCHMARKS.md`
+  - `docs/tasks/TASK-2026-12-06-880-882-multi-host-stamp-sync.md`
+- **Explicit Non-Goals**:
+  - `No redesign of Execution State and no migration of existing Task Record schemas.`
+  - `No change to the #764 default: a normal install keeps the managed block in AGENTS.md only and GEMINI.md is not injected.`
+  - `No automatic rewrite of GEMINI.md or PROMPTKIT.md; --fix repairs the missing AGENTS.md block only and refuses invalid paths.`
+  - `No new Node.js requirement in init.sh, init.ps1, check-doctor.sh, check-doctor.ps1, run-behavioral-eval.sh, or run-behavioral-eval.ps1.`
+  - `No rewrite of the six-state version-drift table, the doctor vocabulary, or the host Live Runtime Fidelity tiers.`
+  - `No weakening of a fixture or gate to reach a green result.`
+  - `No branch push, pull request, merge, tag, release, or issue closure.`
+- **Dependencies**: `Issue #764 fixes the default one-block AGENTS.md layout. Issue #885 supplies the coverage vocabulary used elsewhere in the doctor. The split declaration is read from PROMPTKIT.md; the 24,000-byte cap is measured with wc -c in Bash and .Length in PowerShell, never with GNU stat.`
+- **Risk**: `A split heuristic can misclassify a stale GEMINI.md as intentional, and a broadened audit can turn previously green installs red. The implementation therefore requires either an explicit PROMPTKIT.md declaration or a measured cap overrun, audits the GEMINI.md block itself rather than trusting the declaration alone, rejects any duplicate block, and leaves every ordinary single-host install unchanged.`
+- **Verification Condition**: `Every installed host file is audited; a declared or cap-triggered split with a current GEMINI.md stamp passes while a stale split fails; a declared or undeclared duplicate block is DIVERGED; the #764 default remains one AGENTS.md block; --fix never writes GEMINI.md; both doctor suites and both behavioral suites pass in both shells; and every required repository gate in the table below passes, with only the baseline shell-lint warnings and a host-default AI-attribution skip noted there.`
+
+## Acceptance Criteria
+- [x] **AC-1**: Every installed host directive is audited instead of the first match, with `OK`, `STALE`, `DIVERGED`, and `INCOMPLETE` states and no early break.
+  - **Result**: Complete
+  - **Evidence**: `scripts/check-doctor.sh` and `scripts/check-doctor.ps1` build one deduplicated list from the ten supported host files plus `GEMINI.md` when present or declared, then call one shared row function per file. Each managed block reads its first `Engine:` line; the same commit is `OK`, an ancestor is `STALE`, a non-ancestor or unresolvable commit is `DIVERGED`, and a missing or malformed stamp is `INCOMPLETE`. Details name the host stamp and the on-disk version/SHA; remediation says to re-run the installer and never rewrites the host file. The old first-match break is gone. Fixtures N22, N24, N25, N26, and N27 cover a stale or divergent secondary host and a host block with no stamp.
+- [x] **AC-2**: An intentional `GEMINI.md` split passes without reverting the #764 default or double-injecting; stale splits fail and duplicates are rejected.
+  - **Result**: Complete
+  - **Evidence**: A split is recognised only when `GEMINI.md` carries the managed block and either `PROMPTKIT.md` declares `gemini-directive: GEMINI.md` (leading/trailing whitespace, surrounding backticks, and case tolerated) or an unblocked `AGENTS.md` plus the `GEMINI.md` block exceed `HOST_FILE_CAP_BYTES=24000` (Bash `wc -c`; PowerShell `.Length` and UTF-8 byte count). Under a valid split `AGENTS.md` reports `SKIP(intentional host split)` and `GEMINI.md` is audited. Both files carrying the block report `DIVERGED` with remediation to remove one copy, whether declared or undeclared. A declared-but-absent `GEMINI.md` reports `MISSING`; `--fix` never writes `GEMINI.md`. The default #764 layout (one block in `AGENTS.md`, none in `GEMINI.md`) is unchanged and not double-injected. Fixtures N23–N26 and N28 cover declaration variants, the cap path, a stale split, and a duplicate.
+- [x] **AC-3**: The sync documentation lists the full supported host set, audits every stamp, reads project runtime pins, and treats legacy-partial intake as incomplete rather than broken.
+  - **Result**: Complete
+  - **Evidence**: `workflows/sync.md` Step 1 lists `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/rules.md`, `.cursorrules` (or `.cursor/rules/promptkit.mdc`), `.clinerules/promptkit.md` (or `.clinerules`), `.windsurfrules`, `.traerules`, `.github/copilot-instructions.md`, and `CONVENTIONS.md`, and Comparison (a) emits one line per installed file instead of the first match. The profile audit reads `.nvmrc`, `.node-version`, `package.json#engines`, `go.mod`, `rust-toolchain.toml`, and `.python-version` instead of the shell global `node -v`; `intake-status: legacy-partial` is reported as incomplete intake with an advisory refresh path; and detection remains read-only with no `PROMPTKIT.md` mutation. `templates/project-profile-template.md` and `workflows/test.md` document optional `env -u PROJECT_ENV_VAR TZ=UTC` and PowerShell `Remove-Item Env:` patterns without hardcoding another repository's variable names. `workflows/doctor.md` and `docs/specs/issue-547-pk-doctor.md` carry the same multi-host and split contract.
+- [x] **AC-4**: Both doctor fixture suites and both behavioral suites cover the new behaviour and pass.
+  - **Result**: Complete
+  - **Evidence**: `scripts/tests/run-doctor-tests.sh` reports `Passed: 77 | Failed: 0 | Skipped: 0` and `scripts/tests/run-doctor-tests.ps1` reports `Passed: 77 | Failed: 0 | Skipped: 0`. The suite helper writes every host except `GEMINI.md`, preserving the #764 default; the split fixtures write `GEMINI.md` explicitly. The behavioral doctor fixture now stamps `Engine: <version> (<sha>)` from the real engine HEAD because the all-host audit otherwise correctly returns `INCOMPLETE`; both behavioral suites then pass `1205 | 0`.
+- [x] **AC-5**: Documentation, changelog, benchmarks, and every repository gate are consistent at the final local head.
+  - **Result**: Complete
+  - **Evidence**: `CHANGELOG.md` carries two `[Unreleased]` Added bullets for #882 and #880; `docs/BENCHMARKS.md` anchors at `f28302d` with the full workflow set at 136,811 tok and core-six at 38,192 tok; both strict token budgets remain `2,383/2,425` and `1,440/1,450`. The verification table below records every gate result at the local head. No push or remote action was taken.
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `One batch: shared Bash and PowerShell scanner, duplicate and split handling, both fixture suites, documentation, benchmark restatement, then this record.`
+- **Soft Checkpoint**: `After both doctor suites and both behavioral suites pass.`
+- **Hard Checkpoint**: `Before the benchmark and record commits, so the recorded host contract matches the shipped scanners.`
+- **Event-Driven Checkpoints**: `A gate that cannot pass without weakening a fixture stops the work rather than being relaxed.`
+- **Stop Conditions**: `A gate that cannot pass without weakening a rubric; any request to push, open a pull request, merge, tag, release, or close an issue.`
+- **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
+
+## State and Ownership
+- **Execution State**: `awaiting_review`
+- **Mapped `pk:tasks` Status**: `In Review`
+- **Active Task Pointer**: `None`
+- **Start Time**: `2026-12-06 10:00 UTC`
+- **Current Actor**: `DeepSeek Harness agent (lead)`
+- **Next Action**: `Stop at the local boundary and await explicit review; branch push, pull request, merge, tag, release, and issue closure remain unauthorized.`
+
+### Transition History
+
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `N/A` | `planned` | `2026-12-06 10:00 UTC` | `DeepSeek Harness agent (lead)` | `Created from issues #880 and #882` | `origin/main b4f47c0` |
+| `planned` | `in_progress` | `2026-12-06 10:05 UTC` | `DeepSeek Harness agent (lead)` | `Implementation started` | `N/A` |
+| `in_progress` | `awaiting_review` | `2026-12-06 10:50 UTC` | `DeepSeek Harness agent (lead)` | `All acceptance criteria satisfied; both shells and every repository gate green` | `f28302d, 86347b2, 8d49322` |
+
+## Evidence and Completion
+- **Changed Files**:
+  - `scripts/check-doctor.sh`
+  - `scripts/check-doctor.ps1`
+  - `scripts/tests/run-doctor-tests.sh`
+  - `scripts/tests/run-doctor-tests.ps1`
+  - `scripts/tests/run-behavioral-contract-tests.sh`
+  - `scripts/tests/run-behavioral-contract-tests.ps1`
+  - `workflows/sync.md`
+  - `workflows/doctor.md`
+  - `workflows/test.md`
+  - `templates/project-profile-template.md`
+  - `docs/HOST-CONFORMANCE.md`
+  - `docs/specs/issue-547-pk-doctor.md`
+  - `CHANGELOG.md`
+  - `docs/BENCHMARKS.md`
+  - `docs/tasks/TASK-2026-12-06-880-882-multi-host-stamp-sync.md`
+- **Scope Change Records**: `No scope change after the assignment. The only correction inside scope was to reject a duplicate AGENTS.md/GEMINI.md block even without a split declaration, matching the documented contract, and to align the test helpers with the #764 one-block default so the new audit is exercised against realistic fixtures.`
+- **Checkpoint Records**: `Soft checkpoint after both doctor suites reached 77/77 in both shells and both behavioral suites reached 1205/0. Hard checkpoint before the benchmark and record commits: the 136,811-token full set and 38,192-token core-six were measured live and restated in a separate maintenance commit.`
+- **Handoff Records**: `None.`
+- **Verification Evidence**:
+
+| Gate | Command | Result |
+| :--- | :--- | :--- |
+| Doctor fixtures (Bash) | `bash scripts/tests/run-doctor-tests.sh` | `Passed: 77 \| Failed: 0 \| Skipped: 0` |
+| Doctor fixtures (PowerShell, native) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1` | `Passed: 77 \| Failed: 0 \| Skipped: 0` |
+| Behavioral contract (Bash) | `bash scripts/tests/run-behavioral-contract-tests.sh` | `Passed: 1205 \| Failed: 0` |
+| Behavioral contract (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-behavioral-contract-tests.ps1` | `Passed: 1205 \| Failed: 0` |
+| Init safety (Bash) | `bash scripts/tests/run-init-safety-tests.sh` | exit 0 |
+| Init safety (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/tests/run-init-safety-tests.ps1` | exit 0 |
+| Execution control (Bash) | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID\|RECORDS=109\|ROOT=.` |
+| Execution control (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-execution-control.ps1 -Root . -Strict` | `VALID\|RECORDS=109\|ROOT=.` |
+| Reference validation (Bash) | `bash scripts/validate-references.sh . --strict` | exit 0, all references valid |
+| Reference validation (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-references.ps1 -PromptKitDir . -Strict` | exit 0, all references valid |
+| Invocation manifest (Bash) | `bash scripts/validate-workflow-invocation.sh --root .` | `PASS\|26 rows (5 user-only, 21 model-invocable)` |
+| Invocation manifest (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/validate-workflow-invocation.ps1 -Root .` | `PASS\|26 rows (5 user-only, 21 model-invocable)` |
+| Token budgets (Bash) | `bash scripts/measure-tokens.sh --strict` | `BALANCED\|2383\|2425\|PASS`, `LITE\|1440\|1450\|PASS` |
+| Token budgets (PowerShell) | `/usr/bin/pwsh -NoProfile -File scripts/measure-tokens.ps1 -Strict` | `BALANCED\|2383\|2425\|PASS`, `LITE\|1440\|1450\|PASS` |
+| Full workflow set (Bash) | `bash scripts/measure-tokens.sh` | 136,811 tok |
+| Core-six (Bash) | `bash scripts/measure-per-task-tokens.sh` | 38,192 tok; `pk:fix` 11,722/10,779, `pk:plan` 21,483/20,540, `pk:ship` 19,271/18,328 |
+| Turbo bounds (Bash) | `bash scripts/measure-turbo-overhead.sh --strict` | `pk:ship` 21,904–38,792 tok, 1.14x–2.01x, PASS |
+| Changelog entry | `bash scripts/check-changelog-entry.sh --base origin/main --head HEAD` | `CHANGELOG_GATE\|PASS` |
+| AI attribution | `git log --format=%B origin/main..HEAD \| bash scripts/check-ai-attribution.sh --root . --stdin` | `AI_ATTRIBUTION\|SKIP\|host-default\|./PROMPTKIT.md` |
+| Shell lint | `shellcheck -S warning` over the changed shell files | no new findings; the same 12 pre-existing `SC2155`/`SC2337` warnings are present on `origin/main` |
+| PowerShell lint | `Invoke-ScriptAnalyzer` with `PSScriptAnalyzerSettings.psd1` | 0 findings |
+| Whitespace | `git diff origin/main...HEAD --check` | exit 0 |
+- **CI Evidence**: `No CI run was started because the branch has not been pushed. The existing Linux and Windows test jobs already execute both doctor suites and both behavioral suites; the native PowerShell init-safety suite passed locally with exit 0.`
+- **Review Evidence**: `Independent review is pending. The implementation was self-reviewed against #880 and #882, including the previously documented claim that both blocks present is DIVERGED, which the first draft had enforced only for declared splits; both twins and fixtures now enforce it for declared and undeclared duplicates.`
+- **Commit Evidence**: `f28302d` (multi-host stamp audit, split support, duplicate rejection, fixtures, and documentation), `86347b2` (behavioral healthy-fixture engine stamp), `8d49322` (benchmark restatement at 136,811 tok and 38,192 core-six), and this docs commit. The branch is local only; nothing is pushed.`
+- **Pull Request Evidence**: `No pull request opened. Branch fix/880-882-multi-host-stamp-sync is local at the commits above.`
+- **Release Evidence**: `Not authorized.`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `awaiting_review`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
+- **Changed-File Summary**: `15 files across four commits: the two doctor twins, the two doctor fixture suites, the two behavioral suites, four workflow/specification surfaces, `docs/HOST-CONFORMANCE.md`, `CHANGELOG.md`, the benchmark restatement, and this record.`
+- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 10:50 UTC`
+- **Completion Exception**: `None.`
