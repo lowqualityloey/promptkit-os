@@ -452,6 +452,14 @@ function inspectGitTag(args) {
   if (positionals.length) throw new Blocked('git tag write', positionals[0]);
 }
 
+function isReleaseRef(value) {
+  let ref = value;
+  if (ref.startsWith('+')) ref = ref.slice(1);
+  if (!ref) return false;
+  if (ref === 'tag' || ref.indexOf('refs/tags/') !== -1) return true;
+  return /^v?[0-9]+(?:\.[0-9]+)*(?:[-+].*)?$/.test(ref);
+}
+
 function inspectGitPush(args) {
   const refs = [];
   for (let i = 0; i < args.length; i++) {
@@ -464,8 +472,10 @@ function inspectGitPush(args) {
     refs.push(arg);
   }
   for (const ref of refs) {
-    if (ref === 'tag' || ref.indexOf('refs/tags/') !== -1) throw new Blocked('release or tag push', ref);
-    if (/^v?[0-9]+(?:\.[0-9]+)*(?:[-+].*)?$/.test(ref)) throw new Blocked('release or tag push', ref);
+    const sides = ref.split(':');
+    for (const side of sides) {
+      if (isReleaseRef(side)) throw new Blocked('release or tag push', ref);
+    }
   }
 }
 
@@ -486,8 +496,8 @@ function inspectGit(args) {
       i += 2;
       continue;
     }
-    if (arg.startsWith('--git-dir=') || arg.startsWith('--work-tree=') || arg.startsWith('--namespace=') || arg.startsWith('--config-env=') || arg.startsWith('--exec-path=') || arg.startsWith('-C')) { i++; continue; }
-    if (arg === '--no-pager' || arg === '--paginate' || arg === '-P' || arg === '--bare' || arg === '--literal-pathspecs') { i++; continue; }
+    if (arg.startsWith('--git-dir=') || arg.startsWith('--work-tree=') || arg.startsWith('--namespace=') || arg.startsWith('--config-env=') || arg.startsWith('--exec-path=') || arg.startsWith('-C') || (arg.startsWith('-c') && arg.length > 2)) { i++; continue; }
+    if (arg === '--no-pager' || arg === '--paginate' || arg === '-P' || arg === '-p' || arg === '--no-optional-locks' || arg === '--bare' || arg === '--literal-pathspecs') { i++; continue; }
     break;
   }
   const sub = args[i];
@@ -525,7 +535,7 @@ function inspectGhApi(args) {
     if (/^-X./.test(arg)) { method = arg.slice(2).toUpperCase(); continue; }
     if (arg.startsWith('--method=')) { method = arg.slice('--method='.length).toUpperCase(); continue; }
     if (arg === '-f' || arg === '--field' || arg === '-F' || arg === '--raw-field' || arg === '--input') { fields++; i++; continue; }
-    if (arg.startsWith('--field=') || arg.startsWith('--raw-field=') || arg.startsWith('--input=') || /^-f.+/.test(arg)) { fields++; continue; }
+    if (arg.startsWith('--field=') || arg.startsWith('--raw-field=') || arg.startsWith('--input=') || /^-[fF].+/.test(arg)) { fields++; continue; }
     if (arg.startsWith('-')) continue;
     if (!target) target = arg;
   }
@@ -538,7 +548,7 @@ function inspectGhApi(args) {
     }
     return;
   }
-  if (target.indexOf('releases') !== -1 || target.indexOf('git/refs') !== -1) {
+  if (target.indexOf('releases') !== -1 || target.indexOf('git/refs') !== -1 || target.indexOf('git/tags') !== -1 || target.indexOf('deployments') !== -1) {
     if (method === 'GET' && fields === 0) return;
     throw new Blocked('gh api release or tag write', method + ' ' + target);
   }

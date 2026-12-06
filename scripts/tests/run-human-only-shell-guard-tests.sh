@@ -131,6 +131,13 @@ expect_blocked "push --delete" "git push --delete origin v1"
 expect_blocked "push a version-like ref" "git push origin v1.2.3"
 expect_blocked "push a bare version tag" "git push origin v1"
 expect_blocked "push a deleted tag ref" "git push origin :refs/tags/v1"
+expect_blocked "push a deleted version ref" "git push origin :v1.0.0"
+expect_blocked "push a version ref through HEAD" "git push origin HEAD:v1.0.0"
+expect_blocked "attached git -c before tag" "git -cuser.name=x tag v1.0.0"
+expect_blocked "lowercase git -p before tag" "git -p tag v1.0.0"
+expect_blocked "gh api attached uppercase field" "gh api repos/o/r/releases -Ftag_name=v1.0.0"
+expect_blocked "gh api git tags field" "gh api repos/o/r/git/tags -f tag=v1.0.0"
+expect_blocked "push --delete blocks an ordinary branch" "git push origin --delete feat/my-branch"
 
 # --- hosted release writes fail closed -----------------------------------
 
