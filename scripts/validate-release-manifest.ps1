@@ -377,6 +377,10 @@ $versionValue = Get-MString "version"
 if ((Get-MType "version") -eq "string" -and -not (Test-Semver $versionValue)) {
     Add-Diag "MANIFEST_FIELD" $manifestRel "version" "must be a semantic version" "use MAJOR.MINOR.PATCH with optional prerelease/build"
 }
+$manifestStem = [System.IO.Path]::GetFileNameWithoutExtension($manifestRel)
+if ((Get-MType "version") -eq "string" -and $versionValue -ne "" -and $manifestStem -ne $versionValue) {
+    Add-Diag "MANIFEST_FIELD" $manifestRel "version" ("manifest filename stem '{0}' must equal version '{1}'" -f $manifestStem, $versionValue) ("rename the manifest to docs/releases/{0}.json or update version" -f $versionValue)
+}
 $commitValue = Get-MString "commit_sha"
 if ((Get-MType "commit_sha") -eq "string" -and $commitValue -notmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') {
     Add-Diag "MANIFEST_FIELD" $manifestRel "commit_sha" "must be a lowercase 40- or 64-character SHA" "record the full commit SHA"
@@ -682,9 +686,84 @@ function Invoke-OwnerAudit {
     }
 }
 
+function Invoke-UnregisteredOwnerScan {
+    $skipDirs = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]]@(".git", "node_modules", ".promptkit", "vendor", "dist", "build"),
+        [System.StringComparer]::Ordinal
+    )
+    $registered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($o in $owners) {
+        [void]$registered.Add([string]$o)
+    }
+
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd([char[]]@([char]'/', [char]92))
+    $rootPrefix = $rootFull + [System.IO.Path]::DirectorySeparatorChar
+    $unregistered = New-Object System.Collections.Generic.List[string]
+
+    $queue = New-Object System.Collections.Generic.Queue[object]
+    $queue.Enqueue([pscustomobject]@{
+        Dir = [System.IO.DirectoryInfo]::new($rootFull)
+        Rel = ""
+    })
+
+    while ($queue.Count -gt 0) {
+        $entry = $queue.Dequeue()
+        $dirInfo = $entry.Dir
+        $dirRel = [string]$entry.Rel
+
+        try {
+            $subDirs = $dirInfo.EnumerateDirectories()
+        } catch {
+            continue
+        }
+        foreach ($subDir in $subDirs) {
+            if ($skipDirs.Contains($subDir.Name)) { continue }
+            if ($subDir.LinkType -or (($subDir.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) { continue }
+            $subFull = [System.IO.Path]::GetFullPath($subDir.FullName)
+            if (-not $subFull.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            $subRel = if ($dirRel -eq "") { $subDir.Name } else { "$dirRel/$($subDir.Name)" }
+            $queue.Enqueue([pscustomobject]@{
+                Dir = $subDir
+                Rel = $subRel
+            })
+        }
+
+        try {
+            $files = $dirInfo.EnumerateFiles()
+        } catch {
+            continue
+        }
+        foreach ($file in $files) {
+            if (-not $file.Name.EndsWith(".md", [System.StringComparison]::Ordinal)) { continue }
+            if ($file.LinkType -or (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) { continue }
+            $fileFull = [System.IO.Path]::GetFullPath($file.FullName)
+            if (-not $fileFull.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            $fileRel = if ($dirRel -eq "") { $file.Name } else { "$dirRel/$($file.Name)" }
+            if ($registered.Contains($fileRel)) { continue }
+
+            try {
+                foreach ($line in [System.IO.File]::ReadLines($fileFull)) {
+                    if (([string]$line).Trim() -eq '<!-- RELEASE-STATUS:START -->') {
+                        $unregistered.Add($fileRel)
+                        break
+                    }
+                }
+            } catch {
+                continue
+            }
+        }
+    }
+
+    $unregistered.Sort([System.StringComparer]::Ordinal)
+    foreach ($relPath in $unregistered) {
+        Add-Diag "OWNER_UNREGISTERED" $relPath "-" "file contains RELEASE-STATUS:START block but is not listed in status_owners" ("add {0} to status_owners or remove the managed block" -f $relPath)
+    }
+}
+
 foreach ($owner in $owners) {
     Invoke-OwnerAudit -Owner $owner
 }
+Invoke-UnregisteredOwnerScan
 
 if ($script:diagCount -gt 0) { Write-Failure }
 

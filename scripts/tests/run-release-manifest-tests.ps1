@@ -100,7 +100,7 @@ Write-Host "=== Release Status Manifest Tests (PowerShell) ==="
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'valid'
 $r = Invoke-Validator @('--root', $tree)
 Check "published manifest validates" 0 $r.ExitCode $r.Output
-CheckContains "published summary reports three owners" "VALID|MANIFEST=docs/releases/v1.2.3.json|STATUS=published|OWNERS=3" $r.Output
+CheckContains "published summary reports three owners" "VALID|MANIFEST=docs/releases/1.2.3.json|STATUS=published|OWNERS=3" $r.Output
 
 # 2. -PrintBlock emits the managed projection.
 $r = Invoke-Validator @('--root', $tree, '-PrintBlock')
@@ -196,22 +196,22 @@ try {
 
 # 13. A missing manifest key fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'missing-key'
-Remove-FixtureLine (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_sha256"'
+Remove-FixtureLine (Join-Path $tree 'docs/releases/1.2.3.json') '"asset_sha256"'
 $r = Invoke-Validator @('--root', $tree)
 Check "missing manifest key fails" 1 $r.ExitCode $r.Output
-CheckContains "missing key is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_sha256|" $r.Output
+CheckContains "missing key is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_sha256|" $r.Output
 
 # 14. An unknown manifest key fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'unknown-key'
-$manifest = Join-Path $tree 'docs/releases/v1.2.3.json'
+$manifest = Join-Path $tree 'docs/releases/1.2.3.json'
 Replace-FixtureText $manifest '"status_owners"' ('"unexpected_key": "value",' + [Environment]::NewLine + '  "status_owners"')
 $r = Invoke-Validator @('--root', $tree)
 Check "unknown manifest key fails" 1 $r.ExitCode $r.Output
-CheckContains "unknown key is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|unexpected_key|" $r.Output
+CheckContains "unknown key is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|unexpected_key|" $r.Output
 
 # 15. A duplicate manifest key fails closed.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'duplicate-key'
-$manifest = Join-Path $tree 'docs/releases/v1.2.3.json'
+$manifest = Join-Path $tree 'docs/releases/1.2.3.json'
 Replace-FixtureText $manifest '"status_owners"' ('"status": "published",' + [Environment]::NewLine + '  "status_owners"')
 $r = Invoke-Validator @('--root', $tree)
 Check "duplicate manifest key exits 2" 2 $r.ExitCode $r.Output
@@ -219,7 +219,7 @@ CheckContains "duplicate key is named" "duplicate manifest key" $r.Output
 
 # 16. Malformed JSON fails closed.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'malformed'
-$manifest = Join-Path $tree 'docs/releases/v1.2.3.json'
+$manifest = Join-Path $tree 'docs/releases/1.2.3.json'
 Set-FixtureText $manifest ([System.IO.File]::ReadAllText($manifest) + "{}$([Environment]::NewLine)")
 $r = Invoke-Validator @('--root', $tree)
 Check "malformed JSON exits 2" 2 $r.ExitCode $r.Output
@@ -227,80 +227,80 @@ CheckContains "malformed JSON emits parse diagnostic" "MANIFEST_PARSE|" $r.Outpu
 
 # 16b. Leading-zero integers fail closed like RFC 8259.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'leading-zero-number'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": 0123456'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": 0123456'
 $r = Invoke-Validator @('--root', $tree)
 Check "leading-zero integer exits 2" 2 $r.ExitCode $r.Output
 CheckContains "leading-zero integer emits parse diagnostic" "MANIFEST_PARSE|" $r.Output
 
 # 17. A wrong field type fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'wrong-type'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": "123456"'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '"asset_size_bytes": 123456' '"asset_size_bytes": "123456"'
 $r = Invoke-Validator @('--root', $tree)
 Check "wrong field type fails" 1 $r.ExitCode $r.Output
-CheckContains "wrong type is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_size_bytes|" $r.Output
+CheckContains "wrong type is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_size_bytes|" $r.Output
 
 # 18. A tag that does not match the version fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'bad-tag'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"tag": "v1.2.3"' '"tag": "1.2.3"'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '"tag": "v1.2.3"' '"tag": "1.2.3"'
 $r = Invoke-Validator @('--root', $tree)
 Check "tag mismatch fails" 1 $r.ExitCode $r.Output
-CheckContains "tag mismatch is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|tag|" $r.Output
+CheckContains "tag mismatch is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|tag|" $r.Output
 
 # 19. An invalid commit SHA fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'bad-commit'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '0123456789abcdef0123456789abcdef01234567' 'xyz'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '0123456789abcdef0123456789abcdef01234567' 'xyz'
 $r = Invoke-Validator @('--root', $tree)
 Check "invalid commit SHA fails" 1 $r.ExitCode $r.Output
-CheckContains "invalid commit is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|commit_sha|" $r.Output
+CheckContains "invalid commit is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|commit_sha|" $r.Output
 
 # 20. An impossible date fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'bad-date'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '2026-01-02T03:04:05Z' '2026-02-30T03:04:05Z'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '2026-01-02T03:04:05Z' '2026-02-30T03:04:05Z'
 $r = Invoke-Validator @('--root', $tree)
 Check "impossible date fails" 1 $r.ExitCode $r.Output
-CheckContains "impossible date is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|created_at|" $r.Output
+CheckContains "impossible date is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|created_at|" $r.Output
 
 # 21. Non-monotonic lifecycle timestamps fail.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'non-monotonic'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '2026-01-02T04:00:00Z' '2026-01-01T00:00:00Z'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '2026-01-02T04:00:00Z' '2026-01-01T00:00:00Z'
 $r = Invoke-Validator @('--root', $tree)
 Check "non-monotonic timestamps fail" 1 $r.ExitCode $r.Output
-CheckContains "non-monotonic approval is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|approved_at|" $r.Output
+CheckContains "non-monotonic approval is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|approved_at|" $r.Output
 
 # 22. A published manifest cannot omit its asset.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'published-no-asset'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"asset_path": "dist/consumer-app-1.2.3.tar.gz"' '"asset_path": ""'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '"asset_path": "dist/consumer-app-1.2.3.tar.gz"' '"asset_path": ""'
 $r = Invoke-Validator @('--root', $tree)
 Check "published manifest without asset fails" 1 $r.ExitCode $r.Output
-CheckContains "missing published asset is named" "MANIFEST_FIELD|docs/releases/v1.2.3.json|asset_path|required at published" $r.Output
+CheckContains "missing published asset is named" "MANIFEST_FIELD|docs/releases/1.2.3.json|asset_path|required at published" $r.Output
 
 # 23. A candidate cannot carry an approval timestamp.
 $tree = New-Tree (Join-Path $Fixtures 'candidate') 'candidate-approved'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v2.0.0.json') '"approved_at": ""' '"approved_at": "2026-01-02T04:00:00Z"'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"approved_at": ""' '"approved_at": "2026-01-02T04:00:00Z"'
 $r = Invoke-Validator @('--root', $tree)
 Check "candidate with approval fails" 1 $r.ExitCode $r.Output
-CheckContains "candidate approval is named" "MANIFEST_FIELD|docs/releases/v2.0.0.json|approved_at|must be empty at candidate" $r.Output
+CheckContains "candidate approval is named" "MANIFEST_FIELD|docs/releases/2.0.0.json|approved_at|must be empty at candidate" $r.Output
 
 # 24. Discovery fails closed with no manifest or multiple manifests.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'no-manifest'
-Remove-Item -LiteralPath (Join-Path $tree 'docs/releases/v1.2.3.json') -Force
+Remove-Item -LiteralPath (Join-Path $tree 'docs/releases/1.2.3.json') -Force
 $r = Invoke-Validator @('--root', $tree)
 Check "no manifest exits 2" 2 $r.ExitCode $r.Output
 
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'multiple-manifests'
-Copy-Item -LiteralPath (Join-Path $tree 'docs/releases/v1.2.3.json') -Destination (Join-Path $tree 'docs/releases/v9.9.9.json')
+Copy-Item -LiteralPath (Join-Path $tree 'docs/releases/1.2.3.json') -Destination (Join-Path $tree 'docs/releases/9.9.9.json')
 $r = Invoke-Validator @('--root', $tree)
 Check "multiple manifests exit 2" 2 $r.ExitCode $r.Output
 
 # 25. An explicit manifest path works; absolute and missing paths fail closed.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'explicit-manifest'
-$r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/v1.2.3.json')
+$r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/1.2.3.json')
 Check "explicit relative manifest validates" 0 $r.ExitCode $r.Output
 
-$r = Invoke-Validator @('--root', $tree, '--manifest', (Join-Path $tree 'docs/releases/v1.2.3.json'))
+$r = Invoke-Validator @('--root', $tree, '--manifest', (Join-Path $tree 'docs/releases/1.2.3.json'))
 Check "absolute manifest path exits 2" 2 $r.ExitCode $r.Output
 
-$r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/v9.9.9.json')
+$r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/9.9.9.json')
 Check "missing explicit manifest exits 2" 2 $r.ExitCode $r.Output
 
 # 25b. A manifest parent that resolves outside the root fails closed.
@@ -315,7 +315,7 @@ try {
     $linkCreated = $false
 }
 if ($linkCreated) {
-    $r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/v1.2.3.json')
+    $r = Invoke-Validator @('--root', $tree, '--manifest', 'docs/releases/1.2.3.json')
     Check "manifest parent outside root exits 2" 2 $r.ExitCode $r.Output
     CheckContains "outside manifest parent is named" "manifest parent resolves outside the project root" $r.Output
 } else {
@@ -324,14 +324,14 @@ if ($linkCreated) {
 
 # 26. Owner path traversal fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'traversal'
-Replace-FixtureText (Join-Path $tree 'docs/releases/v1.2.3.json') '"docs/STATE.md"' '"../outside.md"'
+Replace-FixtureText (Join-Path $tree 'docs/releases/1.2.3.json') '"docs/STATE.md"' '"../outside.md"'
 $r = Invoke-Validator @('--root', $tree)
 Check "owner path traversal fails" 1 $r.ExitCode $r.Output
 CheckContains "traversal is named" "status_owners|invalid Markdown path" $r.Output
 
 # 27. An empty owner list fails.
 $tree = New-Tree (Join-Path $Fixtures 'valid') 'empty-owners'
-$manifest = Join-Path $tree 'docs/releases/v1.2.3.json'
+$manifest = Join-Path $tree 'docs/releases/1.2.3.json'
 $content = [System.IO.File]::ReadAllText($manifest)
 $content = [regex]::Replace($content, '"status_owners"\s*:\s*\[[^\]]*\]', '"status_owners": []')
 Set-FixtureText $manifest $content
@@ -360,6 +360,45 @@ if ($before -eq $after) {
     Write-Host "  ❌ FAIL: validation modified the fixture"
     $script:Fail++
 }
+
+# 30. Manifest filename stem must equal version.
+$tree = New-Tree (Join-Path $Fixtures 'filename-mismatch') 'filename-mismatch'
+$r = Invoke-Validator @('--root', $tree)
+Check "filename stem mismatch fails" 1 $r.ExitCode $r.Output
+CheckContains "filename stem mismatch names version" "MANIFEST_FIELD|docs/releases/v1.2.3.json|version|manifest filename stem 'v1.2.3' must equal version '1.2.3'" $r.Output
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "filename stem mismatch fails -PrintBlock" 1 $r.ExitCode $r.Output
+
+# 31. Unregistered RELEASE-STATUS:START blocks fail with OWNER_UNREGISTERED.
+$tree = New-Tree (Join-Path $Fixtures 'unregistered-owner') 'unregistered-owner'
+$r = Invoke-Validator @('--root', $tree)
+Check "unregistered owner block fails" 1 $r.ExitCode $r.Output
+CheckContains "unregistered owner emits OWNER_UNREGISTERED" "OWNER_UNREGISTERED|docs/STALE.md|-|file contains RELEASE-STATUS:START block but is not listed in status_owners|" $r.Output
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "-PrintBlock bypasses unregistered owner scan" 0 $r.ExitCode $r.Output
+
+# 32. Ignored directories, inline prose mentions, and symlinked Markdown paths do not trigger OWNER_UNREGISTERED.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'ignored-dirs-and-symlinks'
+foreach ($skipDir in @('.git', 'node_modules/pkg', '.promptkit', 'vendor/mod', 'dist', 'build')) {
+    $dirPath = Join-Path $tree $skipDir
+    New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
+    Set-FixtureText (Join-Path $dirPath 'README.md') ("# Ignored" + [Environment]::NewLine + "<!-- RELEASE-STATUS:START -->" + [Environment]::NewLine)
+}
+Set-FixtureText (Join-Path $tree 'docs/INLINE_MENTION.md') ("# Docs" + [Environment]::NewLine + 'Do not treat inline `<!-- RELEASE-STATUS:START -->` prose as a block.' + [Environment]::NewLine)
+$outsideMd = Join-Path $TmpRoot ('outside-stale-' + [guid]::NewGuid().ToString('N') + '.md')
+Set-FixtureText $outsideMd ("# Outside" + [Environment]::NewLine + "<!-- RELEASE-STATUS:START -->" + [Environment]::NewLine)
+try {
+    New-Item -ItemType SymbolicLink -Path (Join-Path $tree 'docs/LINKED_STALE.md') -Target $outsideMd -ErrorAction Stop | Out-Null
+    $outsideDir = Join-Path $TmpRoot ('outside-dir-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $outsideDir -Force | Out-Null
+    Set-FixtureText (Join-Path $outsideDir 'STALE.md') ("# Outside Dir" + [Environment]::NewLine + "<!-- RELEASE-STATUS:START -->" + [Environment]::NewLine)
+    New-Item -ItemType SymbolicLink -Path (Join-Path $tree 'docs/linked-dir') -Target $outsideDir -ErrorAction Stop | Out-Null
+} catch {
+    # Symbolic links unavailable; ignored directories still tested below.
+}
+$r = Invoke-Validator @('--root', $tree)
+Check "ignored directories and symlinks pass" 0 $r.ExitCode $r.Output
+CheckNotContains "ignored directories emit no OWNER_UNREGISTERED" "OWNER_UNREGISTERED|" $r.Output
 
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
