@@ -1,6 +1,6 @@
 # PromptKit OS Architecture & Token Economics Analysis
 
-**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-06 at `22f12d1`, combining the #885 docs-drift coverage follow-up (`workflows/doctor.md` documents `OK(N/N)`, `PARTIAL(n/N)`, `DIVERGED(<compared>/N: fields)` with `coverage`/`matched`/`diverged`, `INCOMPLETE`, and `SKIP`; both doctor twins count `compared = matched + diverged`, early `SKIP` carries `coverage=0/10`, and both fixture suites cover the coverage states) with the #883 opt-in human-only shell guard (Claude Code `PreToolUse` Bash adapter, installer lifecycle, configured deploy/rollback/migration policy, fail-closed forwarders, split-refspec, option-prefixed, workflow-dispatch, local-tag, and no-node hook coverage, and the three-layer boundary in `docs/ENFORCEMENT.md` §5e and `workflows/ship.md`); directives stay 2,383 Balanced and 1,440 Lite, the full workflow set moved 134,582 → 136,098 tok (+2,515; #885 +515 and #883 +1,001), and core-six stays 37,794 tok, with `pk:fix` at 11,722/10,779 tok, `pk:plan` at 21,483/20,540 tok, and `pk:ship` at 19,271/18,328 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, the Level 3 ceremony at 13,847 tok / band 14,826–19,327, and the review checklist at 1,581 tok are unchanged. Previous anchor `4c4a398` (#883 review fixes); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
+**Historical baseline:** 2026-09-14 on `main` (v1.6.0) · **Current measurements:** the last committed anchor is 2026-12-06 at `f28302d`, combining the #885 docs-drift coverage follow-up (`workflows/doctor.md` documents `OK(N/N)`, `PARTIAL(n/N)`, `DIVERGED(<compared>/N: fields)` with `coverage`/`matched`/`diverged`, `INCOMPLETE`, and `SKIP`; both doctor twins count `compared = matched + diverged`, early `SKIP` carries `coverage=0/10`, and both fixture suites cover the coverage states) with the #883 opt-in human-only shell guard (Claude Code `PreToolUse` Bash adapter, installer lifecycle, configured deploy/rollback/migration policy, fail-closed forwarders, split-refspec, option-prefixed, workflow-dispatch, local-tag, and no-node hook coverage, and the three-layer boundary in `docs/ENFORCEMENT.md` §5e and `workflows/ship.md`) and the #880/#882 multi-host doctor work (every installed host stamp audited, declared or 24,000-byte-cap GEMINI.md split recognized, duplicate blocks rejected, and the full sync host set and runtime-pin intake documented); directives stay 2,383 Balanced and 1,440 Lite, the full workflow set moved 134,582 → 136,811 tok (+4,229; #885 +515, #883 +1,001, and #880/#882 +713), and core-six moved 37,794 → 38,192 tok, with `pk:fix` at 11,722/10,779 tok, `pk:plan` at 21,483/20,540 tok, and `pk:ship` at 19,271/18,328 tok; SETUP 1,000 tok, Level 2 998 tok / band 1,977–6,478, the Level 3 ceremony at 13,847 tok / band 14,826–19,327, and the review checklist at 1,581 tok are unchanged. Previous anchor `22f12d1` (#883 review fixes); earlier anchors in §11. · **Method:** `bytes / 4` via `scripts/measure-tokens.sh` · Historical monolithic baseline: core-6 19,794 tok / full set 75,505 tok.
 
 This document provides a factual, mechanically verifiable analysis of the token economics, context window preservation, and engineering ROI of the PromptKit OS architecture. All numbers below can be reproduced via `bash scripts/measure-tokens.sh [file]` and `wc -c workflows/*.md`.
 
@@ -15,7 +15,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    MONOLITHIC MEGA-PROMPT MODEL                         │
-│ Every Turn: [26 Inlined Workflows (136,098 tok) + Templates + Protocols] │
+│ Every Turn: [26 Inlined Workflows (136,811 tok) + Templates + Protocols] │
 │ Context Window Waste: High static token bloat on every single message   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -40,8 +40,8 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 | Inventory | Workflow Files | Measured Tokens |
 | :--- | ---: | ---: |
-| Core-six Lite subset | 6 | **37,794 tok** |
-| Full workflow set | 26 | **136,098 tok** |
+| Core-six Lite subset | 6 | **38,192 tok** |
+| Full workflow set | 26 | **136,811 tok** |
 
 ¹ Current core-subset baseline is the live sum of the six workflow files loaded by the Lite profile (route, debug, commit, checkpoint, sync, profile); the full-set baseline includes every `workflows/*.md` file. The inventory values above are regenerated from the checked-out source revision. Historical values at the 2026-09-14 measurement were 19,794 and 75,505 tok, respectively; the previous unsourced "18.5k" constant is retired.
 
@@ -396,6 +396,7 @@ The banner at the top of this file is deliberately short: it names the current a
 
 | Date | Anchor | Change | Figures it moved |
 | :--- | :--- | :--- | :--- |
+| 2026-12-06 | `f28302d` | #880/#882 multi-host doctor: every installed host Engine stamp audited instead of first-match, declared or 24,000-byte-cap `GEMINI.md` split accepted without duplication, duplicate blocks rejected, and the full sync host set plus runtime-pin intake documented | full set 136,098 → 136,811 tok (+713); core-six 37,794 → 38,192 tok; directives (2,383/1,440), `pk:fix` (11,722/10,779), `pk:plan` (21,483/20,540) and `pk:ship` (19,271/18,328) unchanged |
 | 2026-12-06 | `22f12d1` | #883 review fixes: block `gh workflow` writes and Actions workflow-dispatch API writes, resolve local tag names on split and deletion refspecs, fail closed on local ref inspection, and exit 2 from the installed hook when Node.js is absent | full set 136,031 → 136,098 tok (+67); `pk:ship` 19,204/18,261 → 19,271/18,328; directives (2,383/1,440), core-six (37,794), `pk:fix` (11,722/10,779) and `pk:plan` (21,483/20,540) unchanged |
 | 2026-12-06 | `4c4a398` | #883 review fixes rebased on #885: split-refspec and option-prefixed release bypasses closed in the shell guard; remote ref deletions documented as conservatively blocked | full set 135,097 → 136,031 tok (+934); `pk:ship` 18,270/17,327 → 19,204/18,261; directives (2,383/1,440), core-six (37,794), `pk:fix` (11,722/10,779) and `pk:plan` (21,483/20,540) unchanged |
 | 2026-12-06 | `5264848` | #883 opt-in human-only shell guard rebased on #885: Claude Code `PreToolUse` Bash adapter, installer lifecycle, configured deploy/rollback/migration policy, fail-closed forwarders, and the three-layer boundary in `docs/ENFORCEMENT.md` §5e and `workflows/ship.md` | full set 135,097 → 135,989 tok (+892); `pk:ship` 18,270/17,327 → 19,161/18,218; directives (2,383/1,440), core-six (37,794), `pk:fix` (11,722/10,779) and `pk:plan` (21,483/20,540) unchanged |
