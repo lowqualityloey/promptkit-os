@@ -149,11 +149,26 @@ host_relpath() {
     esac
 }
 HOST_IDS="agents claude opencode cursor gemini windsurf copilot cline trae aider"
+# Cursor can read both the legacy .cursorrules file and the modern
+# .cursor/rules/promptkit.mdc file. The installer writes one target, but doctor
+# audits both when both exist so a stale secondary block is never invisible.
+CURSOR_MDC_REL=".cursor/rules/promptkit.mdc"
 
 # Exact marker regex from init.sh: `[[:space:]]*` also swallows a trailing CR,
 # so CRLF host files match just like LF ones.
 has_block() {
     grep -qE '^[[:space:]]*<!-- PROMPTKIT_START -->[[:space:]]*$' -- "$1" 2>/dev/null
+}
+
+# Engine stamp extraction is scoped to the managed block. Host prose can carry
+# an unrelated `Engine:` line; only the line between PROMPTKIT_START and
+# PROMPTKIT_END is authoritative for the version row and the stamp audit.
+host_block_engine_line() {
+    awk '
+        /^[[:space:]]*<!-- PROMPTKIT_START -->[[:space:]]*$/ { inblock = 1; next }
+        inblock && /^[[:space:]]*<!-- PROMPTKIT_END -->[[:space:]]*$/ { exit }
+        inblock && /^[[:space:]]*Engine:/ { print; exit }
+    ' "$1" 2>/dev/null
 }
 
 sed_replacement_escape() {
@@ -171,7 +186,7 @@ for id in $HOST_IDS; do
     rel="$(host_relpath "$id")"
     path="$kit_root/$rel"
     [[ -f "$path" && -r "$path" ]] || continue
-    stamp_line="$(grep -m1 -E '^[[:space:]]*Engine:' -- "$path" 2>/dev/null || true)"
+    stamp_line="$(host_block_engine_line "$path")"
     if [[ -n "$stamp_line" && "$stamp_line" =~ $ENGINE_STAMP_RE ]]; then
         stamp_ver="${BASH_REMATCH[1]}"
         stamp_sha="${BASH_REMATCH[2]}"
@@ -387,7 +402,7 @@ fi
 # (courier install) every host is compared with the first installed stamp.
 audit_host_stamp() {
     local rel="$1" path="$2" line ver sha
-    line="$(grep -m1 -E '^[[:space:]]*Engine:' -- "$path" 2>/dev/null || true)"
+    line="$(host_block_engine_line "$path")"
     if [[ -z "$line" || ! "$line" =~ $ENGINE_STAMP_RE ]]; then
         emit "host:$rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
         return 0
@@ -440,6 +455,16 @@ check_host_rel() {
         else
             emit "host:$rel" 'SKIP(intentional host split)' 'managed directive block lives in GEMINI.md (split declared or host cap reached)' '-'
         fi
+        INSTALLED_HOSTS+=("$rel")
+        return 0
+    fi
+
+    # --fix must not append a second directive block when an unqualified
+    # GEMINI.md block already exists beside an AGENTS.md that has none. Report
+    # the conflict and leave AGENTS.md byte-identical.
+    if [[ "$rel" == "AGENTS.md" && "$fix" -eq 1 && "$gemini_has_block" -eq 1 && "$gemini_split_valid" -eq 0 ]] &&
+        [[ -f "$path" && -r "$path" ]] && ! has_block "$path"; then
+        emit "host:$rel" 'DIVERGED' 'GEMINI.md carries a managed directive block but no valid split is declared; refusing to append a second block to AGENTS.md' 'Declare gemini-directive: GEMINI.md, remove the GEMINI.md block, or move the managed block to AGENTS.md manually'
         INSTALLED_HOSTS+=("$rel")
         return 0
     fi
@@ -529,6 +554,12 @@ if [[ "$gemini_present" -eq 1 || "$gemini_declared" -eq 1 ]]; then
     case "$seen_rels" in
         *" GEMINI.md "*) ;;
         *) audit_rels+=("GEMINI.md") ;;
+    esac
+fi
+if [[ -e "$kit_root/$CURSOR_MDC_REL" || -L "$kit_root/$CURSOR_MDC_REL" ]]; then
+    case "$seen_rels" in
+        *" $CURSOR_MDC_REL "*) ;;
+        *) audit_rels+=("$CURSOR_MDC_REL") ;;
     esac
 fi
 for rel in "${audit_rels[@]+"${audit_rels[@]}"}"; do

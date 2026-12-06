@@ -65,6 +65,10 @@ function Emit {
 # (.clinerules/promptkit.md) or mdc-form cursor (.cursor/rules/promptkit.mdc)
 # install is not misread as an unreadable directory or a missing host.
 $hostIds = @('agents', 'claude', 'opencode', 'cursor', 'gemini', 'windsurf', 'copilot', 'cline', 'trae', 'aider')
+# Cursor can read both the legacy .cursorrules file and the modern
+# .cursor/rules/promptkit.mdc file. The installer writes one target, but doctor
+# audits both when both exist so a stale secondary block is never invisible.
+$cursorMdcRel = '.cursor/rules/promptkit.mdc'
 function Get-HostRelpath {
     param([string]$Id)
     switch ($Id) {
@@ -98,6 +102,24 @@ function Test-Block {
     try { $content = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop } catch { return $false }
     if ($null -eq $content) { return $false }
     return [bool]([regex]::IsMatch($content, '(?m)^[ \t]*<!-- PROMPTKIT_START -->[ \t\r]*$'))
+}
+
+# Engine stamp extraction is scoped to the managed block. Host prose can carry
+# an unrelated "Engine:" line; only the line between PROMPTKIT_START and
+# PROMPTKIT_END is authoritative for the version row and the stamp audit.
+function Get-HostBlockEngineLine {
+    param([string]$Path)
+    try { $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop) } catch { return '' }
+    $inBlock = $false
+    foreach ($line in $lines) {
+        if (-not $inBlock) {
+            if ($line -match '^[ \t]*<!-- PROMPTKIT_START -->[ \t\r]*$') { $inBlock = $true }
+            continue
+        }
+        if ($line -match '^[ \t]*<!-- PROMPTKIT_END -->[ \t\r]*$') { break }
+        if ($line -match '^[ \t]*Engine:') { return $line }
+    }
+    return ''
 }
 
 function Get-SedReplacementEscape {
@@ -187,17 +209,15 @@ foreach ($id in $hostIds) {
     if ([string]::IsNullOrEmpty($rel)) { continue }
     $path = Join-Path $kitRoot $rel
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-    try { $lines = Get-Content -LiteralPath $path } catch { continue }
-    foreach ($line in $lines) {
-        if ($line -match '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
-            if (-not [string]::IsNullOrWhiteSpace([string]$Matches[2])) {
-                $stampVer = $Matches[1]
-                $stampSha = $Matches[2]
-                break
-            }
+    $stampLine = Get-HostBlockEngineLine $path
+    if ([string]::IsNullOrEmpty($stampLine)) { continue }
+    if ($stampLine -match '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
+        if (-not [string]::IsNullOrWhiteSpace([string]$Matches[2])) {
+            $stampVer = $Matches[1]
+            $stampSha = $Matches[2]
+            break
         }
     }
-    if (-not [string]::IsNullOrEmpty($stampVer)) { break }
 }
 
 # STATE.md engine stamp (fallback identity source for -Fix; never authoritative).
@@ -391,12 +411,7 @@ if ([string]::IsNullOrEmpty($script:diskVer)) { $script:diskVer = $script:diskSh
 
 function Invoke-HostStampAudit {
     param([string]$Rel, [string]$Path)
-    $line = ''
-    try {
-        foreach ($candidate in @(Get-Content -LiteralPath $Path)) {
-            if ($candidate -match '^\s*Engine:') { $line = $candidate; break }
-        }
-    } catch { $line = '' }
+    $line = Get-HostBlockEngineLine $Path
     if ([string]::IsNullOrEmpty($line) -or $line -notmatch '^\s*Engine:\s*(\S+)\s*\(([^)]*)\)') {
         Emit "host:$Rel" 'INCOMPLETE' 'managed directive block has no Engine: <ver> (<sha>) stamp' 'Re-run the installer to refresh and stamp this host directive block'
         return
@@ -464,6 +479,17 @@ function Invoke-HostRelCheck {
         }
         $installedHosts.Add($Rel)
         return
+    }
+    # -Fix must not append a second directive block when an unqualified
+    # GEMINI.md block already exists beside an AGENTS.md that has none. Report
+    # the conflict and leave AGENTS.md byte-identical.
+    if ($Rel -eq 'AGENTS.md' -and $Fix -and $geminiHasBlock -and -not $geminiSplitValid) {
+        $agentsExists = Test-Path -LiteralPath $path
+        if ($agentsExists -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Test-FileReadable $path) -and -not (Test-Block $path)) {
+            Emit "host:$Rel" 'DIVERGED' 'GEMINI.md carries a managed directive block but no valid split is declared; refusing to append a second block to AGENTS.md' 'Declare gemini-directive: GEMINI.md, remove the GEMINI.md block, or move the managed block to AGENTS.md manually'
+            $installedHosts.Add($Rel)
+            return
+        }
     }
     if ($Rel -eq 'GEMINI.md') {
         $geminiExists = Test-Path -LiteralPath $path
@@ -549,6 +575,15 @@ foreach ($id in $hostIds) {
 }
 if (($geminiPresent -or $geminiDeclared) -and $seenRels.Add('GEMINI.md')) {
     $auditRels.Add('GEMINI.md')
+}
+$cursorMdcPath = Join-Path $kitRoot $cursorMdcRel
+$cursorMdcPresent = $false
+try {
+    $null = Get-Item -LiteralPath $cursorMdcPath -Force -ErrorAction Stop
+    $cursorMdcPresent = $true
+} catch { $cursorMdcPresent = $false }
+if ($cursorMdcPresent -and $seenRels.Add($cursorMdcRel)) {
+    $auditRels.Add($cursorMdcRel)
 }
 foreach ($rel in $auditRels) {
     Invoke-HostRelCheck -Rel $rel

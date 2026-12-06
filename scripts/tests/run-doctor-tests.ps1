@@ -1706,6 +1706,76 @@ try {
     } else {
         Skip-Scenario 'N30 symlinked GEMINI.md (symlink creation unavailable on this platform)'
     }
+
+    # N31: -Fix refuses to append a second block when an unqualified GEMINI.md
+    # block already exists, and leaves AGENTS.md byte-identical.
+    Begin-Scenario
+    $rootN31 = New-HealthyKit 'n31' 'balanced'
+    $shaN31 = Get-ShortSha (Join-Path $rootN31 '.promptkit')
+    Write-HostFile $rootN31 'GEMINI.md' $shaN31
+    [IO.File]::WriteAllText((Join-Path $rootN31 'AGENTS.md'), "# Agent notes without a managed block`n", $utf8)
+    $beforeN31 = (Get-FileHash -LiteralPath (Join-Path $rootN31 'AGENTS.md') -Algorithm SHA256).Hash
+    Invoke-Doctor -Root $rootN31 -ExtraArgs @('-Fix')
+    $afterN31 = (Get-FileHash -LiteralPath (Join-Path $rootN31 'AGENTS.md') -Algorithm SHA256).Hash
+    Want-Status 1
+    Want-Contains "host:AGENTS.md`tDIVERGED"
+    Want-Contains 'refusing to append a second block'
+    Assert-Scenario ($beforeN31 -eq $afterN31) 'AGENTS.md mutated under -Fix'
+    Report-Scenario 'N31 --fix refuses unqualified GEMINI split -> AGENTS unchanged'
+
+    # N32: an Engine line in host prose outside the managed block must not hijack
+    # the version row or the host stamp audit.
+    Begin-Scenario
+    $rootN32 = New-HealthyKit 'n32' 'balanced'
+    $shaN32 = Get-ShortSha (Join-Path $rootN32 '.promptkit')
+    $blockN32 = "Engine: v9.9.9 (deadbeef)`n# Host prose before the managed block`n<!-- PROMPTKIT_START -->`n## PromptKit OS`nEngine: v1.2.3 ($shaN32) - stamped at install time`n<!-- PROMPTKIT_END -->`n"
+    [IO.File]::WriteAllText((Join-Path $rootN32 'AGENTS.md'), $blockN32, $utf8)
+    Invoke-Doctor -Root $rootN32
+    Want-Status 0
+    Want-Contains "host:AGENTS.md`tOK"
+    Want-Contains "version`tOK`tengine v1.2.3"
+    Want-NotContains 'v9.9.9'
+    Report-Scenario 'N32 Engine line outside the managed block is ignored'
+
+    # N33: both Cursor directive files matching the engine are audited as OK.
+    Begin-Scenario
+    $rootN33 = New-HealthyKit 'n33' 'balanced'
+    $shaN33 = Get-ShortSha (Join-Path $rootN33 '.promptkit')
+    Write-HostFile $rootN33 '.cursor/rules/promptkit.mdc' $shaN33
+    Invoke-Doctor -Root $rootN33
+    Want-Status 0
+    Want-Contains "host:.cursorrules`tOK"
+    Want-Contains "host:.cursor/rules/promptkit.mdc`tOK"
+    Report-Scenario 'N33 dual Cursor files both current -> both OK'
+
+    # N34: a stale modern Cursor file is STALE even when .cursorrules is current.
+    Begin-Scenario
+    $rootN34 = New-HealthyKit 'n34' 'balanced'
+    $engineN34 = Join-Path $rootN34 '.promptkit'
+    $oldN34 = Get-ShortSha $engineN34
+    [IO.File]::AppendAllText((Join-Path $engineN34 'ENGINE.md'), "engine refresh`n", $utf8)
+    Invoke-SetupGit $engineN34 @('add', 'ENGINE.md')
+    Invoke-SetupGit $engineN34 @('commit', '-qm', 'engine refresh')
+    $newN34 = Get-ShortSha $engineN34
+    Write-Hosts $rootN34 $newN34
+    Write-State $rootN34 $newN34
+    Write-HostFile $rootN34 '.cursor/rules/promptkit.mdc' $oldN34
+    Invoke-Doctor -Root $rootN34
+    Want-Status 1
+    Want-Contains "host:.cursorrules`tOK"
+    Want-Contains "host:.cursor/rules/promptkit.mdc`tSTALE"
+    Report-Scenario 'N34 stale modern Cursor file -> STALE, .cursorrules OK'
+
+    # N35: an unresolvable modern Cursor stamp is DIVERGED, not silently ignored.
+    Begin-Scenario
+    $rootN35 = New-HealthyKit 'n35' 'balanced'
+    Write-HostFile $rootN35 '.cursor/rules/promptkit.mdc' 'deadbeef'
+    Invoke-Doctor -Root $rootN35
+    Want-Status 1
+    Want-Contains "host:.cursorrules`tOK"
+    Want-Contains "host:.cursor/rules/promptkit.mdc`tDIVERGED"
+    Report-Scenario 'N35 unresolvable modern Cursor stamp -> DIVERGED'
+
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

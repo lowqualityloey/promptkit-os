@@ -170,16 +170,16 @@ When the engine and the project root are the same directory (self-hosted install
 
 ### Multi-host stamp audit and intentional GEMINI.md split (#880, #882)
 
-The hosts row audits every installed directive file instead of stopping at the first match. For each file carrying the managed marker it reads the `Engine: <version> (<sha>)` stamp and compares that commit with the engine directory's `HEAD`: the same commit is `OK`, an ancestor is `STALE`, a non-ancestor is `DIVERGED`, and an unresolvable or absent stamp is `DIVERGED` or `INCOMPLETE` as appropriate. A stale or diverged secondary file therefore fails the row even when the primary host file is current; `--fix` never rewrites stamps.
+The hosts row audits every installed directive file instead of stopping at the first match. For each file carrying the managed marker it reads the `Engine: <version> (<sha>)` stamp and compares that commit with the engine directory's `HEAD`: the same commit is `OK`, an ancestor is `STALE`, a non-ancestor is `DIVERGED`, and an unresolvable or absent stamp is `DIVERGED` or `INCOMPLETE` as appropriate. A stale or diverged secondary file therefore fails the row even when the primary host file is current; `--fix` never rewrites stamps. Stamp extraction is scoped to the managed block: an `Engine:` line that appears elsewhere in host prose is ignored.
 
 The default install remains the #764 layout: one managed block in `AGENTS.md`, none in `GEMINI.md`. Two intentional splits are recognized without double injection:
 
 * `PROMPTKIT.md` declares `gemini-directive: GEMINI.md` (surrounding whitespace and backticks tolerated, case-insensitive), and `GEMINI.md` carries the block.
 * `GEMINI.md` carries the block, `AGENTS.md` carries no block, and `AGENTS.md` plus the `GEMINI.md` managed block exceed the 24,000-byte host cap measured with `wc -c` / `.Length`.
 
-Under a valid split, `AGENTS.md` reports `SKIP(intentional host split)` rather than `MISSING`, and `GEMINI.md` is audited normally. If both files carry the block the split is not intentional and `AGENTS.md` reports `DIVERGED`.
+Under a valid split, `AGENTS.md` reports `SKIP(intentional host split)` rather than `MISSING`, and `GEMINI.md` is audited normally. If both files carry the block the split is not intentional and `AGENTS.md` reports `DIVERGED`. When both `.cursorrules` and `.cursor/rules/promptkit.mdc` exist, both are audited as separate host files instead of taking the first resolved path. A `--fix` run refuses to append a second block to `AGENTS.md` while an unqualified `GEMINI.md` block is present; it reports `DIVERGED` and leaves `AGENTS.md` byte-identical.
 
-Fixtures `N22`–`N28` in both `scripts/tests/run-doctor-tests.{sh,ps1}` cover every host stamp audited, a valid declared split, a stale declared split, the cap-triggered split, a declared and an undeclared duplicate block, and a host block without an `Engine:` stamp.
+Fixtures `N22`–`N35` in both `scripts/tests/run-doctor-tests.{sh,ps1}` cover every host stamp audited, a valid declared split, a stale declared split, the cap-triggered split, a declared and an undeclared duplicate block, a host block without an `Engine:` stamp, and the three review regressions: an unqualified-split `--fix` refusal (`N31`), an out-of-block `Engine:` decoy (`N32`), and dual Cursor current, stale, and unresolvable stamps (`N33`–`N35`).
 
 ### Historical record: six-state table reconciliation (#744)
 
