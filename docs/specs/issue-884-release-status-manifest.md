@@ -37,7 +37,7 @@ A consumer repository has exactly one manifest at:
 docs/releases/<version>.json
 ```
 
-- The filename stem must equal the manifest `version`. The validator does not infer a different name.
+- The filename stem must equal the manifest `version` (for example, `docs/releases/1.2.3.json` for `"version": "1.2.3"`, with no `v` prefix, whereas `"tag"` is `"v1.2.3"`). When `version` is a non-empty string and the filename stem differs, validation fails before `--print-block`/`-PrintBlock` with exit `1` and `MANIFEST_FIELD|<manifest_rel>|version|manifest filename stem '<stem>' must equal version '<version>'|rename the manifest to docs/releases/<version>.json or update version`. The validator does not infer a different name.
 - Discovery, when `--manifest`/`-Manifest` is omitted, requires exactly one `docs/releases/*.json`. Zero manifests or more than one exit 2; the operator must name the intended file.
 - An explicit manifest path must be repository-relative. Absolute paths and symlinked manifests exit 2 even when they resolve inside the root.
 - The manifest and every status owner are read-only inputs. Validation must leave every byte unchanged; rewriting a current-status section is a human/authoring action, not a validator side effect.
@@ -121,6 +121,7 @@ asset_sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 - A missing, unreadable, symlinked, or outside-root owner fails closed. An owner path that traverses outside the root fails; it is not skipped.
 - Owners are deduplicated. Listing the same path twice fails.
 - A `status_owners` array with no entries fails. The summary reports `OWNERS=0` for an empty array.
+- During owner auditing (after `--print-block`/`-PrintBlock`), the validator scans regular Markdown files (`*.md`) under `--root`/`-Root` — skipping `.git`, `node_modules`, `.promptkit`, `vendor`, `dist`, and `build` directories, symlinked directories and files, and paths resolving outside `--root` — for a trimmed line matching `<!-- RELEASE-STATUS:START -->`. Any file carrying a managed block that is omitted from `status_owners` fails validation (exit `1`), sorted by `<rel_md_path>`, with `OWNER_UNREGISTERED|<rel_md_path>|-|file contains RELEASE-STATUS:START block but is not listed in status_owners|add <rel_md_path> to status_owners or remove the managed block`.
 
 Use the same block in a README, a state file, or release notes. The block is the only recognized status projection; prose outside the markers is not parsed.
 
@@ -136,23 +137,23 @@ Bash:
 
 ```bash
 bash scripts/validate-release-manifest.sh --root .
-bash scripts/validate-release-manifest.sh --root . --manifest docs/releases/v1.2.3.json
-bash scripts/validate-release-manifest.sh --root . --manifest docs/releases/v1.2.3.json --print-block
+bash scripts/validate-release-manifest.sh --root . --manifest docs/releases/1.2.3.json
+bash scripts/validate-release-manifest.sh --root . --manifest docs/releases/1.2.3.json --print-block
 ```
 
 PowerShell 7+:
 
 ```powershell
 pwsh -NoProfile -File scripts/validate-release-manifest.ps1 -Root .
-pwsh -NoProfile -File scripts/validate-release-manifest.ps1 -Root . -Manifest docs/releases/v1.2.3.json
-pwsh -NoProfile -File scripts/validate-release-manifest.ps1 -Root . -Manifest docs/releases/v1.2.3.json -PrintBlock
+pwsh -NoProfile -File scripts/validate-release-manifest.ps1 -Root . -Manifest docs/releases/1.2.3.json
+pwsh -NoProfile -File scripts/validate-release-manifest.ps1 -Root . -Manifest docs/releases/1.2.3.json -PrintBlock
 ```
 
 Supported options are `--root`/`-Root`, `--manifest`/`-Manifest`, `--print-block`/`-PrintBlock`, and `--help`/`-Help`. Unknown options exit 2.
 
 Dependencies are deliberately bounded:
 
-- Bash uses POSIX shell utilities only. It does not require `jq`, Python, or Node.js.
+- Bash is compatible with macOS `/bin/bash` (Bash 3.2+) and uses POSIX shell utilities only (no `declare -A`, `local -A`, `${var,,}`, `${var^^}`, `|&`, `&>>`, `mapfile`/`readarray`, `coproc`, or other Bash 4+ constructs). It does not require `jq`, Python, or Node.js.
 - PowerShell uses `System.Text.Json.JsonDocument` from PowerShell 7. It does not use `ConvertFrom-Json`, because that cmdlet can convert ISO timestamps into `DateTime` and lose the exact string form.
 
 ### 6.1 Exit codes
@@ -160,7 +161,7 @@ Dependencies are deliberately bounded:
 | Code | Meaning |
 | :--- | :--- |
 | `0` | Manifest and every owner are valid, or `--help`/`-Help` succeeded. |
-| `1` | Manifest content or an owner block is invalid or stale. |
+| `1` | Manifest content, filename stem vs `version`, an owner block, or an unregistered `RELEASE-STATUS:START` block is invalid or stale. |
 | `2` | Usage, discovery, input, absolute/symlink manifest, or JSON parse failure. |
 
 ### 6.2 Output contract
@@ -171,18 +172,18 @@ One diagnostic per line:
 CATEGORY|PATH|FIELD|MESSAGE|REMEDY
 ```
 
-Categories are `MANIFEST_PARSE`, `MANIFEST_FIELD`, `OWNER_FILE`, and `OWNER_FIELD`. `FIELD` is `-` when the problem is a file. The message names the concrete disagreement; the remedy is a short action. Do not parse prose from the message; parse the category and field.
+Categories are `MANIFEST_PARSE`, `MANIFEST_FIELD`, `OWNER_FILE`, `OWNER_FIELD`, and `OWNER_UNREGISTERED`. `FIELD` is `-` when the problem is a file or unregistered block. The message names the concrete disagreement; the remedy is a short action. Do not parse prose from the message; parse the category and field.
 
 Success summary:
 
 ```text
-VALID|MANIFEST=docs/releases/v1.2.3.json|STATUS=published|OWNERS=3
+VALID|MANIFEST=docs/releases/1.2.3.json|STATUS=published|OWNERS=3
 ```
 
 Failure summary:
 
 ```text
-FAILED|MANIFEST=docs/releases/v1.2.3.json|STATUS=published|OWNERS=3|ERRORS=2
+FAILED|MANIFEST=docs/releases/1.2.3.json|STATUS=published|OWNERS=3|ERRORS=2
 ```
 
 A JSON parse failure emits `MANIFEST_PARSE|...` and then `FAILED|...|STATUS=|OWNERS=0|ERRORS=n` with exit 2. Diagnostics precede the summary. The summary is the last line.
@@ -196,7 +197,7 @@ The format is intentionally line-oriented so release evidence can archive it wit
 3. Run the validator. Resolve every diagnostic by correcting the stale owner or the manifest, never by deleting a field or owner to silence the check.
 4. Archive the `VALID` line and the command with the release evidence.
 
-A stale owner is a release blocker only when the repository's own release process says so. The validator reports a failed reconciliation; it does not decide release approval.
+In a consumer repository using the manifest, validator exit `1` or `2` blocks release completion and a passing `VALID|MANIFEST=...` result is required completion evidence (see `workflows/ship.md`). The validator reports reconciliation status; it does not decide or replace human release approval, and PromptKit OS's own kit-release scope remains unchanged.
 
 ## 8. Fixtures and Verification
 
@@ -207,14 +208,16 @@ scripts/tests/run-release-manifest-tests.sh
 scripts/tests/run-release-manifest-tests.ps1
 ```
 
-They cover all four lifecycle states, `--print-block`, every manifest field class, missing/unknown/duplicate keys, malformed JSON, impossible and non-monotonic timestamps, owner discovery, stale version and size, stale hash, missing/duplicate/unknown/duplicate-field blocks, missing owners, symlink and traversal refusal, empty owners, help, unknown options, and a byte-identical read-only check.
+They cover all four lifecycle states, `--print-block`, every manifest field class, filename stem vs `version` mismatch, missing/unknown/duplicate keys, malformed JSON, impossible and non-monotonic timestamps, owner discovery, stale version and size, stale hash, missing/duplicate/unknown/duplicate-field blocks, unregistered `RELEASE-STATUS:START` blocks (including pruning `.git`, `node_modules`, `.promptkit`, `vendor`, `dist`, `build`, symlinks, and escaping paths), missing owners, symlink and traversal refusal, empty owners, help, unknown options, and a byte-identical read-only check.
 
 The fixtures live under `scripts/tests/fixtures/release-manifest/`:
 
-- `valid/` — published `1.2.3` with three owners.
-- `candidate/` — `2.0.0` with one owner.
-- `approved/` — `2.1.0` with one owner.
-- `tagged/` — `2.2.0` with one owner.
+- `valid/` — published `1.2.3` (`docs/releases/1.2.3.json`) with three owners (including `docs/releases/v1.2.3.md`).
+- `candidate/` — `2.0.0` (`docs/releases/2.0.0.json`) with one owner.
+- `approved/` — `2.1.0` (`docs/releases/2.1.0.json`) with one owner.
+- `tagged/` — `2.2.0` (`docs/releases/2.2.0.json`) with one owner.
+- `filename-mismatch/` — manifest filename stem (`v1.2.3`) disagrees with `version` (`1.2.3`).
+- `unregistered-owner/` — an extra Markdown file (`docs/STALE.md`) carries a `<!-- RELEASE-STATUS:START -->` block while omitted from `status_owners`.
 
 Any single stale owner must fail the suite in both shells. The suites run the production validator; they do not duplicate its parsing logic.
 
@@ -229,7 +232,7 @@ Any single stale owner must fail the suite in both shells. The suites run the pr
 
 ## 10. Relationship to Other Artifacts
 
-- `workflows/ship.md` documents when a consumer repository records the manifest and that current-status owners must agree with it.
+- `workflows/ship.md` documents when a consumer repository records the manifest, that validator exit `1` or `2` blocks consumer release completion, and that a passing `VALID|MANIFEST=...` result is required completion evidence.
 - `templates/release-checklist.md` records the manifest path and validation result for consumer releases. PromptKit OS's own kit release checklist marks the field `N/A` and continues to use its Markdown release records.
 - `scripts/validate-release-records.{sh,ps1}` remains the validator for PromptKit OS kit release records and is unchanged by this specification.
 - Future `pk:doctor --release` work (#886) may consume this manifest as one input. That command is not part of this issue.
