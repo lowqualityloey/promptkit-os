@@ -1,6 +1,12 @@
 ﻿# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
+[CmdletBinding()]
+param(
+    [int]$Shard = 0,
+    [switch]$SingleProcess
+)
+
 $ErrorActionPreference = "Stop"
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -8,6 +14,53 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Resolve-Path adds for UNC script locations (e.g. \\wsl.localhost\...); a
 # child 'pwsh -File' refuses the provider-qualified form as a script path.
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir "../..")).ProviderPath
+
+$pwshExe = '/usr/bin/pwsh'
+if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = 'pwsh' }
+
+if ($Shard -eq 0 -and -not $SingleProcess -and $env:PROMPTKIT_INIT_JOBS -ne '1') {
+    $selfPath = $MyInvocation.MyCommand.Path
+    $coordTmp = Join-Path ([IO.Path]::GetTempPath()) ('pk-init-coord-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $coordTmp -Force | Out-Null
+    try {
+        $procs = @()
+        foreach ($s in 1..3) {
+            $outFile = Join-Path $coordTmp "shard-$s.out"
+            $errFile = Join-Path $coordTmp "shard-$s.err"
+            $argList = @('-NoProfile', '-File', ('"' + $selfPath + '"'), '-Shard', "$s")
+            $p = Start-Process -FilePath $pwshExe -ArgumentList $argList -RedirectStandardOutput $outFile -RedirectStandardError $errFile -NoNewWindow -PassThru
+            $procs += [pscustomobject]@{ Shard = $s; Proc = $p; Out = $outFile; Err = $errFile }
+        }
+        $anyBad = $false
+        $summaryLine = $null
+        foreach ($item in $procs) {
+            $item.Proc.WaitForExit()
+            if (Test-Path -LiteralPath $item.Out) {
+                foreach ($line in [IO.File]::ReadAllLines($item.Out)) {
+                    if ($line -match '^init\.ps1 non-destructive update.*passed\.$') {
+                        $summaryLine = $line
+                    } else {
+                        Write-Output $line
+                    }
+                }
+            }
+            if (Test-Path -LiteralPath $item.Err) {
+                $errTxt = [IO.File]::ReadAllText($item.Err)
+                if (-not [string]::IsNullOrWhiteSpace($errTxt)) {
+                    [Console]::Error.Write($errTxt)
+                }
+            }
+            if ($item.Proc.ExitCode -ne 0) { $anyBad = $true }
+        }
+        if ($anyBad) { exit 1 }
+        if ($null -ne $summaryLine) {
+            Write-Host $summaryLine -ForegroundColor Green
+        }
+        exit 0
+    } finally {
+        Remove-Item -LiteralPath $coordTmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
@@ -52,6 +105,7 @@ $TestDirItem = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::
 $TestRoot = $TestDirItem.FullName
 
 try {
+    if ($Shard -eq 0 -or $Shard -eq 1) {
     $CrlfRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "crlf") -Force).FullName
     $LfRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "lf") -Force).FullName
     $DupStartRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "dupstart") -Force).FullName
@@ -956,6 +1010,7 @@ try {
     if (-not $prof2.Contains("profile: balanced")) {
         throw "Failed Test 26: Explicit -Profile balanced failed to override installed profile: lite."
     }
+    }
 
     # Pre-stage the engine kit surface once (~170 files instead of ~3,300 repo
     # files across docs/, benchmarks/, examples/, scripts/tests/) so the 36
@@ -1091,6 +1146,7 @@ try {
     $env:PROMPTKIT_NO_INTERACTIVE = '1'
     Remove-Item Env:\PROMPTKIT_NO_PREFLIGHT -ErrorAction SilentlyContinue
     try {
+        if ($Shard -eq 0 -or $Shard -eq 2) {
         # Test 27: Courier door - a complete kit copy with no .git asserts tree OK.
         $courierKit = Join-Path $TestRoot 'assert-courier-kit'
         New-AssertKitCopy $courierKit
@@ -1539,7 +1595,9 @@ try {
         $null = Invoke-RecoveryCommand -HostPath $delDirHost -Command $delDirCmd
         if (-not (Test-Path -LiteralPath (Join-Path $delDirHost '.promptkit/init.ps1'))) { throw 'Failed Test 36k (deleted submodule directory): the printed restore command did not bring the kit back.' }
         if ((Get-SubmodulePrefix $delDirHost) -ne ' ') { throw 'Failed Test 36k (deleted submodule directory): the printed restore command left the submodule out of sync.' }
+        }
 
+        if ($Shard -eq 0 -or $Shard -eq 3) {
         # Test 36l: the DRIFTED state ('+'). A submodule whose checkout has moved
         # off the recorded gitlink is what "--remote" produces, and the old remedy
         # recommended the very command that creates it. The printed command must
@@ -1935,6 +1993,7 @@ try {
         foreach ($manifestPath in $manifestExemptPaths.Keys) {
             if (-not $installerText.Contains($manifestPath)) { throw "Failed Test 37 (manifest guard): exemption '$manifestPath' no longer matches any installer reference; retire it with the reference it excused." }
         }
+        }
     } finally {
         if ($null -eq $savedNoInteractive) { Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue } else { $env:PROMPTKIT_NO_INTERACTIVE = $savedNoInteractive }
         if ($null -eq $savedNoPreflight) { Remove-Item Env:\PROMPTKIT_NO_PREFLIGHT -ErrorAction SilentlyContinue } else { $env:PROMPTKIT_NO_PREFLIGHT = $savedNoPreflight }
@@ -1944,6 +2003,7 @@ try {
         Remove-Item Env:\name -ErrorAction SilentlyContinue
     }
 
+    if ($Shard -eq 0 -or $Shard -eq 1) {
     # Test 39a-39f: directive-block strip mode parity with the bash suite
     # (issue #814). The PowerShell twin had no strip-mode coverage; these run
     # the real init.ps1 against the same fixtures the bash suite uses.
@@ -2210,6 +2270,7 @@ try {
     if (-not $engineFreshAgents.Contains("Engine: unknown")) { throw "Failed Test 40a (engine identity): a fresh git-less install should still report unknown." }
 
     Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the README removal recipe (commands extracted from README.md's bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
+    }
 } finally {
     Remove-Item -Path $TestRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -30,7 +30,7 @@ foreach ($spec in $Specs) {
     $rc = 0
     $failedMsg = ''
     try {
-        $scriptBody = "`$LASTEXITCODE = 0`n& '$escScript'$argText *>&1"
+        $scriptBody = "`$LASTEXITCODE = 0`n& '$escScript'$argText *>&1`n`$__ok = `$?`nif (`$__ok) { `$LASTEXITCODE = 0 }"
         $null = $ps.AddScript($scriptBody)
         $output = @($ps.Invoke())
         foreach ($line in $output) {
