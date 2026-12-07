@@ -30,7 +30,7 @@ PromptKit OS uses a **Just-In-Time (JIT) Filesystem Architecture**:
 
 ## 2. Static Injection Footprint (Measured Tokens)
 
-| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~38.2k current core-subset baseline¹ | Use |
+| Profile | Template | UTF-8 Bytes | Est. Tokens (bytes/4) | Reduction vs ~38.3k current core-subset baseline¹ | Use |
 | :--- | :--- | ---: | ---: | :--- | :--- |
 | **Lite** | `agent-directive-lite-template.md` (6 utility workflows: route, debug, commit, checkpoint, sync, profile) | 5,760 | **1,440 tok** | **96% static** | Onboarding, new users, tiny fixes |
 | **Balanced** | `agent-directive-template.md` (26 workflows) | 9,532 | **2,383 tok** | **94% static** | Teams, production, default |
@@ -59,7 +59,7 @@ Component rows were re-derived at the current banner anchor. Each row is a conti
 | **Workflows & Protocols Reference** | 7 | ~198 tokens | Lazy-load convention plus trigger-to-file exceptions |
 | **Task Ceremony Levels** | 7 | ~296 tokens | Composable 4-level task ceremony engine |
 | **Project Artifact Output Paths** | 3 | ~96 tokens | Canonical locations for generated specs, ADRs, and plans |
-| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,383 tokens** | **Permanent footprint in system prompt (~94% static saving vs. current ~38.2k core-subset (~98% vs. current full 26-file set))** |
+| **Total Baseline Static Overhead (Balanced)** | **73 lines** | **~2,383 tokens** | **Permanent footprint in system prompt (~94% static saving vs. current ~38.3k core-subset (~98% vs. current full 26-file set))** |
 | **Total Baseline Static Overhead (Lite)** | **53 lines** | **~1,440 tokens** | **96% static saving, ~60% of Balanced** |
 > **Opt-in add-on — §5a LSP diagnostics (net **~447 tok**):** `workflows/review.md` step 2a (~313 tok) + Diagnostics Evidence table (~134 tok), with the carried comparison figure 3,228 tok from the original row. Additive only when `LSP Enabled: true`; runtime evidence capped at 150 lines. Applies to **Balanced + `pk:review`** on TS repos (Lite stays at 1,440 tok — skipped silently).
 
