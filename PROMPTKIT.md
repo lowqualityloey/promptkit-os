@@ -22,7 +22,7 @@ state-guard: lines=500 tokens=6000 commits=25
 > `state-guard:` caps `docs/STATE.md` before `pk:checkpoint` offers archival: line count, measured tokens (`(bytes + 2) / 4`), and commits since its last change. `pk:doctor` reports the same thresholds as its `state-freshness` row. Missing values fall back to the defaults shown; `off` disables the guard.
 
 card-style: clean
-> `card-style: clean` (default) renders advisory `NEXT STEPS` and genuine halts as borderless CommonMark — a `---` divider plus a `>` blockquote; `gfm` (`> [!TIP]`) and `framed` (open-right CLI boxes `╔═` / `╚═`) apply to advisory `NEXT STEPS` only while genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts remain borderless `clean` across all profiles; `off` disables decorative framing while preserving halt text.
+> `card-style: clean` (default) renders advisory `NEXT STEPS` and genuine halts as borderless CommonMark — a `---` divider plus a `>` blockquote; `gfm` (`> [!TIP]`) and `framed` (open-right CLI boxes `╔═` / `╚═`) apply to advisory `NEXT STEPS` and non-halt advisory callouts while genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts remain borderless `clean` across all profiles; `off` disables decorative framing while preserving halt text.
 
 preset: standard
 > `preset: standard` (default) runs the full ceremony surface. `solo-fast` — a solo maintainer on a small repository — keeps routine progress on concise Markdown lines with halt callouts reserved for ACTION REQUIRED and BLOCKED, and drives the five-command loop (`pk:plan`, `pk:auto`, `pk:review`, `pk:commit`, `pk:checkpoint`). A preset never relaxes a hard gate: push, PR, destructive operations, and Level 3 work still require explicit human approval. A missing line means `standard`.
