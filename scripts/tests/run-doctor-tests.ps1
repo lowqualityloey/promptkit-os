@@ -1,4 +1,4 @@
-# Regression harness for the read-only pk:doctor detector (#547).
+﻿# Regression harness for the read-only pk:doctor detector (#547).
 # Run from repository root: /usr/bin/pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1
 #
 # Every fixture is a real nested install: the project root ($root) holds
@@ -151,6 +151,10 @@ function Install-Engine {
         New-Item -ItemType Directory -Path (Join-Path $engine $sub) -Force | Out-Null
     }
     Copy-Item -LiteralPath $script:SrcChecker -Destination (Join-Path $engine 'scripts/check-doctor.ps1')
+    $valSrc = Join-Path $repoRoot 'scripts/validate-release-manifest.ps1'
+    if (Test-Path -LiteralPath $valSrc -PathType Leaf) {
+        Copy-Item -LiteralPath $valSrc -Destination (Join-Path $engine 'scripts/validate-release-manifest.ps1')
+    }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'templates/agent-directive-template.md') -Destination (Join-Path $engine 'templates/agent-directive-template.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'templates/agent-directive-lite-template.md') -Destination (Join-Path $engine 'templates/agent-directive-lite-template.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'workflows/route.md') -Destination (Join-Path $engine 'workflows/route.md')
@@ -1775,6 +1779,509 @@ try {
     Want-Contains "host:.cursorrules`tOK"
     Want-Contains "host:.cursor/rules/promptkit.mdc`tDIVERGED"
     Report-Scenario 'N35 unresolvable modern Cursor stamp -> DIVERGED'
+
+    # --- Issue #886: -Release consistency verdict & -Json evidence ----------
+    function Write-ReleaseStatusBlock {
+        param([string]$Version, [string]$Tag, [string]$Commit, [string]$Status, [int64]$AssetSize, [string]$AssetSha)
+        return "<!-- RELEASE-STATUS:START -->`nversion: $Version`ntag: $Tag`ncommit: $Commit`nstatus: $Status`nasset_size_bytes: $AssetSize`nasset_sha256: $AssetSha`n<!-- RELEASE-STATUS:END -->`n"
+    }
+
+    function New-MockGhScript {
+        param(
+            [string]$Name,
+            [string]$Body,
+            [int]$ExitCode = 0,
+            [string]$StderrMsg = '',
+            [string]$RefBody = '',
+            [int]$RefExitCode = 0,
+            [string]$RefStderr = '',
+            [hashtable]$TagObjects = @{}
+        )
+        $scriptPath = Join-Path $tmp "$Name.ps1"
+        $escapedBody = $Body.Replace("'", "''")
+        $escapedErr = $StderrMsg.Replace("'", "''")
+        $escapedRefBody = $RefBody.Replace("'", "''")
+        $escapedRefErr = $RefStderr.Replace("'", "''")
+        $lines = @(
+            'param([string]$Verb, [string]$Endpoint)'
+        )
+        if ($ExitCode -ne 0) {
+            if (-not [string]::IsNullOrEmpty($StderrMsg)) {
+                $lines += "[Console]::Error.WriteLine('$escapedErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($Body)) {
+                $lines += "Write-Output '$escapedBody'"
+            }
+            $lines += "exit $ExitCode"
+        } else {
+            $lines += 'if ($Endpoint -like ''*/git/ref/tags/*'') {'
+            if (-not [string]::IsNullOrEmpty($RefStderr)) {
+                $lines += "    [Console]::Error.WriteLine('$escapedRefErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($RefBody)) {
+                $lines += "    Write-Output '$escapedRefBody'"
+            }
+            $lines += "    exit $RefExitCode"
+            $lines += '}'
+            if ($TagObjects.Count -gt 0) {
+                $lines += 'if ($Endpoint -match ''/git/tags/([0-9a-fA-F]+)$'') {'
+                $lines += '    $tagSha = $Matches[1].ToLowerInvariant()'
+                foreach ($k in $TagObjects.Keys) {
+                    $obj = $TagObjects[$k]
+                    $kLower = ([string]$k).ToLowerInvariant()
+                    $oBody = if ($obj.ContainsKey('Body')) { ([string]$obj['Body']).Replace("'", "''") } else { '' }
+                    $oErr = if ($obj.ContainsKey('Stderr')) { ([string]$obj['Stderr']).Replace("'", "''") } else { '' }
+                    $oCode = if ($obj.ContainsKey('ExitCode') -and $null -ne $obj['ExitCode']) { [int]$obj['ExitCode'] } else { 0 }
+                    $lines += "    if (`$tagSha -eq '$kLower') {"
+                    if (-not [string]::IsNullOrEmpty($oErr)) { $lines += "        [Console]::Error.WriteLine('$oErr')" }
+                    if (-not [string]::IsNullOrEmpty($oBody)) { $lines += "        Write-Output '$oBody'" }
+                    $lines += "        exit $oCode"
+                    $lines += '    }'
+                }
+                $lines += "    [Console]::Error.WriteLine('gh: Not Found (HTTP 404)')"
+                $lines += '    exit 1'
+                $lines += '}'
+            }
+            if (-not [string]::IsNullOrEmpty($StderrMsg)) {
+                $lines += "[Console]::Error.WriteLine('$escapedErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($Body)) {
+                $lines += "Write-Output '$escapedBody'"
+            }
+            $lines += 'exit 0'
+        }
+        [IO.File]::WriteAllText($scriptPath, ($lines -join "`n") + "`n", $utf8)
+        return $scriptPath
+    }
+
+    function New-ReleaseKit {
+        param([string]$Name, [string]$Version = '1.2.3', [switch]$NoUpstream, [switch]$NoRemoteDefault)
+        $r = New-HealthyKit $Name 'balanced'
+        Invoke-SetupGit $r @('config', 'user.name', 'Fixture')
+        Invoke-SetupGit $r @('config', 'user.email', 'fixture@example.invalid')
+        Invoke-SetupGit $r @('branch', '-M', 'main')
+
+        # Create release asset and package.json
+        $distDir = Join-Path $r 'dist'
+        New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+        $assetRel = "dist/fixture-$Version.tar.gz"
+        $assetFull = Join-Path $r $assetRel
+        [IO.File]::WriteAllText($assetFull, "release-payload-$Version`n", $utf8)
+        $assetSha = (Get-FileHash -LiteralPath $assetFull -Algorithm SHA256).Hash.ToLowerInvariant()
+        $assetSize = [int64](Get-Item -LiteralPath $assetFull -Force).Length
+        [IO.File]::WriteAllText((Join-Path $r 'package.json'), "{`"name`":`"fixture-app`",`"version`":`"$Version`"}`n", $utf8)
+
+        # Initial commit to obtain a real 40-char commit SHA and tag it (stage
+        # explicit paths so .promptkit is not indexed as an unmapped gitlink).
+        Invoke-SetupGit $r @('add', 'package.json', 'dist', 'docs', 'PROMPTKIT.md')
+        Invoke-SetupGit $r @('commit', '-qm', 'base release commit')
+        $commitSha = ((& git -C $r rev-parse HEAD | Out-String)).Trim().ToLowerInvariant()
+        Invoke-SetupGit $r @('tag', "v$Version", $commitSha)
+
+        # Write #884 manifest and 3 status owners (README.md, docs/STATE.md, docs/releases/v<ver>.md)
+        $relDir = Join-Path $r 'docs/releases'
+        New-Item -ItemType Directory -Path $relDir -Force | Out-Null
+        $block = Write-ReleaseStatusBlock -Version $Version -Tag "v$Version" -Commit $commitSha -Status 'published' -AssetSize $assetSize -AssetSha $assetSha
+        [IO.File]::WriteAllText((Join-Path $r 'README.md'), "# Fixture`n`n$block", $utf8)
+        [IO.File]::AppendAllText((Join-Path $r 'docs/STATE.md'), "`n$block", $utf8)
+        [IO.File]::WriteAllText((Join-Path $relDir "v$Version.md"), "# Release v$Version`n`n$block", $utf8)
+
+        $manifestObj = [ordered]@{
+            schema_version   = '1'
+            repository       = 'example/fixture'
+            version          = $Version
+            tag              = "v$Version"
+            commit_sha       = $commitSha
+            status           = 'published'
+            created_at       = '2026-01-01T00:00:00Z'
+            approved_at      = '2026-01-01T01:00:00Z'
+            tagged_at        = '2026-01-01T02:00:00Z'
+            published_at     = '2026-01-01T03:00:00Z'
+            approval_ref     = 'PR#1'
+            ci_run_url       = 'https://github.com/example/fixture/actions/runs/1'
+            source_url       = "https://github.com/example/fixture/releases/tag/v$Version"
+            mirror_url       = ''
+            asset_path       = $assetRel
+            asset_size_bytes = $assetSize
+            asset_sha256     = $assetSha
+            status_owners    = @('README.md', 'docs/STATE.md', "docs/releases/v$Version.md")
+        }
+        [IO.File]::WriteAllText((Join-Path $relDir "$Version.json"), ($manifestObj | ConvertTo-Json -Depth 5) + "`n", $utf8)
+
+        Invoke-SetupGit $r @('add', 'README.md', 'docs')
+        Invoke-SetupGit $r @('commit', '-qm', 'record release manifest and status owners')
+        if (-not $NoRemoteDefault) {
+            Invoke-SetupGit $r @('update-ref', 'refs/remotes/origin/main', 'HEAD')
+            if (-not $NoUpstream) {
+                Invoke-SetupGit $r @('config', 'branch.main.remote', 'origin')
+                Invoke-SetupGit $r @('config', 'branch.main.merge', 'refs/heads/main')
+            }
+        }
+
+        $ghJson = (@{
+            tag_name         = "v$Version"
+            target_commitish = $commitSha
+            assets           = @(@{
+                name   = "fixture-$Version.tar.gz"
+                digest = "sha256:$assetSha"
+                size   = $assetSize
+            })
+        } | ConvertTo-Json -Depth 5 -Compress)
+        $refJson = (@{
+            ref    = "refs/tags/v$Version"
+            object = @{
+                type = 'commit'
+                sha  = $commitSha
+            }
+        } | ConvertTo-Json -Depth 5 -Compress)
+        $ghMock = New-MockGhScript -Name "gh-$Name" -Body $ghJson -ExitCode 0 -RefBody $refJson
+
+        return [ordered]@{
+            Root      = $r
+            CommitSha = $commitSha
+            AssetRel  = $assetRel
+            AssetSha  = $assetSha
+            AssetSize = $assetSize
+            GhMock    = $ghMock
+        }
+    }
+
+    # R1: clean release -> MATCH, exit 0, read-only (tree byte-identical)
+    Begin-Scenario
+    $fxR1 = New-ReleaseKit 'r1'
+    $snapBeforeR1 = Get-TreeSnapshot $fxR1.Root
+    Invoke-Doctor -Root $fxR1.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR1.GhMock }
+    $snapAfterR1 = Get-TreeSnapshot $fxR1.Root
+    Want-Status 0
+    Want-Contains "release-consistency`tMATCH`t"
+    Want-Contains 'manifest=MATCH package_version=MATCH git_tag=MATCH github_release=MATCH asset_hash=MATCH'
+    Assert-Scenario ($snapBeforeR1 -eq $snapAfterR1) '-Release modified files in the project tree'
+    Report-Scenario 'R1 clean release -> MATCH, exit 0, read-only'
+
+    # R2: clean release with -Release -Json -> valid JSON matching exact schema
+    Begin-Scenario
+    $fxR2 = New-ReleaseKit 'r2'
+    Invoke-Doctor -Root $fxR2.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR2.GhMock }
+    Want-Status 0
+    $parsedR2 = $null
+    try { $parsedR2 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR2 = $null }
+    Assert-Scenario ($null -ne $parsedR2) 'stdout is not valid JSON'
+    if ($null -ne $parsedR2) {
+        Assert-Scenario ($parsedR2.schema_version -eq '1') "expected schema_version=1, got $($parsedR2.schema_version)"
+        Assert-Scenario ($parsedR2.mode -eq 'release') "expected mode=release, got $($parsedR2.mode)"
+        Assert-Scenario ($parsedR2.exit_code -eq 0) "expected exit_code=0, got $($parsedR2.exit_code)"
+        Assert-Scenario ($parsedR2.ok -eq $true) "expected ok=true, got $($parsedR2.ok)"
+        Assert-Scenario ($parsedR2.release.verdict -eq 'MATCH') "expected verdict=MATCH, got $($parsedR2.release.verdict)"
+        Assert-Scenario ($parsedR2.release.manifest_path -eq 'docs/releases/1.2.3.json') "unexpected manifest_path: $($parsedR2.release.manifest_path)"
+        Assert-Scenario ($parsedR2.release.surfaces.manifest.status -eq 'MATCH') 'manifest surface not MATCH'
+        Assert-Scenario ($parsedR2.release.surfaces.package_version.status -eq 'MATCH') 'package_version surface not MATCH'
+        Assert-Scenario ($parsedR2.release.surfaces.git_tag.status -eq 'MATCH') 'git_tag surface not MATCH'
+        Assert-Scenario ($parsedR2.release.surfaces.github_release.status -eq 'MATCH') 'github_release surface not MATCH'
+        Assert-Scenario ($parsedR2.release.surfaces.asset_hash.status -eq 'MATCH') 'asset_hash surface not MATCH'
+        Assert-Scenario ($parsedR2.release.edge_cases.branch_freshness -eq 'OK') "expected branch_freshness=OK, got $($parsedR2.release.edge_cases.branch_freshness)"
+        Assert-Scenario ($parsedR2.release.edge_cases.courier_install -eq $false) 'expected courier_install=false'
+    }
+    Report-Scenario 'R2 clean release -Release -Json -> valid schema, MATCH'
+
+    # R3: stale README / STATE.md / release note status owners -> STALE, exit 1
+    Begin-Scenario
+    $fxR3 = New-ReleaseKit 'r3'
+    $readmePathR3 = Join-Path $fxR3.Root 'README.md'
+    $readmeOrigR3 = Get-Content -LiteralPath $readmePathR3 -Raw
+    [IO.File]::WriteAllText($readmePathR3, $readmeOrigR3.Replace('version: 1.2.3', 'version: 1.2.2'), $utf8)
+    Invoke-Doctor -Root $fxR3.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR3.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'manifest=STALE'
+    [IO.File]::WriteAllText($readmePathR3, $readmeOrigR3, $utf8)
+
+    $statePathR3 = Join-Path $fxR3.Root 'docs/STATE.md'
+    $stateOrigR3 = Get-Content -LiteralPath $statePathR3 -Raw
+    [IO.File]::WriteAllText($statePathR3, $stateOrigR3.Replace('status: published', 'status: candidate'), $utf8)
+    Invoke-Doctor -Root $fxR3.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR3.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'manifest=STALE'
+    [IO.File]::WriteAllText($statePathR3, $stateOrigR3, $utf8)
+
+    $notePathR3 = Join-Path $fxR3.Root 'docs/releases/v1.2.3.md'
+    $noteOrigR3 = Get-Content -LiteralPath $notePathR3 -Raw
+    [IO.File]::WriteAllText($notePathR3, $noteOrigR3.Replace('tag: v1.2.3', 'tag: v1.2.0'), $utf8)
+    Invoke-Doctor -Root $fxR3.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR3.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'manifest=STALE'
+    Report-Scenario 'R3 stale README / STATE.md / release note -> STALE, exit 1'
+
+    # R4: package version mismatch -> STALE, exit 1
+    Begin-Scenario
+    $fxR4 = New-ReleaseKit 'r4'
+    [IO.File]::WriteAllText((Join-Path $fxR4.Root 'package.json'), "{`"name`":`"fixture-app`",`"version`":`"1.2.4`"}`n", $utf8)
+    Invoke-Doctor -Root $fxR4.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR4.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'package_version=STALE'
+    Report-Scenario 'R4 package version mismatch -> STALE, exit 1'
+
+    # R5: latest local git tag mismatch -> STALE, exit 1
+    Begin-Scenario
+    $fxR5 = New-ReleaseKit 'r5'
+    Invoke-SetupGit $fxR5.Root @('tag', 'v1.2.4', 'HEAD')
+    Invoke-Doctor -Root $fxR5.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR5.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'git_tag=STALE'
+    Report-Scenario 'R5 latest git tag mismatch -> STALE, exit 1'
+
+    # R6: asset hash mismatch -> STALE, exit 1
+    Begin-Scenario
+    $fxR6 = New-ReleaseKit 'r6'
+    $badShaR6 = '0000000000000000000000000000000000000000000000000000000000000000'
+    $ghBadHash = New-MockGhScript -Name 'gh-r6-bad' -Body (@{
+        tag_name         = 'v1.2.3'
+        target_commitish = $fxR6.CommitSha
+        assets           = @(@{
+            name   = 'fixture-1.2.3.tar.gz'
+            digest = "sha256:$badShaR6"
+            size   = $fxR6.AssetSize
+        })
+    } | ConvertTo-Json -Depth 5 -Compress) -ExitCode 0 -RefBody (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{
+            type = 'commit'
+            sha  = $fxR6.CommitSha
+        }
+    } | ConvertTo-Json -Depth 5 -Compress)
+    Invoke-Doctor -Root $fxR6.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghBadHash }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'asset_hash=STALE'
+    Report-Scenario 'R6 asset hash mismatch -> STALE, exit 1'
+
+    # R7: offline / unavailable gh -> UNAVAILABLE, exit 1 (never green)
+    Begin-Scenario
+    $fxR7 = New-ReleaseKit 'r7'
+    Invoke-Doctor -Root $fxR7.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR7.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tUNAVAILABLE`t"
+    Want-Contains 'github_release=UNAVAILABLE'
+
+    $ghFailR7 = New-MockGhScript -Name 'gh-r7-fail' -Body '' -ExitCode 1 -StderrMsg 'error connecting to api.github.com: network unreachable'
+    Invoke-Doctor -Root $fxR7.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghFailR7 }
+    Want-Status 1
+    $parsedR7 = $null
+    try { $parsedR7 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR7 = $null }
+    Assert-Scenario ($null -ne $parsedR7 -and $parsedR7.release.verdict -eq 'UNAVAILABLE' -and $parsedR7.ok -eq $false) 'failing gh did not emit JSON verdict UNAVAILABLE'
+    Report-Scenario 'R7 offline / unavailable gh -> UNAVAILABLE, exit 1'
+
+    # R8: no configured upstream with remote default branch -> fallback OK / STALE
+    Begin-Scenario
+    $fxR8 = New-ReleaseKit 'r8' -NoUpstream
+    Invoke-Doctor -Root $fxR8.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR8.GhMock }
+    Want-Status 0
+    Want-Contains "branch-freshness`tOK`t"
+    Want-Contains 'remote default fallback'
+
+    # Now advance origin/main by 1 commit so branch is behind remote default
+    Invoke-SetupGit $fxR8.Root @('checkout', '-qb', 'remote-adv')
+    [IO.File]::WriteAllText((Join-Path $fxR8.Root 'REMOTE.md'), "ahead on remote`n", $utf8)
+    Invoke-SetupGit $fxR8.Root @('add', 'REMOTE.md')
+    Invoke-SetupGit $fxR8.Root @('commit', '-qm', 'remote advance')
+    $advShaR8 = ((& git -C $fxR8.Root rev-parse HEAD | Out-String)).Trim()
+    Invoke-SetupGit $fxR8.Root @('checkout', '-q', 'main')
+    Invoke-SetupGit $fxR8.Root @('update-ref', 'refs/remotes/origin/main', $advShaR8)
+    Invoke-Doctor -Root $fxR8.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR8.GhMock }
+    Want-Status 1
+    Want-Contains "branch-freshness`tSTALE(+1)`t"
+    Want-Contains 'remote default fallback'
+    Report-Scenario 'R8 no-upstream remote default fallback -> OK when level, STALE(+1) when behind'
+
+    # R9: no configured upstream AND no remote default branch -> INCOMPLETE(no-upstream), exit 1
+    Begin-Scenario
+    $fxR9 = New-ReleaseKit 'r9' -NoUpstream -NoRemoteDefault
+    Invoke-Doctor -Root $fxR9.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR9.GhMock }
+    Want-Status 1
+    Want-Contains "branch-freshness`tINCOMPLETE(no-upstream)`t"
+    Want-Contains 'git branch --set-upstream-to='
+    Report-Scenario 'R9 no-upstream and no remote default -> INCOMPLETE(no-upstream), exit 1'
+
+    # R10: courier install (not-a-git-install) under -Release
+    Begin-Scenario
+    $fxR10 = New-ReleaseKit 'r10'
+    Remove-Item -LiteralPath (Join-Path $fxR10.Root '.promptkit/.git') -Recurse -Force
+    Invoke-Doctor -Root $fxR10.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR10.GhMock }
+    Want-Status 0
+    Want-Contains "version`tSKIP(not-a-git-install: manifest-hash-verified)`t"
+
+    # Remove local asset so courier install cannot verify manifest hash -> PARTIAL(not-a-git-install), exit 1
+    Remove-Item -LiteralPath (Join-Path $fxR10.Root $fxR10.AssetRel) -Force
+    Invoke-Doctor -Root $fxR10.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR10.GhMock }
+    Want-Status 1
+    Want-Contains "version`tPARTIAL(not-a-git-install)`t"
+    Report-Scenario 'R10 courier install under -Release -> manifest-hash-verified or PARTIAL fail-closed'
+
+    # R11: missing manifest & missing JSON parser -> INCOMPLETE, exit 1
+    Begin-Scenario
+    $fxR11 = New-ReleaseKit 'r11'
+    Remove-Item -LiteralPath (Join-Path $fxR11.Root 'docs/releases/1.2.3.json') -Force
+    Invoke-Doctor -Root $fxR11.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR11.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tINCOMPLETE`t"
+    Want-Contains 'manifest=INCOMPLETE'
+
+    $fxR11b = New-ReleaseKit 'r11b'
+    Invoke-Doctor -Root $fxR11b.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR11b.GhMock; PK_DOCTOR_JSON_PARSER = 'none' }
+    Want-Status 1
+    Want-Contains "release-consistency`tINCOMPLETE`t"
+    Want-Contains 'JSON parser unavailable'
+    Report-Scenario 'R11 missing manifest & missing JSON parser -> INCOMPLETE, exit 1'
+
+    # R12: #885 fail-closed PARTIAL on docs-drift preserved under -Release
+    Begin-Scenario
+    $fxR12 = New-ReleaseKit 'r12'
+    $statePathR12 = Join-Path $fxR12.Root 'docs/STATE.md'
+    $stateTextR12 = (Get-Content -LiteralPath $statePathR12 -Raw).Replace('- **Start Time**: `2026-01-01T00:00:00Z`', '- **Start Time**: `[TBD]`')
+    [IO.File]::WriteAllText($statePathR12, $stateTextR12, $utf8)
+    Invoke-Doctor -Root $fxR12.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR12.GhMock }
+    Want-Status 1
+    Want-Contains "docs-drift`tPARTIAL(9/10)`t"
+    Want-Contains "release-consistency`tMATCH`t"
+    Report-Scenario 'R12 #885 PARTIAL on docs-drift still fails closed under -Release'
+
+    # R13: -Fix combined with -Release -> exit 2 (TSV and -Json)
+    Begin-Scenario
+    $fxR13 = New-ReleaseKit 'r13'
+    Invoke-Doctor -Root $fxR13.Root -ExtraArgs @('-Fix', '-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR13.GhMock }
+    Want-Status 2
+    Want-Contains "prereq`tINCOMPLETE`t--fix cannot be combined with --release"
+    Invoke-Doctor -Root $fxR13.Root -ExtraArgs @('-Fix', '-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR13.GhMock }
+    Want-Status 2
+    $parsedR13 = $null
+    try { $parsedR13 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR13 = $null }
+    Assert-Scenario ($null -ne $parsedR13 -and $parsedR13.exit_code -eq 2 -and $parsedR13.ok -eq $false) '-Fix -Release -Json did not emit exit_code=2'
+    Report-Scenario 'R13 -Fix combined with -Release -> exit 2'
+
+    # R14: annotated GitHub tag dereference (git/ref/tags/<tag> -> git/tags/<sha> -> commit) -> MATCH, exit 0; >5 hops -> INCOMPLETE
+    Begin-Scenario
+    $fxR14 = New-ReleaseKit 'r14'
+    $tagSha1R14 = '1111111111111111111111111111111111111111'
+    $tagSha2R14 = '2222222222222222222222222222222222222222'
+    $ghRelR14 = (@{
+        tag_name         = 'v1.2.3'
+        target_commitish = 'main'
+        assets           = @(@{
+            name   = 'fixture-1.2.3.tar.gz'
+            digest = "sha256:$($fxR14.AssetSha)"
+            size   = $fxR14.AssetSize
+        })
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghRefR14 = (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{ type = 'tag'; sha = $tagSha1R14 }
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghAnnotatedMockR14 = New-MockGhScript -Name 'gh-r14-annot' -Body $ghRelR14 -RefBody $ghRefR14 -TagObjects @{
+        $tagSha1R14 = @{ Body = (@{ object = @{ type = 'tag'; sha = $tagSha2R14 } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+        $tagSha2R14 = @{ Body = (@{ object = @{ type = 'commit'; sha = $fxR14.CommitSha } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+    }
+    Invoke-Doctor -Root $fxR14.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghAnnotatedMockR14 }
+    Want-Status 0
+    $parsedR14 = $null
+    try { $parsedR14 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR14 = $null }
+    Assert-Scenario ($null -ne $parsedR14 -and $parsedR14.release.verdict -eq 'MATCH' -and $parsedR14.release.surfaces.github_release.status -eq 'MATCH' -and $parsedR14.release.surfaces.github_release.actual -eq "v1.2.3@$($fxR14.CommitSha)") 'annotated tag dereference did not resolve to MATCH'
+
+    # Bounded dereference (>5 hops) -> INCOMPLETE, exit 1
+    $tagLoopObjsR14 = @{}
+    for ($i = 1; $i -le 6; $i++) {
+        $curSha = ("$i" * 40)
+        $nextSha = ("$($i + 1)" * 40)
+        $tagLoopObjsR14[$curSha] = @{ Body = (@{ object = @{ type = 'tag'; sha = $nextSha } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+    }
+    $ghLoopMockR14 = New-MockGhScript -Name 'gh-r14-loop' -Body $ghRelR14 -RefBody $ghRefR14 -TagObjects $tagLoopObjsR14
+    Invoke-Doctor -Root $fxR14.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghLoopMockR14 }
+    Want-Status 1
+    Want-Contains 'github_release=INCOMPLETE'
+    Report-Scenario 'R14 annotated tag dereference -> MATCH, >5 hops -> INCOMPLETE'
+
+    # R15: remote tag ref commit mismatch (local tag + releases/latest tag_name match, target_commitish="main", remote tag points elsewhere) -> STALE, exit 1
+    Begin-Scenario
+    $fxR15 = New-ReleaseKit 'r15'
+    $wrongCommitR15 = 'abcdef0123456789abcdef0123456789abcdef01'
+    $ghRelR15 = (@{
+        tag_name         = 'v1.2.3'
+        target_commitish = 'main'
+        assets           = @(@{
+            name   = 'fixture-1.2.3.tar.gz'
+            digest = "sha256:$($fxR15.AssetSha)"
+            size   = $fxR15.AssetSize
+        })
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghWrongRefR15 = (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{ type = 'commit'; sha = $wrongCommitR15 }
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghStaleMockR15 = New-MockGhScript -Name 'gh-r15-stale' -Body $ghRelR15 -RefBody $ghWrongRefR15
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghStaleMockR15 }
+    Want-Status 1
+    $parsedR15 = $null
+    try { $parsedR15 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR15 = $null }
+    Assert-Scenario ($null -ne $parsedR15 -and $parsedR15.release.verdict -eq 'STALE' -and $parsedR15.release.surfaces.github_release.status -eq 'STALE' -and $parsedR15.release.surfaces.github_release.expected -eq "v1.2.3@$($fxR15.CommitSha)" -and $parsedR15.release.surfaces.github_release.actual -eq "v1.2.3@$wrongCommitR15") 'remote tag commit mismatch did not emit STALE with expected/actual SHAs'
+
+    # Tag ref 404 -> INCOMPLETE; tag ref network error -> UNAVAILABLE
+    $ghRef404R15 = New-MockGhScript -Name 'gh-r15-404' -Body $ghRelR15 -RefExitCode 1 -RefStderr 'gh: Not Found (HTTP 404)'
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghRef404R15 }
+    Want-Status 1
+    Want-Contains 'github_release=INCOMPLETE'
+
+    $ghRefNetR15 = New-MockGhScript -Name 'gh-r15-net' -Body $ghRelR15 -RefExitCode 1 -RefStderr 'error connecting to api.github.com: network unreachable'
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghRefNetR15 }
+    Want-Status 1
+    Want-Contains 'github_release=UNAVAILABLE'
+    Report-Scenario 'R15 remote tag commit mismatch -> STALE; 404 -> INCOMPLETE; network err -> UNAVAILABLE'
+
+    # R16: courier install with NO Engine stamp in -Release -Json -> courier_install: true, fail-closed exit 1
+    Begin-Scenario
+    $fxR16 = New-ReleaseKit 'r16'
+    Remove-Item -LiteralPath (Join-Path $fxR16.Root '.promptkit/.git') -Recurse -Force
+    foreach ($rel in $hostRels) {
+        $hp = Join-Path $fxR16.Root $rel
+        if (Test-Path -LiteralPath $hp -PathType Leaf) {
+            [IO.File]::WriteAllText($hp, "<!-- PROMPTKIT_START -->`n## PromptKit OS`nLite - 6 workflows`n<!-- PROMPTKIT_END -->`n", $utf8)
+        }
+    }
+    Invoke-Doctor -Root $fxR16.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR16.GhMock }
+    Want-Status 1
+    $parsedR16 = $null
+    try { $parsedR16 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR16 = $null }
+    Assert-Scenario ($null -ne $parsedR16) 'R16 output is not valid JSON'
+    if ($null -ne $parsedR16) {
+        Assert-Scenario ($parsedR16.ok -eq $false -and $parsedR16.exit_code -eq 1) 'R16 expected ok=false, exit_code=1'
+        Assert-Scenario ($parsedR16.release.edge_cases.courier_install -eq $true) 'R16 expected courier_install=true when Engine stamp is missing'
+        $verRowR16 = @($parsedR16.checks | Where-Object { $_.scope -eq 'version' }) | Select-Object -First 1
+        Assert-Scenario ($null -ne $verRowR16 -and $verRowR16.status -eq 'PARTIAL(not-a-git-install)') "R16 expected version PARTIAL(not-a-git-install), got $($verRowR16.status)"
+    }
+    Invoke-Doctor -Root $fxR16.Root
+    Want-Status 1
+    Want-Contains "version`tSKIP(no engine stamp)`t"
+    Report-Scenario 'R16 courier install with missing Engine stamp -> courier_install: true, fail-closed exit 1 in -Release'
+
+    # R17: VERSION file leading-v normalization (v1.2.3 -> MATCH, v9.9.9 -> STALE)
+    Begin-Scenario
+    $fxR17 = New-ReleaseKit 'r17'
+    Remove-Item -LiteralPath (Join-Path $fxR17.Root 'package.json') -Force
+    [IO.File]::WriteAllText((Join-Path $fxR17.Root 'VERSION'), "v1.2.3`n", $utf8)
+    Invoke-Doctor -Root $fxR17.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR17.GhMock }
+    Want-Status 0
+    $parsedR17a = $null
+    try { $parsedR17a = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17a = $null }
+    Assert-Scenario ($null -ne $parsedR17a -and $parsedR17a.release.surfaces.package_version.status -eq 'MATCH' -and $parsedR17a.release.surfaces.package_version.actual -eq '1.2.3') 'VERSION v1.2.3 did not normalize to 1.2.3 MATCH'
+
+    [IO.File]::WriteAllText((Join-Path $fxR17.Root 'VERSION'), "v9.9.9`n", $utf8)
+    Invoke-Doctor -Root $fxR17.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR17.GhMock }
+    Want-Status 1
+    $parsedR17b = $null
+    try { $parsedR17b = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17b = $null }
+    Assert-Scenario ($null -ne $parsedR17b -and $parsedR17b.release.surfaces.package_version.status -eq 'STALE' -and $parsedR17b.release.surfaces.package_version.actual -eq '9.9.9') 'VERSION v9.9.9 did not report STALE 9.9.9'
+    Report-Scenario 'R17 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
 
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

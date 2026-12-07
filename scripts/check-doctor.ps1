@@ -1,38 +1,45 @@
-# Read-only pk:doctor health detector for a PromptKit OS install (#547).
+﻿# Read-only pk:doctor health detector for a PromptKit OS install (#547, #886).
 #
-# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict | -Release]
+# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict] [-Release] [-Manifest <path>] [-Json]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
-# state, docs state-store drift and freshness/size guard, and intake
-# record-path health. Read-only by
-# default: it never stages, commits, edits, or runs an upgrade. The only
-# permitted write is -Fix, which re-emits a MISSING managed directive block
-# into an installed host file (the profile-appropriate template with
-# $ENGINE_VERSION/$ENGINE_SHA substituted exactly as init.ps1 does). No other
-# write ever happens.
+# state, docs state-store drift and freshness/size guard, intake record-path
+# health, invocation adapters, and (under -Release) the #886 release-consistency
+# verdict consuming the #884 consumer release manifest. Read-only by default: it
+# never stages, commits, edits, or runs an upgrade. The only permitted write is
+# -Fix (never combined with -Release), which re-emits a MISSING managed
+# directive block into an installed host file (the profile-appropriate template
+# with $ENGINE_VERSION/$ENGINE_SHA substituted exactly as init.ps1 does). No
+# other write ever happens.
 #
 # Machine-readable output: exactly one TAB-separated row per check, stable field
-# order `<scope>\t<STATUS>\t<detail>\t<remediation>`. STATUS is the base token,
-# optionally qualified in parentheses: OK(n/N) | PARTIAL(n/N) | STALE(+n) |
-# MISSING | IGNORED(<rule source>) | DIVERGED(n/N: <fields>) | SKIP(<reason>) |
-# INCOMPLETE. Coverage rows carry a coverage=n/N token in the detail.
+# order `<scope>\t<STATUS>\t<detail>\t<remediation>` (or a single JSON object
+# when -Json is passed). STATUS is the base token, optionally qualified in
+# parentheses: OK(n/N) | MATCH | PARTIAL(n/N) | STALE(+n) | MISSING |
+# IGNORED(<rule source>) | DIVERGED(n/N: <fields>) | SKIP(<reason>) |
+# INCOMPLETE | UNAVAILABLE. Coverage rows carry a coverage=n/N token in the
+# detail.
 #
 # Exit codes (contract):
-#   0  every row is OK, IGNORED(...), or SKIP(...)
-#   1  at least one STALE(...), MISSING, DIVERGED(...), or INCOMPLETE; also
-#      PARTIAL coverage when -Strict or -Release is passed
-#   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, or -Fix
-#      requested while no directive template exists)
+#   0  every row is OK, MATCH, IGNORED(...), or SKIP(...) (plus advisory PARTIAL
+#      without -Strict/-Release)
+#   1  at least one STALE(...), MISSING, DIVERGED(...), INCOMPLETE, or
+#      UNAVAILABLE; also PARTIAL coverage when -Strict or -Release is passed
+#   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, -Fix combined
+#      with -Release, or -Fix requested while no directive template exists)
 # IGNORED never contributes to exit 1. PARTIAL is advisory by default (exit 0)
-# and fails closed under -Strict/-Release. INCOMPLETE always fails closed (exit
-# 1, never 0 and never 2). Precedence: 2 only when no check could run.
+# and fails closed under -Strict/-Release. INCOMPLETE and UNAVAILABLE always
+# fail closed (exit 1, never 0 and never 2). Precedence: 2 only when no check
+# could run.
 
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)][string]$KitRoot = '.',
     [switch]$Fix,
     [switch]$Strict,
-    [switch]$Release
+    [switch]$Release,
+    [string]$Manifest = '',
+    [switch]$Json
 )
 
 Set-StrictMode -Version Latest
@@ -41,22 +48,62 @@ $ErrorActionPreference = 'Stop'
 $script:fail = $false
 $script:gitStatus = 0
 $script:strict = ($Strict -or $Release)
+$script:checks = [System.Collections.Generic.List[object]]::new()
+$script:releaseData = $null
+$script:branchFreshnessStatus = ''
+$script:courierInstall = $false
+$script:pwshBin = ''
+try { $script:pwshBin = (Get-Process -Id $PID -ErrorAction Stop).Path } catch { $script:pwshBin = '' }
+if ([string]::IsNullOrWhiteSpace($script:pwshBin)) { $script:pwshBin = 'pwsh' }
 
 function ConvertTo-Sanitized {
     param([string]$Value)
     return ($Value -replace '[\r\n\t]', ' ')
 }
 
+function Complete-Doctor {
+    param([int]$Code)
+    if ($Json) {
+        $mode = if ($Release) { 'release' } elseif ($Strict) { 'strict' } else { 'default' }
+        $payload = [ordered]@{
+            schema_version = '1'
+            mode           = $mode
+            exit_code      = $Code
+            ok             = ($Code -eq 0)
+            checks         = @($script:checks)
+            release        = $script:releaseData
+        }
+        Write-Output ($payload | ConvertTo-Json -Depth 10 -Compress)
+    }
+    exit $Code
+}
+
 # Rows are emitted as they are computed. `fail` tracks only statuses that make
-# the overall verdict unhealthy; IGNORED and SKIP never set it.
+# the overall verdict unhealthy; IGNORED, SKIP, OK, and MATCH never set it.
 function Emit {
     param([string]$Scope, [string]$Status, [string]$Detail, [string]$Remediation)
-    Write-Output ("$Scope`t$Status`t$(ConvertTo-Sanitized $Detail)`t$(ConvertTo-Sanitized $Remediation)")
+    $sanDetail = ConvertTo-Sanitized $Detail
+    $sanRem = ConvertTo-Sanitized $Remediation
+    $script:checks.Add([ordered]@{
+        scope       = $Scope
+        status      = $Status
+        detail      = $sanDetail
+        remediation = $sanRem
+    })
+    if ($Scope -eq 'branch-freshness') { $script:branchFreshnessStatus = $Status }
+    if (-not $Json) {
+        Write-Output ("$Scope`t$Status`t$sanDetail`t$sanRem")
+    }
     $base = $Status
     $idx = $Status.IndexOf('(')
     if ($idx -ge 0) { $base = $Status.Substring(0, $idx) }
-    if ($base -in @('STALE', 'MISSING', 'DIVERGED', 'INCOMPLETE')) { $script:fail = $true }
+    if ($base -in @('STALE', 'MISSING', 'DIVERGED', 'INCOMPLETE', 'UNAVAILABLE')) { $script:fail = $true }
     if ($base -eq 'PARTIAL' -and $script:strict) { $script:fail = $true }
+}
+
+if ($Fix -and $Release) {
+    Emit 'prereq' 'INCOMPLETE' '--fix cannot be combined with --release' 'Run pk:doctor --release read-only without --fix'
+    Complete-Doctor 2
 }
 
 # Known host -> directive file map. Most ids mirror init.ps1 host_file(); cline
@@ -129,17 +176,17 @@ function Get-SedReplacementEscape {
 
 if (-not (Test-Path -LiteralPath $KitRoot)) {
     Emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    Complete-Doctor 2
 }
 try {
     $rootItem = Get-Item -LiteralPath $KitRoot -Force -ErrorAction Stop
 } catch {
     Emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    Complete-Doctor 2
 }
 if (-not $rootItem.PSIsContainer -or ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     Emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    Complete-Doctor 2
 }
 $kitRoot = $rootItem.FullName
 
@@ -185,7 +232,7 @@ function Test-FileReadable {
 # Readability is part of the prerequisite because the bash twin gates on it.
 if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf) -or -not (Test-FileReadable $profilePath)) {
     Emit 'prereq' 'INCOMPLETE' 'no PROMPTKIT.md at KIT_ROOT' 'Run pk:doctor from the project root that contains PROMPTKIT.md'
-    exit 2
+    Complete-Doctor 2
 }
 
 # Declared profile: mirror the installer's exact parse.
@@ -248,7 +295,7 @@ if ($Fix) {
     }
     if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
         Emit 'fix' 'INCOMPLETE' 'directive template unavailable' 'Restore templates/agent-directive-template.md from the kit'
-        exit 2
+        Complete-Doctor 2
     }
 }
 
@@ -613,12 +660,137 @@ function Resolve-Upstream {
     return ''
 }
 
+function Resolve-ReleaseManifestPath {
+    if (-not [string]::IsNullOrWhiteSpace($Manifest)) {
+        if ($Manifest.StartsWith('/') -or $Manifest.Contains([char]92) -or $Manifest.Contains('..') -or $Manifest.Contains('|')) {
+            return [ordered]@{ Rel = $Manifest; Full = ''; Error = "invalid manifest path: $Manifest" }
+        }
+        $rel = $Manifest
+        if ($rel.StartsWith('./')) { $rel = $rel.Substring(2) }
+        $full = Join-Path $kitRoot $rel
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            return [ordered]@{ Rel = $rel; Full = ''; Error = "manifest not found: $rel" }
+        }
+        return [ordered]@{ Rel = $rel; Full = $full; Error = '' }
+    }
+    $releaseDir = Join-Path $kitRoot 'docs/releases'
+    $found = @()
+    if (Test-Path -LiteralPath $releaseDir -PathType Container) {
+        $found = @(Get-ChildItem -LiteralPath $releaseDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    }
+    if ($found.Count -eq 0) {
+        return [ordered]@{ Rel = ''; Full = ''; Error = 'no docs/releases/*.json manifest found' }
+    }
+    if ($found.Count -gt 1) {
+        return [ordered]@{ Rel = ''; Full = ''; Error = 'multiple docs/releases/*.json manifests found; pass -Manifest' }
+    }
+    $relPath = "docs/releases/$($found[0].Name)"
+    return [ordered]@{ Rel = $relPath; Full = $found[0].FullName; Error = '' }
+}
+
+function Read-ReleaseManifestFields {
+    param([string]$ManifestFullPath)
+    if ([string]::IsNullOrWhiteSpace($ManifestFullPath)) { return $null }
+    if (-not (Test-Path -LiteralPath $ManifestFullPath -PathType Leaf)) { return $null }
+    try {
+        $item = Get-Item -LiteralPath $ManifestFullPath -Force -ErrorAction Stop
+        if ($item.LinkType -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { return $null }
+        $raw = Get-Content -LiteralPath $ManifestFullPath -Raw -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+        $doc = [System.Text.Json.JsonDocument]::Parse($raw)
+        try {
+            $rootEl = $doc.RootElement
+            if ($rootEl.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { return $null }
+            $fields = @{
+                repository       = ''
+                version          = ''
+                tag              = ''
+                commit_sha       = ''
+                status           = ''
+                asset_path       = ''
+                asset_size_bytes = [int64]0
+                asset_sha256     = ''
+            }
+            foreach ($prop in $rootEl.EnumerateObject()) {
+                if ($prop.Name -eq 'asset_size_bytes' -and $prop.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::Number) {
+                    $lv = [int64]0
+                    if ($prop.Value.TryGetInt64([ref]$lv)) { $fields['asset_size_bytes'] = $lv }
+                } elseif ($fields.ContainsKey($prop.Name) -and $prop.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                    $fields[$prop.Name] = $prop.Value.GetString()
+                }
+            }
+            return $fields
+        } finally {
+            $doc.Dispose()
+        }
+    } catch {
+        return $null
+    }
+}
+
+function Test-LocalManifestAssetHash {
+    if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
+        return [ordered]@{ Verified = $false; AssetPath = ''; Reason = 'JSON parser unavailable' }
+    }
+    $resolved = Resolve-ReleaseManifestPath
+    if (-not [string]::IsNullOrEmpty($resolved.Error)) {
+        return [ordered]@{ Verified = $false; AssetPath = ''; Reason = $resolved.Error }
+    }
+    $mf = Read-ReleaseManifestFields $resolved.Full
+    if ($null -eq $mf) {
+        return [ordered]@{ Verified = $false; AssetPath = ''; Reason = 'manifest unreadable or invalid JSON' }
+    }
+    $assetRel = [string]$mf['asset_path']
+    $expectedSha = ([string]$mf['asset_sha256']).ToLowerInvariant()
+    $expectedSize = [int64]$mf['asset_size_bytes']
+    if ([string]::IsNullOrWhiteSpace($assetRel) -or [string]::IsNullOrWhiteSpace($expectedSha)) {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = 'manifest has no asset_path/asset_sha256' }
+    }
+    if ($assetRel.StartsWith('/') -or $assetRel.Contains([char]92) -or $assetRel.Contains('..') -or (Test-HostPathSymlinked $assetRel)) {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = 'asset_path is invalid or symlinked' }
+    }
+    $assetFull = Join-Path $kitRoot $assetRel
+    if (-not (Test-HostPathInRoot $assetFull) -or -not (Test-Path -LiteralPath $assetFull -PathType Leaf)) {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = "local asset not found at $assetRel" }
+    }
+    try {
+        $actualSha = (Get-FileHash -LiteralPath $assetFull -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+        $actualSize = [int64](Get-Item -LiteralPath $assetFull -Force -ErrorAction Stop).Length
+    } catch {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = "failed to hash $assetRel" }
+    }
+    if ($actualSha -ne $expectedSha) {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = "local asset SHA-256 mismatch at $assetRel" }
+    }
+    if ($expectedSize -gt 0 -and $actualSize -ne $expectedSize) {
+        return [ordered]@{ Verified = $false; AssetPath = $assetRel; Reason = "local asset size mismatch at $assetRel" }
+    }
+    return [ordered]@{ Verified = $true; AssetPath = $assetRel; Reason = 'verified' }
+}
+
 function Check-Version {
+    if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
+        $script:courierInstall = $true
+    }
     if ([string]::IsNullOrEmpty($stampVer) -or [string]::IsNullOrEmpty($stampSha)) {
+        if ($script:courierInstall -and $Release) {
+            $assetCheck = Test-LocalManifestAssetHash
+            Emit 'version' 'PARTIAL(not-a-git-install)' "no .git in engine dir (courier install) and no Engine: <ver> (<sha>) stamp in any installed host directive; git drift and engine identity are unverified ($($assetCheck.Reason))" 'Re-run the installer to stamp the engine identity and use a git-backed install or provide a verified release asset'
+            return
+        }
         Emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
         return
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
+    if ($script:courierInstall) {
+        if ($Release) {
+            $assetCheck = Test-LocalManifestAssetHash
+            if ($assetCheck.Verified) {
+                Emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "no .git in engine dir (courier install); git drift is unmeasured, but local release asset $($assetCheck.AssetPath) matches manifest asset_sha256" 'Git version drift cannot be measured on a courier install; verify releases via manifest and asset SHA-256'
+            } else {
+                Emit 'version' 'PARTIAL(not-a-git-install)' "no .git in engine dir (courier install); git drift is unmeasured and no local manifest asset hash was verified ($($assetCheck.Reason))" 'Provide the local release asset matching docs/releases/<version>.json asset_path/asset_sha256 or run from a git checkout'
+            }
+            return
+        }
         Emit 'version' 'SKIP(not-a-git-install)' 'no .git in engine dir (courier install)' 'Version comes from the release tarball; no git drift to measure'
         return
     }
@@ -680,43 +852,93 @@ function Check-Version {
 # allowlist). This reads the local tracking ref and never fetches: a stale
 # tracking ref can under-report behindness, never invent it. The row exists so
 # pk:checkpoint can refuse to write docs/STATE.md from a stale base.
+function Resolve-ProjectRemoteDefaultBranch {
+    $sym = ((Invoke-LocalGit -Dir $KitRoot @('symbolic-ref', '-q', 'refs/remotes/origin/HEAD')) | Out-String).Trim()
+    if ($script:gitStatus -eq 0 -and -not [string]::IsNullOrEmpty($sym)) {
+        $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--verify', '--quiet', "$sym^{commit}")
+        if ($script:gitStatus -eq 0) {
+            if ($sym.StartsWith('refs/remotes/')) { return $sym.Substring('refs/remotes/'.Length) }
+            return $sym
+        }
+    }
+    foreach ($candidate in @('origin/main', 'origin/master', 'upstream/main', 'upstream/master')) {
+        $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--verify', '--quiet', "$candidate^{commit}")
+        if ($script:gitStatus -eq 0) { return $candidate }
+    }
+    return ''
+}
+
 function Check-BranchFreshness {
     $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--git-dir')
     if ($script:gitStatus -ne 0) {
-        Emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        if ($Release) {
+            Emit 'branch-freshness' 'INCOMPLETE(no-upstream)' 'not a git checkout, so there is no upstream or remote default branch to compare' 'Run pk:doctor --release inside a git checkout with a configured upstream or remote default branch'
+        } else {
+            Emit 'branch-freshness' 'SKIP(no-upstream)' 'not a git checkout, so there is no upstream to compare' 'Run pk:checkpoint from the project checkout or work inside git'
+        }
         return
     }
     $null = Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--verify', '--quiet', 'HEAD')
     if ($script:gitStatus -ne 0) {
-        Emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        if ($Release) {
+            Emit 'branch-freshness' 'INCOMPLETE(no-upstream)' 'the project branch has no commits yet, so it has no upstream or remote default branch' 'Commit the initial project state and configure an upstream before running --release'
+        } else {
+            Emit 'branch-freshness' 'SKIP(no-upstream)' 'the project branch has no commits yet, so it has no upstream' 'Commit the initial project state before comparing against an upstream'
+        }
         return
     }
     $branch = ((Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--abbrev-ref', 'HEAD')) | Out-String).Trim()
     if ($script:gitStatus -ne 0 -or [string]::IsNullOrEmpty($branch) -or $branch -eq 'HEAD') {
-        Emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        if ($Release) {
+            Emit 'branch-freshness' 'INCOMPLETE(detached)' 'HEAD is detached, so there is no branch to compare in release mode' 'Check out a branch with a configured upstream (git checkout <branch>) before running --release'
+        } else {
+            Emit 'branch-freshness' 'SKIP(detached)' 'HEAD is detached, so there is no branch to compare' 'Check out a branch with a configured upstream before a state write'
+        }
         return
     }
     $upstream = ((Invoke-LocalGit -Dir $KitRoot @('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}')) | Out-String).Trim()
+    $compareRef = $upstream
+    $usedFallback = $false
     if ($script:gitStatus -ne 0 -or [string]::IsNullOrEmpty($upstream)) {
-        Emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
-        return
+        if (-not $Release) {
+            Emit 'branch-freshness' 'SKIP(no-upstream)' "branch $branch has no configured upstream" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) before a state write'
+            return
+        }
+        $fallbackRef = Resolve-ProjectRemoteDefaultBranch
+        if ([string]::IsNullOrEmpty($fallbackRef)) {
+            Emit 'branch-freshness' 'INCOMPLETE(no-upstream)' "branch $branch has no configured upstream and no remote default branch (origin/HEAD, origin/main, origin/master, upstream/main, upstream/master) was found" 'Configure an upstream (git branch --set-upstream-to=<remote>/<branch>) or fetch the remote default branch before running --release'
+            return
+        }
+        $compareRef = $fallbackRef
+        $usedFallback = $true
     }
-    $counts = ((Invoke-LocalGit -Dir $KitRoot @('rev-list', '--left-right', '--count', 'HEAD...@{upstream}')) | Out-String).Trim()
+    $counts = ((Invoke-LocalGit -Dir $KitRoot @('rev-list', '--left-right', '--count', "HEAD...$compareRef")) | Out-String).Trim()
     $parts = $counts -split '\s+'
     if ($script:gitStatus -ne 0 -or $parts.Count -lt 2 -or $parts[0] -notmatch '^[0-9]+$' -or $parts[1] -notmatch '^[0-9]+$') {
-        Emit 'branch-freshness' 'INCOMPLETE' "could not compare $branch with $upstream" 'Re-run pk:doctor and verify the upstream ref exists'
+        Emit 'branch-freshness' 'INCOMPLETE' "could not compare $branch with $compareRef" 'Re-run pk:doctor and verify the upstream ref exists'
         return
     }
     $ahead = [int]$parts[0]
     $behind = [int]$parts[1]
     if ($behind -gt 0) {
-        $detail = "branch $branch is $behind commit(s) behind $upstream (local tracking ref; no fetch was performed)"
-        if ($ahead -gt 0) { $detail = "$detail and $ahead commit(s) ahead (diverged)" }
-        Emit 'branch-freshness' "STALE(+$behind)" $detail 'Merge or rebase onto the upstream before writing or archiving docs/STATE.md'
+        if ($usedFallback) {
+            $detail = "branch $branch has no configured upstream; compared against remote default ${compareRef}: $behind commit(s) behind (remote default fallback; local tracking ref; no fetch was performed)"
+            if ($ahead -gt 0) { $detail = "$detail and $ahead commit(s) ahead (diverged)" }
+            Emit 'branch-freshness' "STALE(+$behind)" $detail "Merge or rebase onto $compareRef and configure an upstream (git branch --set-upstream-to=$compareRef)"
+        } else {
+            $detail = "branch $branch is $behind commit(s) behind $compareRef (local tracking ref; no fetch was performed)"
+            if ($ahead -gt 0) { $detail = "$detail and $ahead commit(s) ahead (diverged)" }
+            Emit 'branch-freshness' "STALE(+$behind)" $detail 'Merge or rebase onto the upstream before writing or archiving docs/STATE.md'
+        }
         return
     }
-    $detail = "branch $branch is level with $upstream (local tracking ref; no fetch was performed)"
-    if ($ahead -gt 0) { $detail = "branch $branch is $ahead commit(s) ahead of $upstream (local tracking ref; no fetch was performed)" }
+    if ($usedFallback) {
+        $detail = "branch $branch has no configured upstream; level with remote default $compareRef (remote default fallback; local tracking ref; no fetch was performed)"
+        if ($ahead -gt 0) { $detail = "branch $branch has no configured upstream; $ahead commit(s) ahead of remote default $compareRef (remote default fallback; local tracking ref; no fetch was performed)" }
+    } else {
+        $detail = "branch $branch is level with $compareRef (local tracking ref; no fetch was performed)"
+        if ($ahead -gt 0) { $detail = "branch $branch is $ahead commit(s) ahead of $compareRef (local tracking ref; no fetch was performed)" }
+    }
     Emit 'branch-freshness' 'OK' $detail '-'
 }
 
@@ -1568,5 +1790,560 @@ function Check-InvocationAdapters {
 
 Check-InvocationAdapters
 
-if ($script:fail) { exit 1 }
-exit 0
+# --- Check 7: release-consistency (Issue #886, -Release only) ---------------
+# Read-only release-consistency verdict consuming the #884 consumer release
+# manifest (docs/releases/<version>.json + scripts/validate-release-manifest.ps1).
+# Compares five surfaces: manifest/status_owners, package_version, git_tag,
+# github_release (read-only gh api), and asset_hash. Never writes files, never
+# performs network writes, and never auto-tags. Offline / unavailable gh fails
+# closed with UNAVAILABLE (exit 1, never green).
+function New-ReleaseSurface {
+    param([string]$Status, [string]$Expected, [string]$Actual, [string]$Detail)
+    return [ordered]@{
+        status   = $Status
+        expected = $Expected
+        actual   = $Actual
+        detail   = $Detail
+    }
+}
+
+function Get-ProjectPackageVersion {
+    $pkgJson = Join-Path $kitRoot 'package.json'
+    if (Test-Path -LiteralPath $pkgJson -PathType Leaf) {
+        try {
+            $raw = Get-Content -LiteralPath $pkgJson -Raw -ErrorAction Stop
+            $doc = [System.Text.Json.JsonDocument]::Parse($raw)
+            try {
+                $verProp = [System.Text.Json.JsonElement]::new()
+                if ($doc.RootElement.ValueKind -eq [System.Text.Json.JsonValueKind]::Object -and
+                    $doc.RootElement.TryGetProperty('version', [ref]$verProp) -and
+                    $verProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                    $v = $verProp.GetString().Trim()
+                    if (-not [string]::IsNullOrEmpty($v)) {
+                        return [ordered]@{ Source = 'package.json'; Version = $v }
+                    }
+                }
+            } finally {
+                $doc.Dispose()
+            }
+        } catch { }
+    }
+    $pyproject = Join-Path $kitRoot 'pyproject.toml'
+    if (Test-Path -LiteralPath $pyproject -PathType Leaf) {
+        try {
+            $inSection = $false
+            foreach ($line in @(Get-Content -LiteralPath $pyproject -ErrorAction Stop)) {
+                $t = ([string]$line).Trim()
+                if ($t -match '^\[(.+)\]$') {
+                    $sec = $Matches[1].Trim()
+                    $inSection = ($sec -eq 'project' -or $sec -eq 'tool.poetry')
+                    continue
+                }
+                if ($inSection -and $t -match '^version\s*=\s*["'']([^"'']+)["'']') {
+                    return [ordered]@{ Source = 'pyproject.toml'; Version = $Matches[1].Trim() }
+                }
+            }
+        } catch { }
+    }
+    $cargo = Join-Path $kitRoot 'Cargo.toml'
+    if (Test-Path -LiteralPath $cargo -PathType Leaf) {
+        try {
+            $inPkg = $false
+            foreach ($line in @(Get-Content -LiteralPath $cargo -ErrorAction Stop)) {
+                $t = ([string]$line).Trim()
+                if ($t -match '^\[(.+)\]$') {
+                    $inPkg = ($Matches[1].Trim() -eq 'package')
+                    continue
+                }
+                if ($inPkg -and $t -match '^version\s*=\s*["'']([^"'']+)["'']') {
+                    return [ordered]@{ Source = 'Cargo.toml'; Version = $Matches[1].Trim() }
+                }
+            }
+        } catch { }
+    }
+    $verFile = Join-Path $kitRoot 'VERSION'
+    if (Test-Path -LiteralPath $verFile -PathType Leaf) {
+        try {
+            foreach ($line in @(Get-Content -LiteralPath $verFile -ErrorAction Stop)) {
+                $t = ([string]$line).Trim()
+                if (-not [string]::IsNullOrEmpty($t)) {
+                    # Strip a single optional leading 'v' so VERSION "v1.2.3" matches manifest "1.2.3".
+                    $t = $t -replace '^v', ''
+                    return [ordered]@{ Source = 'VERSION'; Version = $t }
+                }
+            }
+        } catch { }
+    }
+    return [ordered]@{ Source = ''; Version = '' }
+}
+
+function Invoke-GhReadOnlyApi {
+    param([string]$Endpoint)
+    $ghCmd = $env:PK_DOCTOR_GH_CMD
+    if ([string]::IsNullOrWhiteSpace($ghCmd)) {
+        $cmdObj = Get-Command gh -ErrorAction SilentlyContinue
+        if ($null -eq $cmdObj) {
+            return [ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = 'gh CLI is not installed or not on PATH' }
+        }
+        $ghCmd = $cmdObj.Source
+    } elseif (-not (Test-Path -LiteralPath $ghCmd -PathType Leaf)) {
+        $cmdObj = Get-Command $ghCmd -ErrorAction SilentlyContinue
+        if ($null -eq $cmdObj) {
+            return [ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = "configured PK_DOCTOR_GH_CMD not found: $ghCmd" }
+        }
+        $ghCmd = $cmdObj.Source
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if ($ghCmd.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase)) {
+            $rawOut = @(& $script:pwshBin -NoProfile -File $ghCmd 'api' $Endpoint 2>&1)
+        } else {
+            $rawOut = @(& $ghCmd 'api' $Endpoint 2>&1)
+        }
+        $code = $LASTEXITCODE
+    } catch {
+        $ErrorActionPreference = $prevEap
+        return [ordered]@{ Available = $true; ExitCode = 1; Stdout = ''; Stderr = $_.Exception.Message }
+    }
+    $ErrorActionPreference = $prevEap
+    $stdoutLines = [System.Collections.Generic.List[string]]::new()
+    $stderrLines = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $rawOut) {
+        if ($item -is [System.Management.Automation.ErrorRecord]) {
+            $stderrLines.Add($item.ToString())
+        } else {
+            $stdoutLines.Add([string]$item)
+        }
+    }
+    return [ordered]@{
+        Available = $true
+        ExitCode  = $code
+        Stdout    = ($stdoutLines -join "`n").Trim()
+        Stderr    = ($stderrLines -join "`n").Trim()
+    }
+}
+
+function Test-GhNotFoundError {
+    <#
+    .SYNOPSIS
+    Classify a gh stderr/stdout string as a 404 Not Found (rather than auth/network failure).
+    #>
+    param([string]$ErrText)
+    return (($ErrText -match '(?i)\b404\b' -or $ErrText -match '(?i)Not Found') -and
+        $ErrText -notmatch '(?i)(auth|login|token|network|dns|connect|timed out|offline)')
+}
+
+function Invoke-GhGitObjectQuery {
+    <#
+    .SYNOPSIS
+    Query a read-only GitHub Git Data endpoint (git/ref/tags/* or git/tags/*) and extract object.type and object.sha.
+    #>
+    param([string]$Endpoint, [string]$Expected)
+    $res = Invoke-GhReadOnlyApi $Endpoint
+    if (-not $res.Available) {
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' $res.Stderr) }
+    }
+    if ($res.ExitCode -ne 0) {
+        $errText = if (-not [string]::IsNullOrEmpty($res.Stderr)) { $res.Stderr } else { $res.Stdout }
+        $firstErr = ($errText -split "`r?`n")[0]
+        if (Test-GhNotFoundError $errText) {
+            return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub tag ref or object not found at $Endpoint ($firstErr)") }
+        }
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api failed for $Endpoint (exit $($res.ExitCode)): $firstErr") }
+    }
+    try {
+        $doc = [System.Text.Json.JsonDocument]::Parse($res.Stdout)
+        try {
+            $root = $doc.RootElement
+            $objProp = [System.Text.Json.JsonElement]::new()
+            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object -or
+                -not $root.TryGetProperty('object', [ref]$objProp) -or
+                $objProp.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub response from $Endpoint missing object field") }
+            }
+            $objType = ''
+            $objSha = ''
+            $p = [System.Text.Json.JsonElement]::new()
+            if ($objProp.TryGetProperty('type', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                $objType = $p.GetString().Trim().ToLowerInvariant()
+            }
+            if ($objProp.TryGetProperty('sha', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                $objSha = $p.GetString().Trim().ToLowerInvariant()
+            }
+            if ([string]::IsNullOrEmpty($objType) -or [string]::IsNullOrEmpty($objSha)) {
+                return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub response from $Endpoint missing object.type or object.sha") }
+            }
+            return [ordered]@{ Ok = $true; Type = $objType; Sha = $objSha }
+        } finally {
+            $doc.Dispose()
+        }
+    } catch {
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api returned unparseable JSON from ${Endpoint}: $($_.Exception.Message)") }
+    }
+}
+
+function Resolve-GhTagRefCommit {
+    <#
+    .SYNOPSIS
+    Verify remote GitHub tag commit via git/ref/tags/<tag>, dereferencing annotated tags up to 5 hops.
+    #>
+    param([string]$Repo, [string]$Tag, [string]$ManifestCommit)
+    $expectedGh = if (-not [string]::IsNullOrEmpty($ManifestCommit)) { "$Tag@$ManifestCommit" } else { $Tag }
+    $refQuery = Invoke-GhGitObjectQuery -Endpoint "repos/$Repo/git/ref/tags/$Tag" -Expected $expectedGh
+    if (-not $refQuery.Ok) {
+        return $refQuery.Surface
+    }
+    $objType = $refQuery.Type
+    $objSha = $refQuery.Sha
+    $hops = 0
+    while ($objType -eq 'tag' -and $hops -lt 5) {
+        $hops++
+        if ($objSha -notmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') {
+            return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' points to invalid tag object sha '$objSha'"
+        }
+        $tagQuery = Invoke-GhGitObjectQuery -Endpoint "repos/$Repo/git/tags/$objSha" -Expected $expectedGh
+        if (-not $tagQuery.Ok) {
+            return $tagQuery.Surface
+        }
+        $objType = $tagQuery.Type
+        $objSha = $tagQuery.Sha
+    }
+    if ($objType -ne 'commit') {
+        $reason = if ($objType -eq 'tag') { 'exceeded max annotated tag dereference hops (5)' } else { "resolved object.type is '$objType' instead of 'commit'" }
+        return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' unresolvable: $reason"
+    }
+    if ($objSha -notmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') {
+        return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' resolved to non-SHA commit '$objSha'"
+    }
+    if (-not [string]::IsNullOrEmpty($ManifestCommit) -and $objSha -ne $ManifestCommit) {
+        return New-ReleaseSurface 'STALE' $expectedGh "$Tag@$objSha" "remote GitHub tag '$Tag' points to '$objSha' instead of manifest commit_sha '$ManifestCommit'"
+    }
+    return New-ReleaseSurface 'MATCH' $expectedGh "$Tag@$objSha" "latest GitHub release and tag $Tag@$objSha match manifest"
+}
+
+function Check-ReleaseConsistency {
+    $resolved = Resolve-ReleaseManifestPath
+    $manifestRel = [string]$resolved.Rel
+
+    if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
+        $naSurf = New-ReleaseSurface 'INCOMPLETE' '' '' 'JSON parser unavailable (PK_DOCTOR_JSON_PARSER=none)'
+        $script:releaseData = [ordered]@{
+            verdict       = 'INCOMPLETE'
+            manifest_path = $manifestRel
+            surfaces      = [ordered]@{
+                manifest        = $naSurf
+                package_version = $naSurf
+                git_tag         = $naSurf
+                github_release  = $naSurf
+                asset_hash      = $naSurf
+            }
+            edge_cases    = [ordered]@{
+                branch_freshness = $script:branchFreshnessStatus
+                courier_install  = $script:courierInstall
+            }
+        }
+        Emit 'release-consistency' 'INCOMPLETE' 'manifest=INCOMPLETE package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; JSON parser unavailable' 'Install jq, python3, or node (or PowerShell System.Text.Json) to run --release checks'
+        return
+    }
+
+    # Surface 1: manifest + status owners via #884 validate-release-manifest.ps1
+    $validatorPath = Join-Path $engineDir 'scripts/validate-release-manifest.ps1'
+    if (-not (Test-Path -LiteralPath $validatorPath -PathType Leaf)) {
+        $validatorPath = Join-Path $kitRoot 'scripts/validate-release-manifest.ps1'
+    }
+    $surfManifest = $null
+    if (-not (Test-Path -LiteralPath $validatorPath -PathType Leaf)) {
+        $surfManifest = New-ReleaseSurface 'INCOMPLETE' 'valid' 'missing-validator' 'scripts/validate-release-manifest.ps1 not found'
+    } else {
+        $valArgs = @('-NoProfile', '-File', $validatorPath, '-Root', $kitRoot)
+        if (-not [string]::IsNullOrWhiteSpace($Manifest)) { $valArgs += @('-Manifest', $Manifest) }
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $valOut = @(& $script:pwshBin @valArgs 2>&1)
+        $valExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        $valLines = @($valOut | ForEach-Object { $_.ToString().Trim() } | Where-Object { $_ -ne '' })
+        $firstLine = if ($valLines.Count -gt 0) { $valLines[0] } else { '' }
+        $lastLine = if ($valLines.Count -gt 0) { $valLines[-1] } else { '' }
+        if ($valExit -eq 0) {
+            $surfManifest = New-ReleaseSurface 'MATCH' 'valid' 'valid' $lastLine
+        } elseif ($valExit -eq 1) {
+            $surfManifest = New-ReleaseSurface 'STALE' 'valid' 'invalid' $firstLine
+        } else {
+            $surfManifest = New-ReleaseSurface 'INCOMPLETE' 'valid' 'missing-or-unparseable' $firstLine
+        }
+    }
+
+    $mf = $null
+    if ([string]::IsNullOrEmpty($resolved.Error)) {
+        $mf = Read-ReleaseManifestFields $resolved.Full
+    }
+
+    if ($null -eq $mf) {
+        $unavailMsg = if (-not [string]::IsNullOrEmpty($resolved.Error)) { $resolved.Error } else { 'manifest unreadable or invalid JSON' }
+        $surfPkg = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $surfTag = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $surfGh = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $surfAsset = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $verdict = if ($surfManifest.status -eq 'STALE') { 'STALE' } else { 'INCOMPLETE' }
+        $script:releaseData = [ordered]@{
+            verdict       = $verdict
+            manifest_path = $manifestRel
+            surfaces      = [ordered]@{
+                manifest        = $surfManifest
+                package_version = $surfPkg
+                git_tag         = $surfTag
+                github_release  = $surfGh
+                asset_hash      = $surfAsset
+            }
+            edge_cases    = [ordered]@{
+                branch_freshness = $script:branchFreshnessStatus
+                courier_install  = $script:courierInstall
+            }
+        }
+        $detail = "manifest=$($surfManifest.status) package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; $unavailMsg"
+        Emit 'release-consistency' $verdict $detail 'Create or fix docs/releases/<version>.json and re-run validate-release-manifest.ps1'
+        return
+    }
+
+    $mRepo = [string]$mf['repository']
+    $mVersion = [string]$mf['version']
+    $mTag = [string]$mf['tag']
+    $mCommit = ([string]$mf['commit_sha']).ToLowerInvariant()
+    $mAssetPath = [string]$mf['asset_path']
+    $mAssetSize = [int64]$mf['asset_size_bytes']
+    $mAssetSha = ([string]$mf['asset_sha256']).ToLowerInvariant()
+
+    # Surface 2: package_version
+    $pkg = Get-ProjectPackageVersion
+    if ([string]::IsNullOrEmpty($pkg.Version)) {
+        $surfPkg = New-ReleaseSurface 'INCOMPLETE' $mVersion '' 'no package version file found (checked package.json, pyproject.toml, Cargo.toml, VERSION)'
+    } elseif ($pkg.Version -eq $mVersion) {
+        $surfPkg = New-ReleaseSurface 'MATCH' $mVersion $pkg.Version "$($pkg.Source) version matches manifest ($mVersion)"
+    } else {
+        $surfPkg = New-ReleaseSurface 'STALE' $mVersion $pkg.Version "$($pkg.Source) version '$($pkg.Version)' disagrees with manifest '$mVersion'"
+    }
+
+    # Surface 3: git_tag
+    $null = Invoke-LocalGit -Dir $kitRoot @('rev-parse', '--git-dir')
+    if ($script:gitStatus -ne 0) {
+        $surfTag = New-ReleaseSurface 'INCOMPLETE' "$mTag@$mCommit" '' 'not a git repository; cannot inspect local git tags'
+    } elseif ([string]::IsNullOrEmpty($mTag)) {
+        $surfTag = New-ReleaseSurface 'INCOMPLETE' '' '' 'manifest tag is empty'
+    } else {
+        $tagsRaw = @(Invoke-LocalGit -Dir $kitRoot @('tag', '-l', 'v[0-9]*', '--sort=-v:refname'))
+        $latestTag = ''
+        foreach ($tl in $tagsRaw) {
+            $trimmed = ([string]$tl).Trim()
+            if (-not [string]::IsNullOrEmpty($trimmed)) { $latestTag = $trimmed; break }
+        }
+        if ([string]::IsNullOrEmpty($latestTag)) {
+            $surfTag = New-ReleaseSurface 'INCOMPLETE' "$mTag@$mCommit" '' 'no local v* git tag found'
+        } else {
+            $tagCommit = ((Invoke-LocalGit -Dir $kitRoot @('rev-list', '-n', '1', $latestTag)) | Out-String).Trim().ToLowerInvariant()
+            if ($latestTag -ne $mTag) {
+                $surfTag = New-ReleaseSurface 'STALE' "$mTag@$mCommit" "$latestTag@$tagCommit" "latest local git tag '$latestTag' disagrees with manifest tag '$mTag'"
+            } elseif (-not [string]::IsNullOrEmpty($mCommit) -and $tagCommit -ne $mCommit) {
+                $surfTag = New-ReleaseSurface 'STALE' "$mTag@$mCommit" "$latestTag@$tagCommit" "local git tag '$latestTag' points to '$tagCommit' instead of manifest commit_sha '$mCommit'"
+            } else {
+                $surfTag = New-ReleaseSurface 'MATCH' "$mTag@$mCommit" "$latestTag@$tagCommit" "latest local git tag $latestTag matches manifest tag and commit_sha"
+            }
+        }
+    }
+
+    # Surface 4: github_release (read-only gh api)
+    $ghAssets = @()
+    $ghAvailable = $false
+    if ($env:PK_DOCTOR_OFFLINE -eq '1') {
+        $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' 'offline mode enabled (PK_DOCTOR_OFFLINE=1); GitHub release unverified'
+    } elseif ([string]::IsNullOrWhiteSpace($mRepo)) {
+        $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' 'manifest repository is empty'
+    } else {
+        $ghRes = Invoke-GhReadOnlyApi "repos/$mRepo/releases/latest"
+        if (-not $ghRes.Available) {
+            $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' $ghRes.Stderr
+        } elseif ($ghRes.ExitCode -ne 0) {
+            $errText = if (-not [string]::IsNullOrEmpty($ghRes.Stderr)) { $ghRes.Stderr } else { $ghRes.Stdout }
+            $firstErr = ($errText -split "`r?`n")[0]
+            if (Test-GhNotFoundError $errText) {
+                $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' "no published GitHub release found for $mRepo ($firstErr)"
+            } else {
+                $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' "gh api failed (exit $($ghRes.ExitCode)): $firstErr"
+            }
+        } else {
+            try {
+                $ghDoc = [System.Text.Json.JsonDocument]::Parse($ghRes.Stdout)
+                try {
+                    $ghRoot = $ghDoc.RootElement
+                    $ghTag = ''
+                    $tmpProp = [System.Text.Json.JsonElement]::new()
+                    if ($ghRoot.TryGetProperty('tag_name', [ref]$tmpProp) -and $tmpProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                        $ghTag = $tmpProp.GetString().Trim()
+                    }
+                    if ($ghRoot.TryGetProperty('assets', [ref]$tmpProp) -and $tmpProp.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
+                        foreach ($aEl in $tmpProp.EnumerateArray()) {
+                            if ($aEl.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { continue }
+                            $aName = ''; $aDigest = ''; $aSize = [int64]0; $p = [System.Text.Json.JsonElement]::new()
+                            if ($aEl.TryGetProperty('name', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $aName = $p.GetString() }
+                            if ($aEl.TryGetProperty('digest', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $aDigest = $p.GetString() }
+                            if ($aEl.TryGetProperty('size', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::Number) { [void]$p.TryGetInt64([ref]$aSize) }
+                            $ghAssets += [ordered]@{ name = $aName; digest = $aDigest; size = $aSize }
+                        }
+                    }
+                    $ghAvailable = $true
+                    if ([string]::IsNullOrEmpty($ghTag)) {
+                        $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' 'GitHub release response missing tag_name'
+                    } elseif ([string]::IsNullOrEmpty($mTag)) {
+                        $surfGh = New-ReleaseSurface 'INCOMPLETE' '' $ghTag "manifest tag is empty (GitHub latest is $ghTag)"
+                    } elseif ($ghTag -ne $mTag) {
+                        $surfGh = New-ReleaseSurface 'STALE' $mTag $ghTag "latest GitHub release tag '$ghTag' disagrees with manifest tag '$mTag'"
+                    } else {
+                        # Verify actual remote tag ref commit (never rely on target_commitish alone).
+                        $surfGh = Resolve-GhTagRefCommit -Repo $mRepo -Tag $mTag -ManifestCommit $mCommit
+                    }
+                } finally {
+                    $ghDoc.Dispose()
+                }
+            } catch {
+                $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' "gh api returned unparseable JSON: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # Surface 5: asset_hash (GitHub release asset digest and/or local asset_path SHA-256)
+    if ([string]::IsNullOrWhiteSpace($mAssetSha)) {
+        $surfAsset = New-ReleaseSurface 'INCOMPLETE' '' '' 'manifest asset_sha256 is empty'
+    } else {
+        $assetName = if (-not [string]::IsNullOrWhiteSpace($mAssetPath)) { [IO.Path]::GetFileName($mAssetPath) } else { '' }
+        $ghDigestActual = ''
+        $ghSizeActual = [int64]0
+        $ghMatchedAsset = $null
+        if ($ghAvailable -and $ghAssets.Count -gt 0) {
+            foreach ($a in $ghAssets) {
+                if (-not [string]::IsNullOrEmpty($assetName) -and $a.name -eq $assetName) { $ghMatchedAsset = $a; break }
+            }
+            if ($null -eq $ghMatchedAsset -and $ghAssets.Count -eq 1 -and [string]::IsNullOrEmpty($assetName)) {
+                $ghMatchedAsset = $ghAssets[0]
+            }
+            if ($null -ne $ghMatchedAsset) {
+                $rawDigest = ([string]$ghMatchedAsset.digest).Trim()
+                if ($rawDigest -match '(?i)^sha256:([0-9a-f]{64})$') {
+                    $ghDigestActual = $Matches[1].ToLowerInvariant()
+                } elseif ($rawDigest -match '^[0-9a-f]{64}$') {
+                    $ghDigestActual = $rawDigest.ToLowerInvariant()
+                }
+                $ghSizeActual = [int64]$ghMatchedAsset.size
+            }
+        }
+
+        $localShaActual = ''
+        $localSizeActual = [int64]0
+        if (-not [string]::IsNullOrWhiteSpace($mAssetPath) -and -not $mAssetPath.StartsWith('/') -and -not $mAssetPath.Contains([char]92) -and -not $mAssetPath.Contains('..') -and -not (Test-HostPathSymlinked $mAssetPath)) {
+            $localAssetFull = Join-Path $kitRoot $mAssetPath
+            if ((Test-HostPathInRoot $localAssetFull) -and (Test-Path -LiteralPath $localAssetFull -PathType Leaf)) {
+                try {
+                    $localShaActual = (Get-FileHash -LiteralPath $localAssetFull -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+                    $localSizeActual = [int64](Get-Item -LiteralPath $localAssetFull -Force -ErrorAction Stop).Length
+                } catch { $localShaActual = '' }
+            }
+        }
+
+        $staleReasons = [System.Collections.Generic.List[string]]::new()
+        $verifiedSources = [System.Collections.Generic.List[string]]::new()
+        $actualDigestReport = ''
+        if (-not [string]::IsNullOrEmpty($ghDigestActual)) {
+            $actualDigestReport = $ghDigestActual
+            if ($ghDigestActual -ne $mAssetSha) {
+                $staleReasons.Add("GitHub release asset digest '$ghDigestActual' disagrees with manifest asset_sha256 '$mAssetSha'")
+            } elseif ($mAssetSize -gt 0 -and $ghSizeActual -gt 0 -and $ghSizeActual -ne $mAssetSize) {
+                $staleReasons.Add("GitHub release asset size $ghSizeActual disagrees with manifest asset_size_bytes $mAssetSize")
+            } else {
+                $verifiedSources.Add('github')
+            }
+        }
+        if (-not [string]::IsNullOrEmpty($localShaActual)) {
+            if ([string]::IsNullOrEmpty($actualDigestReport)) { $actualDigestReport = $localShaActual }
+            if ($localShaActual -ne $mAssetSha) {
+                $staleReasons.Add("local asset '$mAssetPath' SHA-256 '$localShaActual' disagrees with manifest asset_sha256 '$mAssetSha'")
+            } elseif ($mAssetSize -gt 0 -and $localSizeActual -ne $mAssetSize) {
+                $staleReasons.Add("local asset '$mAssetPath' size $localSizeActual disagrees with manifest asset_size_bytes $mAssetSize")
+            } else {
+                $verifiedSources.Add('local')
+            }
+        }
+
+        if ($staleReasons.Count -gt 0) {
+            $surfAsset = New-ReleaseSurface 'STALE' $mAssetSha $actualDigestReport ($staleReasons -join '; ')
+        } elseif ($verifiedSources.Count -gt 0) {
+            $surfAsset = New-ReleaseSurface 'MATCH' $mAssetSha $actualDigestReport ("asset_sha256 verified via $($verifiedSources -join '+')")
+        } elseif ($surfGh.status -eq 'UNAVAILABLE') {
+            $surfAsset = New-ReleaseSurface 'UNAVAILABLE' $mAssetSha '' 'cannot verify asset hash while GitHub release is unavailable and local asset is absent'
+        } else {
+            $surfAsset = New-ReleaseSurface 'INCOMPLETE' $mAssetSha '' 'no GitHub release asset digest and no local asset file available to verify asset_sha256'
+        }
+    }
+
+    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH
+    $allStatuses = @($surfManifest.status, $surfPkg.status, $surfTag.status, $surfGh.status, $surfAsset.status)
+    $verdict = 'MATCH'
+    if ($allStatuses -contains 'STALE') {
+        $verdict = 'STALE'
+    } elseif ($allStatuses -contains 'UNAVAILABLE') {
+        $verdict = 'UNAVAILABLE'
+    } elseif ($allStatuses -contains 'INCOMPLETE') {
+        $verdict = 'INCOMPLETE'
+    }
+
+    $script:releaseData = [ordered]@{
+        verdict       = $verdict
+        manifest_path = $manifestRel
+        surfaces      = [ordered]@{
+            manifest        = $surfManifest
+            package_version = $surfPkg
+            git_tag         = $surfTag
+            github_release  = $surfGh
+            asset_hash      = $surfAsset
+        }
+        edge_cases    = [ordered]@{
+            branch_freshness = $script:branchFreshnessStatus
+            courier_install  = $script:courierInstall
+        }
+    }
+
+    $summaryParts = @(
+        "manifest=$($surfManifest.status)",
+        "package_version=$($surfPkg.status)",
+        "git_tag=$($surfTag.status)",
+        "github_release=$($surfGh.status)",
+        "asset_hash=$($surfAsset.status)"
+    )
+    $reasons = [System.Collections.Generic.List[string]]::new()
+    foreach ($pair in @(
+            @('manifest', $surfManifest),
+            @('package_version', $surfPkg),
+            @('git_tag', $surfTag),
+            @('github_release', $surfGh),
+            @('asset_hash', $surfAsset)
+        )) {
+        if ($pair[1].status -ne 'MATCH' -and -not [string]::IsNullOrWhiteSpace($pair[1].detail)) {
+            $reasons.Add("$($pair[0]): $($pair[1].detail)")
+        }
+    }
+    $detail = $summaryParts -join ' '
+    if ($reasons.Count -gt 0) { $detail = "$detail; $($reasons -join '; ')" }
+    $remediation = switch ($verdict) {
+        'MATCH' { '-' }
+        'STALE' { 'Reconcile the disagreeing release surface(s) with docs/releases/<version>.json and regenerate status owner blocks via validate-release-manifest.ps1 -PrintBlock' }
+        'UNAVAILABLE' { 'Restore network access and authenticated gh CLI (without PK_DOCTOR_OFFLINE=1), then re-run pk:doctor --release' }
+        default { 'Populate missing release evidence (manifest, package version, local tag, GitHub release, or asset hash) and re-run pk:doctor --release' }
+    }
+    Emit 'release-consistency' $verdict $detail $remediation
+}
+
+if ($Release) {
+    Check-ReleaseConsistency
+}
+
+if ($script:fail) { Complete-Doctor 1 }
+Complete-Doctor 0
