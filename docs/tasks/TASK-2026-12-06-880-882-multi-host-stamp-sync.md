@@ -72,12 +72,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-06 10:00 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Push the review-fix commits, watch CI on PR #889, report the result, and stop before merge; merge, tag, release, and issue closure remain unauthorized.`
+- **Next Action**: `None — PR #889 merged to main (37bd04f) and issues #880 and #882 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -90,6 +90,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-06 11:35 UTC` | `DeepSeek Harness agent (lead)` | `Review fixes applied; local gates re-run; pull request opened` | `d0d9836, PR #889` |
 | `awaiting_review` | `in_progress` | `2026-12-06 12:30 UTC` | `DeepSeek Harness agent (lead)` | `Owner review identified three host-audit fixes` | `PR #889 review` |
 | `in_progress` | `awaiting_review` | `2026-12-06 12:55 UTC` | `DeepSeek Harness agent (lead)` | `In-block stamp scoping, dual Cursor audit, and --fix refusal implemented with N31-N35 regressions` | `f317cf1` |
+| `awaiting_review` | `completed` | `2026-12-06 14:13 UTC` | `lowqualityloey (human owner)` | `PR #889 merged to main (37bd04f) after 12/12 CI green at ee9e4d2; issues #880 and #882 closed` | `PR #889 (37bd04f), CI run #1529 (47657432721), main run #1530 (47659608497), #880, #882` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -113,7 +114,7 @@
 - **Scope Change Records**: `No scope change after the assignment. The only correction inside scope was to reject a duplicate AGENTS.md/GEMINI.md block even without a split declaration, matching the documented contract, and to align the test helpers with the #764 one-block default so the new audit is exercised against realistic fixtures.`
 - **Checkpoint Records**: `Soft checkpoint after both doctor suites reached 84/84 in both shells and both behavioral suites reached 1205/0. Hard checkpoint before the benchmark and record commits: the 136,866-token full set and 38,246-token core-six were measured live and restated in a separate maintenance commit.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed on ee9e4d2 (doctor 84/84 both shells, behavioral contract 1205/0 both shells, init safety, execution-control, references, tokens BALANCED=2383 LITE=1440, core-six 38,246, changelog, lint), and PR #889 run #1529 (47657432721) passed 12/12. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -139,14 +140,14 @@
 | Shell lint | `shellcheck -S warning` over the changed shell files | no new findings; the same 10 pre-existing warnings (1 `SC2155`, 9 `SC2337`) are present on `origin/main` |
 | PowerShell lint | `Invoke-ScriptAnalyzer` with `PSScriptAnalyzerSettings.psd1` | 0 findings |
 | Whitespace | `git diff origin/main...HEAD --check` | exit 0 |
-- **CI Evidence**: `Pull request #889 was opened from `fix/880-882-multi-host-stamp-sync`. Its earlier head 9ee40e0 passed CI run 47647276900 12/12; a new run starts when the review-fix commits and this record are pushed. The table above records local gate results on the reviewed working tree.`
-- **Review Evidence**: `The first owner review identified four fixes: empty `Engine: v1.2.3 ()` SHAs matched as valid; a symlinked `GEMINI.md` could satisfy the intentional-split path; rounded core-six text still said 37.8k; and `workflows/test.md` Step 6 repeated `2.`. All four were fixed in both shells and the docs with N29/N30. The PR #889 review then identified three host-audit defects: an out-of-block `Engine:` line hijacked the version/host stanza; a current `.cursorrules` masked a stale `.cursor/rules/promptkit.mdc`; and `--fix` appended a second block to `AGENTS.md` despite an unqualified `GEMINI.md` split. All three are fixed in both shells, with N31-N35 and the sync/spec contract updated.`
-- **Commit Evidence**: `f28302d` (multi-host stamp audit, split support, duplicate rejection, fixtures, and documentation), `86347b2` (behavioral healthy-fixture engine stamp), `8d49322` (benchmark restatement at 136,811 tok and 38,192 core-six), `fe14c3b` (initial record), `d0d9836` (review fixes and N29/N30), `9023743` (record update), `be69eb6` (benchmark anchor restatement), `9ee40e0` (final record), `f317cf1` (in-block stamp scoping, dual Cursor audit, --fix refusal, and N31-N35), `8e8a6e8` (benchmark restatement at 136,866 tok and anchor f317cf1), `6247e71` (review-fix record update), `07f87fc` (core-six correction to 38,246 tok), and this final record commit.`
-- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/889 targets main from fix/880-882-multi-host-stamp-sync; it was opened at d0d9836 with `Refs #880` and `Refs #882`; its previous head 9ee40e0 passed run 47647276900 12/12, and the review-fix head is awaiting a new CI run at this finalization. No merge, tag, release, or issue closure was performed.`
-- **Release Evidence**: `Not authorized.`
+- **CI Evidence**: `Pull request #889 was opened from `fix/880-882-multi-host-stamp-sync`. Its earlier head 9ee40e0 passed CI run 47647276900 12/12; the table above records pre-push local gate results on the reviewed working tree. Post-merge reconciliation: final PR #889 head ee9e4d2 passed CI run #1529 (47657432721) 12/12, and post-merge main push CI run #1530 (47659608497) on 37bd04f passed.`
+- **Review Evidence**: `The first owner review identified four fixes: empty `Engine: v1.2.3 ()` SHAs matched as valid; a symlinked `GEMINI.md` could satisfy the intentional-split path; rounded core-six text still said 37.8k; and `workflows/test.md` Step 6 repeated `2.`. All four were fixed in both shells and the docs with N29/N30. The PR #889 review then identified three host-audit defects: an out-of-block `Engine:` line hijacked the version/host stanza; a current `.cursorrules` masked a stale `.cursor/rules/promptkit.mdc`; and `--fix` appended a second block to `AGENTS.md` despite an unqualified `GEMINI.md` split. All three are fixed in both shells, with N31-N35 and the sync/spec contract updated. Post-merge reconciliation: owner approved and merged PR #889 at 37bd04f (2026-12-06 14:13 UTC).`
+- **Commit Evidence**: `f28302d` (multi-host stamp audit, split support, duplicate rejection, fixtures, and documentation), `86347b2` (behavioral healthy-fixture engine stamp), `8d49322` (benchmark restatement at 136,811 tok and 38,192 core-six), `fe14c3b` (initial record), `d0d9836` (review fixes and N29/N30), `9023743` (record update), `be69eb6` (benchmark anchor restatement), `9ee40e0` (final record), `f317cf1` (in-block stamp scoping, dual Cursor audit, --fix refusal, and N31-N35), `8e8a6e8` (benchmark restatement at 136,866 tok and anchor f317cf1), `6247e71` (review-fix record update), `07f87fc` (core-six correction to 38,246 tok), and `ee9e4d2` (final PR #889 Task Record commit); merged to `main` at `37bd04f` (2026-12-06 14:13 UTC).
+- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/889 (`fix/880-882-multi-host-stamp-sync`, `Refs #880`, `Refs #882`, final head `ee9e4d2`) — merged to `main` via merge commit `37bd04f` (2026-12-06T14:13:57Z); issues `#880` (2026-12-06T14:15:49Z) and `#882` (2026-12-06T14:15:52Z) closed.`
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #889 merged to main at 37bd04f; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
 - **Changed-File Summary**: `17 files across thirteen commits: the two doctor twins, the two doctor fixture suites, the two behavioral suites, four workflow/specification surfaces, `docs/HOST-CONFORMANCE.md`, `CHANGELOG.md`, the benchmark restatement, `README.md`, `FAQ.md`, and this record. The PR #889 review pass changed the two doctor twins, both doctor fixture suites, `workflows/sync.md`, `docs/specs/issue-547-pk-doctor.md`, `CHANGELOG.md`, `docs/BENCHMARKS.md`, and this record without adding files.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 12:55 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 12:55 UTC. Post-merge completion: completed; PR #889 merged to main at 37bd04f (2026-12-06T14:13:57Z), final PR CI run #1529 (47657432721) passed 12/12, main push CI run #1530 (47659608497) passed, and issues #880 (2026-12-06T14:15:49Z) and #882 (2026-12-06T14:15:52Z) closed.`
 - **Completion Exception**: `None.`

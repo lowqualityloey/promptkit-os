@@ -70,12 +70,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-06 13:00 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Report the branch head, commit list, Bash-versus-PowerShell gate table, pull-request URL, and CI result, then stop for merge approval. Merge, tag, release, deployment, and issue closure remain unauthorized.`
+- **Next Action**: `None — PR #890 merged to main (f4b2043) and issue #884 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -88,6 +88,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-06 15:45 UTC` | `DeepSeek Harness agent (lead)` | `Both fixes verified; both manifest suites now 70/70` | `b442512` |
 | `awaiting_review` | `in_progress` | `2026-12-06 20:47 UTC` | `Swarm coordinator + worker agents` | `PR #890 review requested Bash 3.2 portability, <version>.json filename-stem check, OWNER_UNREGISTERED scan, and consumer ship-blocker wording` | `PR #890 review` |
 | `in_progress` | `awaiting_review` | `2026-12-06 21:31 UTC` | `Swarm coordinator + worker agents` | `All 4 PR #890 review fixes, separate benchmark restatement, and full Bash/PowerShell CI gates verified at 0897953` | `e99ebbd, 7c192f3, 512935a, 0897953` |
+| `awaiting_review` | `completed` | `2026-12-06 22:13 UTC` | `lowqualityloey (human owner)` | `PR #890 merged to main (f4b2043) after 12/12 CI green at 7b722e5; issue #884 closed` | `PR #890 (f4b2043), CI run #1534 (47706840236), main run #1535 (47708810374), issue #884` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -110,7 +111,7 @@
 - **Scope Change Records**: `No scope change after the assignment. The implementation stayed within the locked consumer-only decision: no kit release record was rewritten, no network verification was added, and pk:doctor --release was left to PR5 #886.`
 - **Checkpoint Records**: `Initial soft checkpoint after both manifest suites reached 66/66; after the first review fixes both suites reached 70/70 and both behavioral suites remained at 1205/0. After PR #890 review fixes (Bash 3.2 portability, filename stem == version, OWNER_UNREGISTERED scan, and consumer ship-blocker wording), both manifest suites reached 78/78, both behavioral suites remained at 1205/0, and the 137,544-token full set, 38,246-token core-six, 20,113/19,170 pk:ship payload, and 14,010-token Level 3 ceremony were measured live and restated in a separate benchmark commit (0897953 / d2875e0).`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed (release-manifest 78/78 both shells, Bash 3.2 construct scan CLEAN, behavioral contract 1205/0, doctor 84/84, references, tokens BALANCED=2383 LITE=1440, pk:ship 20113/19170, ceremony, turbo, release-records, lint), and PR #890 run #1534 (47706840236) passed 12/12 on 7b722e5. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -146,14 +147,14 @@
 | Shell lint | `shellcheck -S warning scripts/validate-release-manifest.sh scripts/tests/run-release-manifest-tests.sh` | `0` findings (exit 0); repo-wide `ShellCheck 0.12.0` reports 27 pre-existing `SC2336`/`SC2337` warnings on 9 untouched scripts |
 | PowerShell syntax & lint | `Parser::ParseFile` (`88` `.ps1` files); `scripts/lint-powershell.ps1 -Root . -RequiredVersion 1.23.0` | `88/88` 0 syntax errors (exit 0); `PSScriptAnalyzer 1.23.0`: `0` findings across `88` tracked scripts (exit 0) |
 | Workflow YAML & staged secret scan | `python3 -c 'import yaml; yaml.safe_load(open(".github/workflows/ci.yml"))'`; `scripts/scan-staged-secrets.sh` | `YAML_OK`; secret scan exit 0 |
-- **CI Evidence**: `Push and pull-request creation are authorized. CI run 47670311569 failed the reference-link harness on workflows/ship.md:267 because the new docs/specs/issue-884-release-status-manifest.md target was not stubbed in the fixture; both harness stubs were extended (4265325) and now pass 10/10 in both shells. The two manifest fixture harnesses are wired into .github/workflows/ci.yml for both Linux and Windows jobs. Phase 2 local CI-gate verification across linux-docs, linux-code-a/b, windows-docs, and windows-code-a/b/c/d ran at integrated commit 0897953.`
-- **Review Evidence**: `PR #890 review findings (Bash 3.2 portability, filename stem == version + <version>.json standardization, OWNER_UNREGISTERED block scan, and explicit consumer ship-blocker wording) are resolved and verified. Owner merge approval is pending; no merge, tag, release, deployment, or issue closure was performed.`
-- **Commit Evidence**: `80b44f6` (schema, both validators, fixtures, both fixture harnesses, CI wiring, specification, ship and checklist documentation, and changelog), `3190277` (benchmark restatement at 137,357 tok, 19,925/18,982 pk:ship, 14,010-token Level 3 ceremony in both shells), `0d17e6d` (trailing-whitespace cleanup in three status-owner fixtures), `8f86df8` (initial Task Record evidence), `b442512` (leading-zero rejection and manifest-parent containment in both twins, with regressions), `4265325` (reference-link harness stubs for the new specification target), `7ec2fad` (prior Task Record update), `34701b3` (reference-harness CI evidence update), `e99ebbd` (PR #890 Bash 3.2 portability, filename-stem check, OWNER_UNREGISTERED scan, and <version>.json + new fixtures; worker commit `eff82a2`), `7c192f3` (PR #890 PowerShell parity for filename-stem check, OWNER_UNREGISTERED scan, and tests; worker commit `d35036e`), `512935a` (PR #890 spec, `workflows/ship.md` consumer blocker, and `CHANGELOG.md`; worker commit `8ef6a88`), `0897953` (separate `docs/BENCHMARKS.md` restatement at 137,544 tok and 20,113/19,170 pk:ship; worker commit `d2875e0`), `8f9d22e` (Task Record update), `67de2f9` (`docs/BENCHMARKS.md` anchor fix replacing `8ef6a88` with `512935a`), and this Task Record update commit.
-- **Pull Request Evidence**: `Pull request #890 (https://github.com/lowqualityloey/promptkit-os/pull/890) is open for owner review. No merge, tag, release, deployment, or issue closure.`
-- **Release Evidence**: `Not authorized.`
+- **CI Evidence**: `Push and pull-request creation are authorized. CI run 47670311569 failed the reference-link harness on workflows/ship.md:267 because the new docs/specs/issue-884-release-status-manifest.md target was not stubbed in the fixture; both harness stubs were extended (4265325) and now pass 10/10 in both shells. The two manifest fixture harnesses are wired into .github/workflows/ci.yml for both Linux and Windows jobs. Phase 2 local CI-gate verification across linux-docs, linux-code-a/b, windows-docs, and windows-code-a/b/c/d ran at integrated commit 0897953. Post-merge reconciliation: final PR #890 head 7b722e5 passed CI run #1534 (47706840236) 12/12, and post-merge main push CI run #1535 (47708810374) on f4b2043 passed.`
+- **Review Evidence**: `PR #890 review findings (Bash 3.2 portability, filename stem == version + <version>.json standardization, OWNER_UNREGISTERED block scan, and explicit consumer ship-blocker wording) are resolved and verified. Post-merge reconciliation: owner approved and merged PR #890 at f4b2043 (2026-12-06 22:13 UTC).`
+- **Commit Evidence**: `80b44f6` (schema, both validators, fixtures, both fixture harnesses, CI wiring, specification, ship and checklist documentation, and changelog), `3190277` (benchmark restatement at 137,357 tok, 19,925/18,982 pk:ship, 14,010-token Level 3 ceremony in both shells), `0d17e6d` (trailing-whitespace cleanup in three status-owner fixtures), `8f86df8` (initial Task Record evidence), `b442512` (leading-zero rejection and manifest-parent containment in both twins, with regressions), `4265325` (reference-link harness stubs for the new specification target), `7ec2fad` (prior Task Record update), `34701b3` (reference-harness CI evidence update), `e99ebbd` (PR #890 Bash 3.2 portability, filename-stem check, OWNER_UNREGISTERED scan, and <version>.json + new fixtures; worker commit `eff82a2`), `7c192f3` (PR #890 PowerShell parity for filename-stem check, OWNER_UNREGISTERED scan, and tests; worker commit `d35036e`), `512935a` (PR #890 spec, `workflows/ship.md` consumer blocker, and `CHANGELOG.md`; worker commit `8ef6a88`), `0897953` (separate `docs/BENCHMARKS.md` restatement at 137,544 tok and 20,113/19,170 pk:ship; worker commit `d2875e0`), `8f9d22e` (Task Record update), `67de2f9` (`docs/BENCHMARKS.md` anchor fix replacing `8ef6a88` with `512935a`), `44bca6b` (`docs/BENCHMARKS.md` anchor commit), and `7b722e5` (final PR #890 Task Record commit); merged to `main` at `f4b2043` (2026-12-06 22:13 UTC).
+- **Pull Request Evidence**: `PR #890 (https://github.com/lowqualityloey/promptkit-os/pull/890, `Refs #884`, final head `7b722e5`) — merged to `main` via merge commit `f4b2043` (2026-12-06T22:13:55Z); issue `#884` closed at `2026-12-06T22:14:02Z`.`
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #890 merged to main at f4b2043; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
 - **Changed-File Summary**: `27 files (including two new regression fixture directories filename-mismatch/ and unregistered-owner/): two validators, two manifest fixture harnesses, two reference-link harness stubs, twelve fixture files, one specification, the CI workflow, ship and checklist documentation, the changelog, the benchmark restatement and its ceremony baseline, and the Task Record.`
-- **Completion Decision and Timestamp**: `awaiting_review; Swarm coordinator + worker agents; 2026-12-06 21:31 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; Swarm coordinator + worker agents; 2026-12-06 21:31 UTC. Post-merge completion: completed; PR #890 merged to main at f4b2043 (2026-12-06T22:13:55Z), final PR CI run #1534 (47706840236) passed 12/12, main push CI run #1535 (47708810374) passed, and issue #884 closed (2026-12-06T22:14:02Z).`
 - **Completion Exception**: `None.`
