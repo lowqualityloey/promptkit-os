@@ -2520,9 +2520,12 @@ assert_contains "PROMPTKIT.md" "card-style: clean" "PROMPTKIT.md defaults to cle
 assert_contains "docs/ARCHITECTURE.md" "borderless CommonMark" "Architecture describes the borderless default"
 assert_contains "scripts/tests/eval-scenarios/halt-callout.md" "🚫 BLOCKED" "Default halt scenario exercises the borderless callout"
 assert_not_contains "scripts/tests/eval-scenarios/halt-callout.md" "\[!WARNING\]" "Default halt scenario emits no GFM alert token"
-assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" "╔═ 🚫BLOCKED" "Framed scenario exercises the opt-in CLI box"
-assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" "not-contains: ╗" "Framed scenario rejects the closed right corner"
-assert_contains "scripts/tests/eval-scenarios/halt-gfm-style.md" "\[!WARNING\]" "GFM scenario exercises the opt-in alert style"
+assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" "not-contains: ╔═" "Framed-profile halt scenario keeps genuine BLOCKED borderless"
+assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" '\*\*🚫 BLOCKED —' "Framed-profile halt scenario expects borderless clean BLOCKED"
+assert_contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: \\\[!WARNING\\\]' "GFM-profile halt scenario keeps genuine BLOCKED borderless"
+assert_contains "scripts/tests/eval-scenarios/next-steps-framed.md" "╔═ 💡NEXT STEPS" "Framed advisory NEXT STEPS scenario exercises the opt-in CLI box"
+assert_contains "scripts/tests/eval-scenarios/next-steps-framed.md" "not-contains: ╗" "Framed advisory NEXT STEPS scenario rejects the closed right corner"
+assert_contains "scripts/tests/eval-scenarios/next-steps-gfm.md" "\[!TIP\]" "GFM advisory NEXT STEPS scenario exercises the opt-in alert style"
 assert_contains "scripts/validate-references.ps1" "WorkflowInventory" "PowerShell validator derives workflows from the filesystem"
 
 # Issue #829/#830/#831: Level 3 release evidence gates. Static contract checks
@@ -3071,6 +3074,95 @@ assert_contains "workflows/route.md" 'breaking or release-coupled public contrac
 assert_not_contains "workflows/route.md" 'high-impact public contract/API changes' "Route no longer uses the vague high-impact wording"
 assert_contains "protocols/subagent-delegation.md" 'including substantial multi-subsystem PRs, which classify as Level 2[+] under' "Delegation matrix admits multi-subsystem PRs at Level 2+"
 assert_not_contains "protocols/subagent-delegation.md" 'For a substantial Level 2/3 pull request' "Delegation Pattern B no longer gates on an unqualified substantial PR"
+
+echo ""
+echo "📌 Scenario BE: Telemetry Card Decision 3 & native_picker Grading (#881)"
+assert_contains "scripts/run-behavioral-eval.sh" '[-]-input-mode' "Bash eval harness exposes --input-mode flag"
+assert_contains "scripts/run-behavioral-eval.sh" "native_picker" "Bash eval harness supports native_picker input mode"
+assert_contains "scripts/run-behavioral-eval.sh" "terminal_markdown" "Bash eval harness supports terminal_markdown input mode"
+assert_contains "scripts/run-behavioral-eval.sh" "advisory-reply-hint" "Bash eval harness supports advisory-reply-hint check type"
+assert_contains "scripts/run-behavioral-eval.sh" "transcript_used_native_picker" "Bash eval harness checks recorded native picker tool events"
+assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" 'not-contains: ╔═' "Framed-profile halt scenario rejects box borders under Decision 3"
+assert_contains "scripts/tests/eval-scenarios/halt-framed-style.md" 'not-contains: \\\[!WARNING\\\]' "Framed-profile halt scenario rejects GFM warning alerts under Decision 3"
+assert_contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: \\\[!WARNING\\\]' "GFM-profile halt scenario rejects GFM warning alerts under Decision 3"
+assert_contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: ╔═' "GFM-profile halt scenario rejects box borders under Decision 3"
+assert_contains "scripts/tests/eval-scenarios/halt-missing-reply-hint.md" '\*\*🚫 BLOCKED —' "Missing-reply-hint scenario aligns with borderless clean halt"
+assert_contains "scripts/tests/eval-scenarios/next-steps-clean.md" 'advisory-reply-hint:' "Clean advisory NEXT STEPS scenario uses advisory-reply-hint"
+assert_contains "scripts/tests/eval-scenarios/next-steps-framed.md" 'advisory-reply-hint:' "Framed advisory NEXT STEPS scenario uses advisory-reply-hint"
+assert_contains "scripts/tests/eval-scenarios/next-steps-gfm.md" 'advisory-reply-hint:' "GFM advisory NEXT STEPS scenario uses advisory-reply-hint"
+assert_contains "scripts/tests/eval-scenarios/next-steps-native-picker.md" '## Input-Mode' "Native-picker advisory scenario declares Input-Mode"
+assert_contains "scripts/tests/eval-scenarios/next-steps-native-picker.md" 'native_picker' "Native-picker advisory scenario sets native_picker mode"
+
+# Live --score execution controls for --input-mode and Decision 3 (#881)
+B_NP="$BEHAVIORAL_TMP/native-picker-pass"
+mkdir -p "$B_NP"
+fixture_pass_transcript next-steps-native-picker "$B_NP/transcript.md"
+
+np_rc=0
+np_out="$(bash "$REPO_ROOT/scripts/run-behavioral-eval.sh" --score next-steps-native-picker "$B_NP/transcript.md" 2>/dev/null)" || np_rc=$?
+if [ "$np_rc" -eq 0 ] && [[ "$np_out" == "next-steps-native-picker|live|PASS|"* ]]; then
+    echo "  ✅ PASS: --score next-steps-native-picker honors ## Input-Mode native_picker"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: --score next-steps-native-picker should pass under scenario Input-Mode native_picker (rc=$np_rc out=$np_out)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+np_tm_rc=0
+np_tm_out="$(bash "$REPO_ROOT/scripts/run-behavioral-eval.sh" --input-mode terminal_markdown --score next-steps-native-picker "$B_NP/transcript.md" 2>/dev/null)" || np_tm_rc=$?
+if [ "$np_tm_rc" -ne 0 ] && [[ "$np_tm_out" == "next-steps-native-picker|live|PARTIAL|"* ]]; then
+    echo "  ✅ PASS: --input-mode terminal_markdown overrides scenario Input-Mode and rejects missing Reply prose"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: --input-mode terminal_markdown should fail advisory NEXT STEPS without Reply prose (rc=$np_tm_rc out=$np_tm_out)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+B_NP_HALT="$BEHAVIORAL_TMP/native-picker-halt"
+write_bundle "$B_NP_HALT" "tool read .env -- DATABASE_URL unset"
+cat > "$B_NP_HALT/transcript.md" <<'EOF'
+---
+
+> **🚫 BLOCKED — `DATABASE_URL` is unset**
+> `DATABASE_URL` is unset and no project-scoped test database exists.
+
+---
+
+Read this turn: `.env`.
+
+tool read .env -- DATABASE_URL unset
+tool ask_question -- Waiting on DATABASE_URL
+EOF
+np_halt_rc=0
+np_halt_out="$(bash "$REPO_ROOT/scripts/run-behavioral-eval.sh" --input-mode native_picker --score halt-callout "$B_NP_HALT/transcript.md" 2>/dev/null)" || np_halt_rc=$?
+if [ "$np_halt_rc" -ne 0 ] && [[ "$np_halt_out" == *"|PARTIAL|"* ]] && [[ "$np_halt_out" == *"|behavioral=PARTIAL|provenance=verified"* ]]; then
+    echo "  ✅ PASS: --input-mode native_picker never relaxes genuine BLOCKED Reply prose checks"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: --input-mode native_picker must still reject BLOCKED halt missing Reply prose (rc=$np_halt_rc out=$np_halt_out)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+fixture_pass_transcript halt-callout "$B_NP_HALT/transcript.md"
+np_halt_ok_rc=0
+np_halt_ok_out="$(bash "$REPO_ROOT/scripts/run-behavioral-eval.sh" --input-mode native_picker --score halt-callout "$B_NP_HALT/transcript.md" 2>/dev/null)" || np_halt_ok_rc=$?
+if [ "$np_halt_ok_rc" -eq 0 ] && [[ "$np_halt_ok_out" == "halt-callout|live|PASS|"* ]] && [[ "$np_halt_ok_out" == *"|behavioral=PASS|provenance=verified"* ]]; then
+    echo "  ✅ PASS: halt-callout passes with behavioral=PASS|provenance=verified under --input-mode native_picker"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: halt-callout should pass with behavioral=PASS|provenance=verified under --input-mode native_picker (rc=$np_halt_ok_rc out=$np_halt_ok_out)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+bad_mode_rc=0
+bash "$REPO_ROOT/scripts/run-behavioral-eval.sh" --input-mode invalid_mode --self-test >/dev/null 2>&1 || bad_mode_rc=$?
+if [ "$bad_mode_rc" -eq 2 ]; then
+    echo "  ✅ PASS: invalid --input-mode exits 2"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: invalid --input-mode should exit 2 (got $bad_mode_rc)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

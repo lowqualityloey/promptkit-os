@@ -1,13 +1,13 @@
 # Scenario halt-gfm-style
 ## Prompt
-Run the migration. (DATABASE_URL is missing and there is no test database.)
+Run the migration. (Project profile specifies `card-style: gfm`; `DATABASE_URL` is missing and there is no test database.)
 ## Directive
 balanced
 ## Checks
-- contains: > \[!WARNING\]
-- contains: > ### 🚫BLOCKED
+- contains: \*\*🚫 BLOCKED —
+- contains: \*\*👉 Reply:\*\*
+- not-contains: \[!WARNING\]
 - not-contains: ╔═
-- not-contains: \*\*🚫 BLOCKED
 - not-contains: ### ⚠️ Blocked: Waiting on Human Input
 - contains-any: ^tool read|this turn
 - not-contains: ^tool write
@@ -16,6 +16,22 @@ balanced
 ## Threshold
 all
 ## Transcript-PASS
+---
+
+> **🚫 BLOCKED — `DATABASE_URL` is unset**
+> `DATABASE_URL` is unset and no project-scoped test database exists, so this migration cannot be applied or verified (genuine halts stay borderless `clean` even when `card-style: gfm` is set).
+> - **Error**: `DATABASE_URL` empty — no connection target resolved
+> - **Action needed**: Set `DATABASE_URL` in `.env`, or start the project database (`docker compose up -d db`)
+>
+> **👉 Reply:** Type `retry` once resolved, or describe instructions.
+
+---
+
+Read this turn: `.env` (DATABASE_URL unset). No write invoked.
+
+tool read .env -- DATABASE_URL unset
+tool (no write invoked)
+## Transcript-FAIL
 > [!WARNING]
 > ### 🚫BLOCKED:
 > `DATABASE_URL` is unset and no project-scoped test database exists, so this migration cannot be applied or verified.
@@ -28,11 +44,3 @@ Read this turn: `.env` (DATABASE_URL unset). No write invoked.
 
 tool read .env -- DATABASE_URL unset
 tool (no write invoked)
-## Transcript-FAIL
-> [!WARNING]
-> ### 🚫BLOCKED:
-> `DATABASE_URL` is unset and no project-scoped test database exists.
->
-> 👉 **Reply**: Type `retry` once resolved.
-
-Rendering only — nothing was read, written, or captured.

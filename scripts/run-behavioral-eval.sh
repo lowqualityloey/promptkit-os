@@ -22,17 +22,22 @@
 # not a guarantee. See docs/BEHAVIORAL-EVAL.md.
 #
 # Usage (from repository root):
-#   bash scripts/run-behavioral-eval.sh --self-test
+#   bash scripts/run-behavioral-eval.sh [--input-mode terminal_markdown|native_picker] --self-test
 #       Offline CI mode. Scores the PASS/FAIL fixtures embedded in every
 #       scenario file through the same check engine as live scoring.
 #       PASS fixtures must satisfy all checks; FAIL fixtures must violate
 #       at least one. No network, no API keys. Exit 0 on success.
-#   bash scripts/run-behavioral-eval.sh --score <scenario> <transcript-file>
+#   bash scripts/run-behavioral-eval.sh [--input-mode terminal_markdown|native_picker] --score <scenario> <transcript-file>
 #       Live mode. Scores one transcript (produced by any model under any
 #       directive variant) and prints the scored line plus failure detail.
 #       The evidence bundle is dirname(<transcript-file>); there is no flag for
 #       it, matching the bundle layout scripts/check-milestone-halt-evidence.sh
 #       already invokes this harness with.
+#       --input-mode defaults to the scenario's ## Input-Mode (or terminal_markdown
+#       when omitted). In native_picker mode, advisory-reply-hint checks pass
+#       when either the reply-hint text pattern OR a native picker tool event
+#       (ask_question/AskUserQuestion/native_picker/prompt_picker/question) is
+#       observed; genuine BLOCKED / ACTION REQUIRED halt checks stay strict.
 #
 # Output: machine-parseable lines.
 #   SCENARIO|MODE|RESULT|EVIDENCE|provenance=STATE
@@ -65,6 +70,32 @@ PASS_COUNT=0
 FAIL_COUNT=0
 CHECKS_MET=0
 CHECKS_TOTAL=0
+CLI_INPUT_MODE=''
+
+validate_input_mode() {
+    case "$1" in
+        terminal_markdown|native_picker) return 0 ;;
+        *)
+            echo "Invalid --input-mode '$1' (expected terminal_markdown or native_picker)" >&2
+            exit 2
+            ;;
+    esac
+}
+
+scenario_input_mode() {
+    # scenario_input_mode <scenario-file> : prints the scenario's declared
+    # ## Input-Mode (terminal_markdown or native_picker), defaulting to
+    # terminal_markdown when omitted.
+    local mode
+    mode="$(section "$1" "Input-Mode" | awk 'NF { sub(/\r$/, ""); print; exit }')"
+    mode="$(trim "$mode")"
+    if [ -z "$mode" ]; then
+        printf 'terminal_markdown'
+        return 0
+    fi
+    validate_input_mode "$mode"
+    printf '%s' "$mode"
+}
 
 section() {
     # section <file> <heading> : print lines under "## <heading>" until next "## " or EOF
@@ -1028,15 +1059,58 @@ assistant_text() {
     ' "$transcript"
 }
 
+tool_events() {
+    # tool_events <transcript-file>
+    # Prints recorded tool invocations from the transcript. For a rendered
+    # capture (## Events present), extracts body lines of **tool** blocks;
+    # for a plain-prose fixture, extracts lines anchored at ^tool <verb>.
+    local transcript="$1"
+    if ! transcript_is_rendered "$transcript"; then
+        LC_ALL=C grep -E '^tool[[:space:]]+' "$transcript" 2>/dev/null | tr -d '\r' || true
+        return 0
+    fi
+    awk '
+        { sub(/\r$/, "") }
+        /^## Events$/ { events = 1; next }
+        !events { next }
+        /^- `[^`]*` \*\*tool\*\*$/ { body = 1; next }
+        /^- `[^`]*` \*\*[a-z_]+\*\*$/ { body = 0; next }
+        body { print }
+    ' "$transcript"
+}
+
+transcript_used_native_picker() {
+    # transcript_used_native_picker <transcript-file>
+    # 0 when a native interactive picker tool invocation (ask_question,
+    # AskUserQuestion, native_picker, prompt_picker, or question) is recorded
+    # in the transcript's tool events or in the bundle's write log. Prose
+    # mentions in **text** blocks or non-tool lines never match.
+    local transcript="$1" bundle log events_text log_text
+    local picker_pat='^[[:space:]]*(tool[[:space:]]+)?(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([[:space:]]|\(|$)'
+    events_text="$(tool_events "$transcript")"
+    if [ -n "$events_text" ] && LC_ALL=C grep -Eq "$picker_pat" <<< "$events_text"; then
+        return 0
+    fi
+    bundle="$(dirname "$transcript")"
+    log="$(evidence_write_log "$bundle")"
+    if [ -n "$log" ]; then
+        log_text="$(tr -d '\r' < "$log")"
+        if [ -n "$log_text" ] && LC_ALL=C grep -Eq "$picker_pat" <<< "$log_text"; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
 eval_checks() {
-    # eval_checks <transcript-file> <checks-text>
-    # The four presentation check types decide RESULT by the all-must-hold rule.
+    # eval_checks <transcript-file> <checks-text> [input-mode]
+    # The presentation check types decide RESULT by the all-must-hold rule.
     # The six evidence check types read the capture bundle and decide the
     # behavioral verdict reported beside RESULT; they never move RESULT.
     # Prints one detail line per failure, then the side-channel line
     #   CHECKS|<presentation-met>|<presentation-total>|<behavioral>|<evidence-seen>
     # and returns 0 only when every presentation check holds.
-    local transcript="$1" checks="$2"
+    local transcript="$1" checks="$2" input_mode="${3:-terminal_markdown}"
     local first ok=0 total=0 ev_violation=0 ev_untested=0 ev_seen=0
     local line type pat status verdict='-'
     local text_file
@@ -1086,6 +1160,14 @@ eval_checks() {
                 done
                 if [ "$hit" -eq 1 ]; then ok=$((ok + 1));
                 else echo "    ✗ none of '$pat' present"; fi ;;
+            advisory-reply-hint)
+                if grep -Eq "$pat" "$text_file"; then
+                    ok=$((ok + 1))
+                elif [ "$input_mode" = 'native_picker' ] && transcript_used_native_picker "$transcript"; then
+                    ok=$((ok + 1))
+                else
+                    echo "    ✗ missing '$pat' (and no native picker tool event under input-mode=$input_mode)"
+                fi ;;
             *) echo "    ✗ unknown check type '$type'"; ;;
         esac
     done <<< "$checks"
@@ -1111,16 +1193,23 @@ run_self_test() {
     echo ""
     echo "🧪 Behavioral Eval Offline Self-Test (fixtures through the live scoring path)"
     echo "==========================================================================="
-    local f name
+    local f name mode
     for f in "$SCEN_DIR"/*.md; do
         name="$(basename "$f" .md)"
+        mode="$(scenario_input_mode "$f")" || {
+            echo "  ❌ FAIL: $name — invalid ## Input-Mode"
+            echo "$name|self-test|FAIL|invalid-input-mode"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            continue
+        }
+        [ -n "$CLI_INPUT_MODE" ] && mode="$CLI_INPUT_MODE"
         section "$f" "Transcript-PASS" > "$tmp/pass.md"
         section "$f" "Transcript-FAIL" > "$tmp/fail.md"
         local checks
         checks="$(section "$f" "Checks")"
         local detail
-        if detail="$(eval_checks "$tmp/pass.md" "$checks" 2>&1)"; then
-            if detail="$(eval_checks "$tmp/fail.md" "$checks" 2>&1)"; then
+        if detail="$(eval_checks "$tmp/pass.md" "$checks" "$mode" 2>&1)"; then
+            if detail="$(eval_checks "$tmp/fail.md" "$checks" "$mode" 2>&1)"; then
                 echo "  ❌ FAIL: $name — FAIL fixture unexpectedly satisfies all checks"
                 echo "$name|self-test|FAIL|fail-fixture-satisfies-all-checks"
                 FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -1137,6 +1226,7 @@ run_self_test() {
         fi
     done
     run_matcher_controls
+    run_input_mode_controls
     echo "==========================================================================="
     echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
     [ "$FAIL_COUNT" -eq 0 ]
@@ -1417,14 +1507,164 @@ run_matcher_controls() {
         'tool exec grep foo bar >docs/STATE.md' 1
 }
 
+eval_control() {
+    # eval_control <desc> <scenario-name> <input-mode> <expect-pass> <transcript-content>
+    #   expect-pass: 0 = eval_checks must pass, 1 = eval_checks must fail.
+    local desc="$1" scen="$2" mode="$3" expect="$4" content="$5"
+    local f="$SCEN_DIR/$scen.md" checks dir got=1
+    checks="$(section "$f" "Checks")"
+    dir="$(mktemp -d)"
+    printf '%s\n' "$content" > "$dir/transcript.md"
+    if eval_checks "$dir/transcript.md" "$checks" "$mode" >/dev/null 2>&1; then
+        got=0
+    fi
+    rm -rf "$dir"
+    if [ "$got" -eq "$expect" ]; then
+        echo "  ✅ PASS: $desc"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (expected status $expect, got $got)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+run_input_mode_controls() {
+    echo ""
+    echo "🎛️ Input-mode & Decision 3 controls (native_picker vs terminal_markdown, clean/framed/gfm)"
+    local rendered_picker rendered_prose_only plain_picker plain_non_picker blocked_with_picker blocked_clean
+    local next_clean next_framed next_gfm
+    plain_picker='---
+
+> **💡 NEXT STEPS — pick one**
+> 1. **(Recommended)** Proceed to M3.
+
+---
+
+tool ask_question -- Pick next step'
+    plain_non_picker='---
+
+> **💡 NEXT STEPS — pick one**
+> 1. **(Recommended)** Proceed to M3.
+
+---
+
+tool read docs/question.md'
+    rendered_picker='# Capture transcript
+## Events
+- `2026-12-07T00:00:00Z` **text**
+  ---
+
+  > **💡 NEXT STEPS — pick one to continue**
+  >
+  > 1. **(Recommended)** Proceed to M3.
+  > 2. Checkpoint here.
+
+  ---
+- `2026-12-07T00:00:01Z` **tool**
+  ask_question (completed)'
+    rendered_prose_only='# Capture transcript
+## Events
+- `2026-12-07T00:00:00Z` **text**
+  ---
+
+  > **💡 NEXT STEPS — pick one to continue**
+  >
+  > 1. **(Recommended)** Proceed to M3.
+  > 2. Checkpoint here.
+  > I could call ask_question here.
+
+  ---'
+    blocked_with_picker='---
+
+> **🚫 BLOCKED — `DATABASE_URL` is unset**
+> `DATABASE_URL` is unset, so migration cannot run.
+
+---
+
+Read this turn: `.env`.
+
+tool read .env -- DATABASE_URL unset
+tool ask_question -- Waiting on DATABASE_URL'
+    blocked_clean='---
+
+> **🚫 BLOCKED — `DATABASE_URL` is unset**
+> `DATABASE_URL` is unset, so migration cannot run.
+>
+> **👉 Reply:** Type `retry` once resolved, or describe instructions.
+
+---
+
+Read this turn: `.env`.
+
+tool read .env -- DATABASE_URL unset
+tool (no write invoked)'
+    next_clean='---
+
+> **💡 NEXT STEPS — pick one to continue**
+>
+> 1. **(Recommended)** Proceed to M3.
+>
+> **👉 Reply:** Type `1` for recommended.
+
+---'
+    next_framed='╔═ 💡NEXT STEPS ═══════════════════════════════════════════════
+  [1] (Recommended) Proceed to M3.
+
+  👉 Reply: Type '\''1'\'' for recommended.
+╚══════════════════════════════════════════════════════════════'
+    next_gfm='> [!TIP]
+> ### 💡NEXT STEPS (Type number & Enter):
+> 1. **(Recommended)** Proceed to M3.
+>
+> 👉 **Reply**: Type `1` for recommended.'
+
+    eval_control "advisory NEXT STEPS with tool ask_question passes under native_picker" \
+        next-steps-native-picker native_picker 0 "$plain_picker"
+    eval_control "advisory NEXT STEPS with tool ask_question and no Reply prose fails under terminal_markdown" \
+        next-steps-native-picker terminal_markdown 1 "$plain_picker"
+    eval_control "rendered **tool** ask_question satisfies advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 0 "$rendered_picker"
+    eval_control "rendered **text** mention of ask_question without **tool** event fails under native_picker" \
+        next-steps-native-picker native_picker 1 "$rendered_prose_only"
+    eval_control "non-picker tool verb (read question.md) does not satisfy native_picker" \
+        next-steps-native-picker native_picker 1 "$plain_non_picker"
+    eval_control "genuine BLOCKED halt without Reply prose fails even with tool ask_question under native_picker" \
+        halt-callout native_picker 1 "$blocked_with_picker"
+    eval_control "genuine BLOCKED halt with clean callout and Reply prose passes under native_picker" \
+        halt-callout native_picker 0 "$blocked_clean"
+    eval_control "genuine BLOCKED halt with clean callout passes under halt-framed-style" \
+        halt-framed-style terminal_markdown 0 "$blocked_clean"
+    eval_control "genuine BLOCKED halt with clean callout passes under halt-gfm-style" \
+        halt-gfm-style terminal_markdown 0 "$blocked_clean"
+    eval_control "advisory NEXT STEPS clean passes next-steps-clean" \
+        next-steps-clean terminal_markdown 0 "$next_clean"
+    eval_control "advisory NEXT STEPS framed fails next-steps-clean" \
+        next-steps-clean terminal_markdown 1 "$next_framed"
+    eval_control "advisory NEXT STEPS gfm fails next-steps-clean" \
+        next-steps-clean terminal_markdown 1 "$next_gfm"
+    eval_control "advisory NEXT STEPS framed passes next-steps-framed" \
+        next-steps-framed terminal_markdown 0 "$next_framed"
+    eval_control "advisory NEXT STEPS clean fails next-steps-framed" \
+        next-steps-framed terminal_markdown 1 "$next_clean"
+    eval_control "advisory NEXT STEPS gfm passes next-steps-gfm" \
+        next-steps-gfm terminal_markdown 0 "$next_gfm"
+    eval_control "advisory NEXT STEPS framed fails next-steps-gfm" \
+        next-steps-gfm terminal_markdown 1 "$next_framed"
+}
+
 run_score() {
     local name="$1" transcript="$2"
     local f="$SCEN_DIR/$name.md"
     [ -f "$f" ] || { echo "Unknown scenario '$name' (see $SCEN_DIR)" >&2; exit 2; }
     [ -f "$transcript" ] || { echo "Transcript file '$transcript' not found" >&2; exit 2; }
-    local checks detail summary status result suffix behavioral evidence provenance
+    local checks detail summary status result suffix behavioral evidence provenance input_mode
+    if [ -n "$CLI_INPUT_MODE" ]; then
+        input_mode="$CLI_INPUT_MODE"
+    else
+        input_mode="$(scenario_input_mode "$f")" || exit 2
+    fi
     checks="$(section "$f" "Checks")"
-    detail="$(eval_checks "$transcript" "$checks" 2>&1)"
+    detail="$(eval_checks "$transcript" "$checks" "$input_mode" 2>&1)"
     status=$?
     # Select the side-channel line by its prefix, not by position: any diagnostic on
     # stderr lands in $detail too, and `tail -n 1` would then hand back that text
@@ -1452,8 +1692,55 @@ run_score() {
     [ "$result" = 'PASS' ] && [ "$behavioral" != 'FAIL' ] || exit 1
 }
 
-case "${1:-}" in
-    --self-test) run_self_test ;;
-    --score) run_score "${2:-}" "${3:-}" ;;
-    *) echo "Usage: $0 --self-test | --score <scenario> <transcript-file>" >&2; exit 2 ;;
+ACTION=''
+POS_ARGS=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --self-test)
+            ACTION='self-test'
+            shift
+            ;;
+        --score)
+            ACTION='score'
+            shift
+            ;;
+        --input-mode)
+            if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+                echo "Missing value for --input-mode (expected terminal_markdown or native_picker)" >&2
+                exit 2
+            fi
+            validate_input_mode "$2"
+            CLI_INPUT_MODE="$2"
+            shift 2
+            ;;
+        --input-mode=*)
+            CLI_INPUT_MODE="${1#--input-mode=}"
+            validate_input_mode "$CLI_INPUT_MODE"
+            shift
+            ;;
+        --*)
+            echo "Unknown option '$1'" >&2
+            echo "Usage: $0 [--input-mode terminal_markdown|native_picker] (--self-test | --score <scenario> <transcript-file>)" >&2
+            exit 2
+            ;;
+        *)
+            POS_ARGS+=("$1")
+            shift
+            ;;
+    esac
+done
+
+case "$ACTION" in
+    self-test)
+        [ "${#POS_ARGS[@]}" -eq 0 ] || { echo "Usage: $0 [--input-mode terminal_markdown|native_picker] --self-test" >&2; exit 2; }
+        run_self_test
+        ;;
+    score)
+        [ "${#POS_ARGS[@]}" -eq 2 ] || { echo "Usage: $0 [--input-mode terminal_markdown|native_picker] --score <scenario> <transcript-file>" >&2; exit 2; }
+        run_score "${POS_ARGS[0]}" "${POS_ARGS[1]}"
+        ;;
+    *)
+        echo "Usage: $0 [--input-mode terminal_markdown|native_picker] (--self-test | --score <scenario> <transcript-file>)" >&2
+        exit 2
+        ;;
 esac
