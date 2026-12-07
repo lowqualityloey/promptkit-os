@@ -1,4 +1,4 @@
-# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
+﻿# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
 $ErrorActionPreference = "Stop"
@@ -10,6 +10,42 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir "../..")).ProviderPath
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Invoke-InitInProcess {
+    param(
+        [string]$ScriptPath,
+        [string[]]$ArgTokens = @()
+    )
+    $ps = [PowerShell]::Create([System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault())
+    try {
+        $argParts = [System.Collections.Generic.List[string]]::new()
+        $remParts = [System.Collections.Generic.List[string]]::new()
+        foreach ($a in $ArgTokens) {
+            if ($a.StartsWith('--')) {
+                $remParts.Add("'" + $a.Replace("'", "''") + "'")
+            } elseif ($a -match '^-[A-Za-z][A-Za-z0-9]*$') {
+                $argParts.Add($a)
+            } else {
+                $argParts.Add("'" + $a.Replace("'", "''") + "'")
+            }
+        }
+        $argText = if ($argParts.Count -gt 0) { ' ' + ($argParts -join ' ') } else { '' }
+        if ($remParts.Count -gt 0) {
+            $argText += ' -Remaining @(' + ($remParts -join ', ') + ')'
+        }
+        $escScript = $ScriptPath.Replace("'", "''")
+        $scriptBody = "`$global:LASTEXITCODE = 0`ntry { & '$escScript'$argText *>&1 } catch { Write-Output `$_.ToString(); if (`$global:LASTEXITCODE -eq 0) { `$global:LASTEXITCODE = 1 } }"
+        $null = $ps.AddScript($scriptBody)
+        $raw = @($ps.Invoke())
+        $exitVar = $ps.Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+        $rc = if ($null -ne $exitVar) { [int]$exitVar } elseif ($ps.HadErrors) { 1 } else { 0 }
+        $outText = ($raw | ForEach-Object { if ($null -ne $_) { $_.ToString() } }) -join "`n"
+        if ($outText.Length -gt 0 -and -not $outText.EndsWith("`n")) { $outText += "`n" }
+        return [pscustomobject]@{ ExitCode = $rc; Output = $outText }
+    } finally {
+        $ps.Dispose()
+    }
+}
 
 # Create a temporary working directory
 $TestDirItem = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())) -Force
@@ -85,7 +121,7 @@ try {
 
     # Test 10: Idempotency re-run on CRLF file (same GitHub tracking as Test 1,
     # so the already-scaffolded .github templates take the already-exist path).
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $CrlfRoot -Tracking github | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $CrlfRoot, '-Tracking', 'github')
     $reRunContent = [System.IO.File]::ReadAllText($crlfAgentsPath, [System.Text.Encoding]::UTF8)
     $reRunLines = $reRunContent -split "\r?\n"
     $reRunStartCount = @($reRunLines | Where-Object { $_ -eq '<!-- PROMPTKIT_START -->' }).Count
@@ -98,7 +134,7 @@ try {
     $CrlfInjectRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "crlf_inject") -Force).FullName
     $crlfInjectPath = Join-Path $CrlfInjectRoot "AGENTS.md"
     [System.IO.File]::WriteAllText($crlfInjectPath, "CRLF host file without a directive block.`r`nSecond line.`r`n", $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $CrlfInjectRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $CrlfInjectRoot)
     $crlfInjectUpdated = [System.IO.File]::ReadAllText($crlfInjectPath, [System.Text.Encoding]::UTF8)
     if (-not $crlfInjectUpdated.Contains('## PromptKit OS: Engineering Operating System')) {
         throw "Failed Test (CRLF inject): directive was not injected."
@@ -112,7 +148,7 @@ try {
     # Test: CRLF inject rerun must be byte-stable — the update path on a file
     # whose END marker sits at EOF must not append a dangling CR.
     $injectLen = (Get-Item -LiteralPath $crlfInjectPath).Length
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $CrlfInjectRoot *> $null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $CrlfInjectRoot)
     $crlfRerun = [System.IO.File]::ReadAllText($crlfInjectPath, [System.Text.Encoding]::UTF8)
     $rerunLen = (Get-Item -LiteralPath $crlfInjectPath).Length
     $rerunCr = ([regex]::Matches($crlfRerun, "`r")).Count
@@ -138,8 +174,8 @@ try {
         Write-Output "  SKIP: symbolic link creation unsupported on this host"
     }
     if ($siblingLinkCreated) {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $SiblingRoot *> $null
-        if ($LASTEXITCODE -eq 0) {
+        $sibRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $SiblingRoot)
+        if ($sibRes.ExitCode -eq 0) {
             throw "Failed Test (sibling containment): installer did not refuse an external destination symlink."
         }
         if (-not ([System.IO.File]::ReadAllText($victimPath)).Contains('PRECIOUS SIBLING FILE')) {
@@ -152,7 +188,7 @@ try {
     $lfInitialContent = "Header LF`n`nKeep content before.`n`n<!-- PROMPTKIT_START -->`nold directive`n<!-- PROMPTKIT_END -->`n`nKeep content after."
     [System.IO.File]::WriteAllText($lfAgentsPath, $lfInitialContent, $utf8NoBom)
 
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $LfRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $LfRoot)
     $lfUpdated = [System.IO.File]::ReadAllText($lfAgentsPath, [System.Text.Encoding]::UTF8)
 
     if (-not $lfUpdated.Contains('## PromptKit OS: Engineering Operating System')) {
@@ -172,7 +208,7 @@ try {
 
     $failedDupStart = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$DupStartRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $DupStartRoot)
         if ($p.ExitCode -ne 0) { $failedDupStart = $true }
     } catch {
         $failedDupStart = $true
@@ -193,7 +229,7 @@ try {
 
     $failedDupEnd = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$DupEndRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $DupEndRoot)
         if ($p.ExitCode -ne 0) { $failedDupEnd = $true }
     } catch {
         $failedDupEnd = $true
@@ -214,7 +250,7 @@ try {
 
     $failedReversed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$ReversedRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $ReversedRoot)
         if ($p.ExitCode -ne 0) { $failedReversed = $true }
     } catch {
         $failedReversed = $true
@@ -235,7 +271,7 @@ try {
 
     $failedMalformed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$MalformedRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $MalformedRoot)
         if ($p.ExitCode -ne 0) { $failedMalformed = $true }
     } catch {
         $failedMalformed = $true
@@ -253,7 +289,7 @@ try {
     $utf8Content = "Header 🚀 🧪 漢字 テスト`r`n`r`n<!-- PROMPTKIT_START -->`r`nold directive`r`n<!-- PROMPTKIT_END -->`r`n`r`nFooter ✨ 祝日"
     [System.IO.File]::WriteAllText($utf8Path, $utf8Content, $utf8NoBom)
 
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $Utf8Root | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $Utf8Root)
     $utf8Updated = [System.IO.File]::ReadAllText($utf8Path, [System.Text.Encoding]::UTF8)
 
     if (-not $utf8Updated.Contains('🚀 🧪 漢字 テスト')) {
@@ -266,7 +302,7 @@ try {
     # Test 11: Directory-based target (.clinerules/ directory layout) creates/updates .clinerules/promptkit.md
     $DirLayoutRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "dirlayout") -Force).FullName
     $ClineDir = New-Item -ItemType Directory -Path (Join-Path $DirLayoutRoot ".clinerules") -Force
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $DirLayoutRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $DirLayoutRoot)
     $clineTarget = Join-Path $ClineDir.FullName "promptkit.md"
     if (-not (Test-Path $clineTarget)) {
         throw "Failed Test 11: .clinerules/promptkit.md was not created when .clinerules is a directory."
@@ -280,9 +316,9 @@ try {
     $IdempotentRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "idempotent") -Force).FullName
     $idempotentAgent = Join-Path $IdempotentRoot "AGENTS.md"
     [System.IO.File]::WriteAllText($idempotentAgent, "# User instructions`n`nKeep me.`n", $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $IdempotentRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $IdempotentRoot)
     $firstPassHash = (Get-FileHash -Path $idempotentAgent -Algorithm SHA256).Hash
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $IdempotentRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $IdempotentRoot)
     $secondPassHash = (Get-FileHash -Path $idempotentAgent -Algorithm SHA256).Hash
     if ($firstPassHash -ne $secondPassHash) {
         throw "Failed Test 12: Repeated initialization was not byte-idempotent (hash mismatch)."
@@ -294,7 +330,7 @@ try {
     $HostSelRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "hostsel") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $HostSelRoot --host=opencode --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $HostSelRoot, '--host=opencode', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -317,7 +353,7 @@ try {
     $CursorRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "cursorhost") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $CursorRoot --host=cursor --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $CursorRoot, '--host=cursor', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -334,7 +370,7 @@ try {
     $MultiHostRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "multihost") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $MultiHostRoot --host=claude,cursor,opencode,gemini,windsurf,copilot,cline,trae,aider --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $MultiHostRoot, '--host=claude,cursor,opencode,gemini,windsurf,copilot,cline,trae,aider', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -368,7 +404,7 @@ try {
     $GeminiHostRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "geminihost") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $GeminiHostRoot --host=gemini --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $GeminiHostRoot, '--host=gemini', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -395,7 +431,7 @@ try {
     $seededBefore = (Get-FileHash -Path $seededPath -Algorithm SHA256).Hash
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $SeededRoot --host=gemini --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $SeededRoot, '--host=gemini', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -419,7 +455,7 @@ try {
     $legacyBefore = (Get-FileHash -Path $legacyPath -Algorithm SHA256).Hash
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $LegacyRoot --host=claude --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $LegacyRoot, '--host=claude', '--balanced')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -434,7 +470,7 @@ try {
     $TargetedRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "targetedgemini") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetedRoot --host=claude --balanced --target=GEMINI.md | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetedRoot, '--host=claude', '--balanced', '--target=GEMINI.md')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -450,8 +486,8 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $DirGeminiRoot "GEMINI.md") -Force | Out-Null
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $DirGeminiRoot --host=gemini --balanced *> $null
-        $dirGeminiExit = $LASTEXITCODE
+        $dirRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $DirGeminiRoot, '--host=gemini', '--balanced')
+        $dirGeminiExit = $dirRes.ExitCode
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -468,9 +504,9 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $AddHostRoot "AGENTS.md"), "# Mine`n", $utf8NoBom)
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $AddHostRoot --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $AddHostRoot, '--balanced')
         $beforeHash = (Get-FileHash -Path (Join-Path $AddHostRoot "AGENTS.md") -Algorithm SHA256).Hash
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $AddHostRoot --balanced --add-host=claude | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $AddHostRoot, '--balanced', '--add-host=claude')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -491,8 +527,8 @@ try {
     $TargetRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "customtarget") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetRoot --balanced --target=docs/AI.md | Out-Null
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetRoot --balanced --target=docs/AI.md | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetRoot, '--balanced', '--target=docs/AI.md')
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetRoot, '--balanced', '--target=docs/AI.md')
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
     }
@@ -504,44 +540,45 @@ try {
     if ($aiBlocks -ne 1) {
         throw "Failed Test 15: docs/AI.md should contain exactly one directive block after re-runs."
     }
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetRoot --target=../evil 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $evilRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetRoot, '--target=../evil')
+    if ($evilRes.ExitCode -eq 0) {
         throw "Failed Test 15: traversal --target=../evil was accepted; expected rejection."
     }
     # Test 15b: a file path is rejected as the project root (-PathType Container parity with init.sh -d).
     $plainFile = Join-Path $TestRoot "plainfile.txt"
     [System.IO.File]::WriteAllText($plainFile, "placeholder", $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $plainFile 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $fileRootRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $plainFile)
+    if ($fileRootRes.ExitCode -eq 0) {
         throw "Failed Test 15b: a file path was accepted as the project root; expected rejection."
     }
     # Test 15c: '..' inside a legitimate filename is accepted (segment matching, not substring).
     $dotdotRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "dotdotname") -Force).FullName
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $dotdotRoot --balanced --target=docs/v1..v2.md | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $dotdotRoot, '--balanced', '--target=docs/v1..v2.md')
     $dotdotPath = Join-Path $dotdotRoot "docs/v1..v2.md"
     if (-not (Test-Path -LiteralPath $dotdotPath)) {
         throw "Failed Test 15c: docs/v1..v2.md was not created by --target (substring '..' rejection is too broad)."
     }
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $dotdotRoot --balanced --target=docs/v1..v2.md | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $dotdotRoot, '--balanced', '--target=docs/v1..v2.md')
     $dotdotBlocks = ([regex]::Matches([System.IO.File]::ReadAllText($dotdotPath, [System.Text.Encoding]::UTF8), "PROMPTKIT_START")).Count
     if ($dotdotBlocks -ne 1) {
         throw "Failed Test 15c: docs/v1..v2.md should contain exactly one directive block after re-runs."
     }
     # Test 15d: trailing '..' segment and -Target parameter binding are both rejected.
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetRoot --target=docs/.. 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $trailRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetRoot, '--target=docs/..')
+    if ($trailRes.ExitCode -eq 0) {
         throw "Failed Test 15d: trailing --target=docs/.. was accepted; expected rejection."
     }
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TargetRoot -Target "..\outside.md" 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $bindRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TargetRoot, '-Target', '..\outside.md')
+    if ($bindRes.ExitCode -eq 0) {
         throw "Failed Test 15d: -Target parameter binding bypassed the '..' check; expected rejection."
     }
 
     # Test 15f: an unknown flag fails closed before any file is created (AC-1).
     $parserUnknownRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "parser_unknown_flag") -Force).FullName
-    $parserUnknownOutput = & pwsh -NoProfile -File $initScriptPath --unknown-flag -ProjectRoot $parserUnknownRoot 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 1) {
-        throw "Failed Test 15f: --unknown-flag should exit 1, got $LASTEXITCODE."
+    $parserUnknownRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('--unknown-flag', '-ProjectRoot', $parserUnknownRoot)
+    $parserUnknownOutput = $parserUnknownRes.Output
+    if ($parserUnknownRes.ExitCode -ne 1) {
+        throw "Failed Test 15f: --unknown-flag should exit 1, got $($parserUnknownRes.ExitCode)."
     }
     if (-not $parserUnknownOutput.Contains('Unknown flag: --unknown-flag')) {
         throw "Failed Test 15f: --unknown-flag did not name the rejected flag."
@@ -552,9 +589,10 @@ try {
 
     # Test 15g: an unknown tracking value fails closed instead of installing (AC-1).
     $parserTrackingRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "parser_unknown_tracking") -Force).FullName
-    $parserTrackingOutput = & pwsh -NoProfile -File $initScriptPath -ProjectRoot $parserTrackingRoot --tracking=invalid 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 1) {
-        throw "Failed Test 15g: --tracking=invalid should exit 1, got $LASTEXITCODE."
+    $parserTrackingRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $parserTrackingRoot, '--tracking=invalid')
+    $parserTrackingOutput = $parserTrackingRes.Output
+    if ($parserTrackingRes.ExitCode -ne 1) {
+        throw "Failed Test 15g: --tracking=invalid should exit 1, got $($parserTrackingRes.ExitCode)."
     }
     if (-not $parserTrackingOutput.Contains('Unknown tracking: invalid (use local|github|jira|linear)')) {
         throw "Failed Test 15g: --tracking=invalid did not report the valid choices."
@@ -566,9 +604,10 @@ try {
     # Test 15h: two positional project roots fail closed instead of installing (AC-1).
     $parserMultiA = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "parser_multi_a") -Force).FullName
     $parserMultiB = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "parser_multi_b") -Force).FullName
-    $parserMultiOutput = & pwsh -NoProfile -File $initScriptPath $parserMultiA $parserMultiB 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 1) {
-        throw "Failed Test 15h: two project roots should exit 1, got $LASTEXITCODE."
+    $parserMultiRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @($parserMultiA, $parserMultiB)
+    $parserMultiOutput = $parserMultiRes.Output
+    if ($parserMultiRes.ExitCode -ne 1) {
+        throw "Failed Test 15h: two project roots should exit 1, got $($parserMultiRes.ExitCode)."
     }
     if (-not $parserMultiOutput.Contains('Multiple project roots provided:')) {
         throw "Failed Test 15h: two project roots did not report the conflict."
@@ -581,10 +620,12 @@ try {
     }
 
     # Test 15i: -Help and --help are byte-identical and document every option (AC-1).
-    $helpLong = & pwsh -NoProfile -File $initScriptPath -Help | Out-String
-    $helpLongExit = $LASTEXITCODE
-    $helpDoubleDash = & pwsh -NoProfile -File $initScriptPath --help | Out-String
-    $helpDoubleDashExit = $LASTEXITCODE
+    $helpLongRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-Help')
+    $helpLong = $helpLongRes.Output
+    $helpLongExit = $helpLongRes.ExitCode
+    $helpDoubleDashRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('--help')
+    $helpDoubleDash = $helpDoubleDashRes.Output
+    $helpDoubleDashExit = $helpDoubleDashRes.ExitCode
     if ($helpLongExit -ne 0 -or $helpDoubleDashExit -ne 0) {
         throw "Failed Test 15i: help should exit 0, got -Help=$helpLongExit and --help=$helpDoubleDashExit."
     }
@@ -607,9 +648,9 @@ try {
     $profileRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "profileidempotent") -Force).FullName
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     try {
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $profileRoot --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $profileRoot, '--balanced')
         $profileFirst = [System.IO.File]::ReadAllBytes((Join-Path $profileRoot "PROMPTKIT.md"))
-        & pwsh -NoProfile -File $initScriptPath -ProjectRoot $profileRoot --balanced | Out-Null
+        $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $profileRoot, '--balanced')
         $profileSecond = [System.IO.File]::ReadAllBytes((Join-Path $profileRoot "PROMPTKIT.md"))
     } finally {
         Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue
@@ -625,7 +666,7 @@ try {
     $inlineAgent = Join-Path $InlineRoot "AGENTS.md"
     $inlineInitial = "# Project Instructions`n`nNote: do not remove <!-- PROMPTKIT_START --> manually.`n`nIntervening critical user prose that must be preserved.`n`n<!-- PROMPTKIT_START -->`nold directive`n<!-- PROMPTKIT_END -->`n`nTrailing footer prose."
     [System.IO.File]::WriteAllText($inlineAgent, $inlineInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $InlineRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $InlineRoot)
     $inlineUpdated = [System.IO.File]::ReadAllText($inlineAgent, [System.Text.Encoding]::UTF8)
     if (-not $inlineUpdated.Contains("Note: do not remove <!-- PROMPTKIT_START --> manually.")) {
         throw "Failed Test 16: Inline marker example in user preamble was deleted or corrupted."
@@ -642,7 +683,7 @@ try {
     $startZeroAgent = Join-Path $StartZeroRoot "AGENTS.md"
     $startZeroInitial = "<!-- PROMPTKIT_START -->`nold directive`n<!-- PROMPTKIT_END -->`n`nUser postamble content."
     [System.IO.File]::WriteAllText($startZeroAgent, $startZeroInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $StartZeroRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $StartZeroRoot)
     $startZeroUpdated = [System.IO.File]::ReadAllText($startZeroAgent, [System.Text.Encoding]::UTF8)
     if (-not $startZeroUpdated.StartsWith("<!-- PROMPTKIT_START -->")) {
         throw "Failed Test 17: Block starting at line 0 was not placed at beginning of updated file."
@@ -656,7 +697,7 @@ try {
     $endNoNlAgent = Join-Path $EndNoNlRoot "AGENTS.md"
     $endNoNlInitial = "User preamble content.`n`n<!-- PROMPTKIT_START -->`nold directive`n<!-- PROMPTKIT_END -->"
     [System.IO.File]::WriteAllText($endNoNlAgent, $endNoNlInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $EndNoNlRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $EndNoNlRoot)
     $endNoNlUpdated = [System.IO.File]::ReadAllText($endNoNlAgent, [System.Text.Encoding]::UTF8)
     if (-not $endNoNlUpdated.Contains("User preamble content.")) {
         throw "Failed Test 18: Preamble content lost when directive block is at end of file."
@@ -672,7 +713,7 @@ try {
     $footerLf = "`nFooter with LF separator`n"
     $mixedInitial = $preambleCrlf + "<!-- PROMPTKIT_START -->`r`nold directive`r`n<!-- PROMPTKIT_END -->" + $footerLf
     [System.IO.File]::WriteAllText($mixedAgent, $mixedInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $MixedEolRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $MixedEolRoot)
     $mixedUpdated = [System.IO.File]::ReadAllText($mixedAgent, [System.Text.Encoding]::UTF8)
     if (-not $mixedUpdated.StartsWith($preambleCrlf)) {
         throw "Failed Test 19: CRLF preamble was altered during mixed-EOL update."
@@ -687,7 +728,7 @@ try {
     $nbsp = [char]0x00A0
     $nbspInitial = "Header`n${nbsp}${nbsp}<!-- PROMPTKIT_START -->`nold directive`n${nbsp}<!-- PROMPTKIT_END -->`nFooter`n"
     [System.IO.File]::WriteAllText($nbspAgent, $nbspInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $NbspRoot | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $NbspRoot)
     $nbspUpdated = [System.IO.File]::ReadAllText($nbspAgent, [System.Text.Encoding]::UTF8)
     $startCount = ([regex]::Matches($nbspUpdated, "PROMPTKIT_START")).Count
     $endCount = ([regex]::Matches($nbspUpdated, "PROMPTKIT_END")).Count
@@ -706,7 +747,7 @@ try {
     $orphanHashBefore = (Get-FileHash -Path $orphanNbspAgent -Algorithm SHA256).Hash
     $failedOrphan = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$OrphanNbspRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $OrphanNbspRoot)
         if ($p.ExitCode -ne 0) { $failedOrphan = $true }
     } catch {
         $failedOrphan = $true
@@ -726,7 +767,7 @@ try {
     [System.IO.File]::WriteAllText($secretFile, "sensitive external content", $utf8NoBom)
     $escapeFailed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-Target", "`"../outside/secret.md`"", "-ProjectRoot", "`"$EscapeRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-Target', '../outside/secret.md', '-ProjectRoot', $EscapeRoot)
         if ($p.ExitCode -ne 0) { $escapeFailed = $true }
     } catch {
         $escapeFailed = $true
@@ -744,7 +785,7 @@ try {
     New-Item -ItemType $linkType -Path $relayDir -Target $OutsideDir | Out-Null
     $relayFailed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-Target", "`"relay/secret.md`"", "-ProjectRoot", "`"$EscapeRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-Target', 'relay/secret.md', '-ProjectRoot', $EscapeRoot)
         if ($p.ExitCode -ne 0) { $relayFailed = $true }
     } catch {
         $relayFailed = $true
@@ -756,7 +797,7 @@ try {
     # Test 23: Multiple custom targets with spaces, brackets, literal commas, and rejected overlaps (F06, R6, R7, R8)
     $SpacesRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "spaces_and_globs") -Force).FullName
     New-Item -ItemType Directory -Path (Join-Path $SpacesRoot "docs") -Force | Out-Null
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $SpacesRoot --target="docs/path with spaces/custom instructions.md" --target="docs/[special-rules]/ai.md" | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $SpacesRoot, '--target=docs/path with spaces/custom instructions.md', '--target=docs/[special-rules]/ai.md')
     $spacedTarget = Join-Path $SpacesRoot "docs/path with spaces/custom instructions.md"
     $globTarget = Join-Path $SpacesRoot "docs/[special-rules]/ai.md"
     if (-not (Test-Path -LiteralPath $spacedTarget)) {
@@ -793,7 +834,7 @@ try {
     # Verify managed target overlap rejection (R6 - P2)
     $managedFailed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-Target", "PROMPTKIT.md", "-ProjectRoot", "`"$SpacesRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-Target', 'PROMPTKIT.md', '-ProjectRoot', $SpacesRoot)
         if ($p.ExitCode -ne 0) { $managedFailed = $true }
     } catch {
         $managedFailed = $true
@@ -805,7 +846,7 @@ try {
     # Verify directory target rejection (R7 - P2)
     $dirFailed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-Target", "docs", "-ProjectRoot", "`"$SpacesRoot`"" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-Target', 'docs', '-ProjectRoot', $SpacesRoot)
         if ($p.ExitCode -ne 0) { $dirFailed = $true }
     } catch {
         $dirFailed = $true
@@ -819,7 +860,7 @@ try {
     $clineFile = Join-Path $ClineRoot ".clinerules"
     $clineInitial = "# Cline instructions`n<!-- PROMPTKIT_START -->`nold directive`n<!-- PROMPTKIT_END -->`n"
     [System.IO.File]::WriteAllText($clineFile, $clineInitial, $utf8NoBom)
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $ClineRoot -AddHost "cline" | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $ClineRoot, '-AddHost', 'cline')
     if (-not (Test-Path -LiteralPath $clineFile -PathType Leaf)) {
         throw "Failed Test 24: .clinerules should remain a leaf file."
     }
@@ -830,7 +871,7 @@ try {
 
     # Test 25: Transactional atomicity: pre-validation and commit-time rollback (F07 - P2, R5 - P2)
     $TxRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "transactional_preservation") -Force).FullName
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $TxRoot -Profile "lite" | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TxRoot, '-Profile', 'lite')
     $txProfile = Join-Path $TxRoot "PROMPTKIT.md"
     $txAgents = Join-Path $TxRoot "AGENTS.md"
     $txClaude = Join-Path $TxRoot "CLAUDE.md"
@@ -843,7 +884,7 @@ try {
 
     $txFailed = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$TxRoot`"", "-Profile", "balanced" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TxRoot, '-Profile', 'balanced')
         if ($p.ExitCode -ne 0) { $txFailed = $true }
     } catch {
         $txFailed = $true
@@ -881,7 +922,7 @@ try {
 
     $commitFail = $false
     try {
-        $p = Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-File", "`"$initScriptPath`"", "-ProjectRoot", "`"$TxRoot`"", "-Profile", "balanced", "-Target", "readonly_target.md" -NoNewWindow -Wait -PassThru
+        $p = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $TxRoot, '-Profile', 'balanced', '-Target', 'readonly_target.md')
         if ($p.ExitCode -ne 0) { $commitFail = $true }
     } catch {
         $commitFail = $true
@@ -904,47 +945,45 @@ try {
 
     # Test 26: Explicit -Profile balanced parameter overrides installed profile: lite in PROMPTKIT.md (F08 - P2)
     $OverrideRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "override_profile") -Force).FullName
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $OverrideRoot -Profile "lite" | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $OverrideRoot, '-Profile', 'lite')
     $overrideProfile = Join-Path $OverrideRoot "PROMPTKIT.md"
     $prof1 = [System.IO.File]::ReadAllText($overrideProfile, [System.Text.Encoding]::UTF8)
     if (-not $prof1.Contains("profile: lite")) {
         throw "Failed Test 26: Initial profile was not lite."
     }
-    & pwsh -NoProfile -File $initScriptPath -ProjectRoot $OverrideRoot -Profile "balanced" | Out-Null
+    $null = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $OverrideRoot, '-Profile', 'balanced')
     $prof2 = [System.IO.File]::ReadAllText($overrideProfile, [System.Text.Encoding]::UTF8)
     if (-not $prof2.Contains("profile: balanced")) {
         throw "Failed Test 26: Explicit -Profile balanced failed to override installed profile: lite."
     }
 
-    # Nested repositories in the source tree, relative to $RepoRoot and ordered
-    # deepest-first. Collected once: New-AssertKitCopy runs dozens of times, and
-    # a recursive walk per copy would dominate the suite.
-    $script:NestedGitRelPaths = @(
-        Get-ChildItem -LiteralPath $RepoRoot -Force |
-            Where-Object { $_.Name -notin @('.git', '.codegraph') -and $_.PSIsContainer } |
-            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -Force -Recurse -ErrorAction SilentlyContinue } |
-            Where-Object { $_.Name -eq '.git' } |
-            Sort-Object -Property { $_.FullName.Length } -Descending |
-            ForEach-Object { $_.FullName.Substring($RepoRoot.Length + 1) })
-
-    # Test 27-33: Install-door structural assert. init.ps1 calls
-    # scripts/check-setup-assert.ps1 after the rollback block and before the
-    # banner; a non-zero result exits without printing the success banner.
+    # Pre-stage the engine kit surface once (~170 files instead of ~3,300 repo
+    # files across docs/, benchmarks/, examples/, scripts/tests/) so the 36
+    # New-AssertKitCopy calls copy only what the installer and assertions read.
+    $script:AssertKitMaster = $null
     function New-AssertKitCopy {
         param([string]$Destination)
-        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-        Get-ChildItem -LiteralPath $RepoRoot -Force |
-            Where-Object { $_.Name -notin @('.git', '.codegraph') } |
-            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Destination -Recurse -Force }
-        # Copy-Item carries nested repositories along; the bash twin's
-        # tar --exclude=.git strips them at every depth. A kit holding an
-        # unmapped gitlink makes a non-forced git submodule deinit refuse, so
-        # leaving them in would stage a different fixture than the bash twin and
-        # fail on any checkout that keeps untracked benchmark runs.
-        foreach ($nestedGitRel in $script:NestedGitRelPaths) {
-            $nestedGitPath = Join-Path $Destination $nestedGitRel
-            if (Test-Path -LiteralPath $nestedGitPath) { Remove-Item -LiteralPath $nestedGitPath -Recurse -Force }
+        if ($null -eq $script:AssertKitMaster -or -not (Test-Path -LiteralPath $script:AssertKitMaster)) {
+            $master = Join-Path $TestRoot '_assert_kit_master'
+            New-Item -ItemType Directory -Path $master -Force | Out-Null
+            Get-ChildItem -LiteralPath $RepoRoot -File -Force |
+                Where-Object { $_.Name -ne '.git' } |
+                ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $master $_.Name) -Force }
+            Get-ChildItem -LiteralPath $RepoRoot -Directory -Force |
+                Where-Object { $_.Name -notin @('.git', '.codegraph', 'docs', 'benchmarks', 'examples', 'scripts') } |
+                ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $master -Recurse -Force }
+            $scriptsDst = Join-Path $master 'scripts'
+            New-Item -ItemType Directory -Path $scriptsDst -Force | Out-Null
+            Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'scripts') -Force |
+                Where-Object { $_.Name -ne 'tests' } |
+                ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $scriptsDst -Recurse -Force }
+            Get-ChildItem -LiteralPath $master -Filter '.git' -Force -Recurse -ErrorAction SilentlyContinue |
+                Sort-Object -Property { $_.FullName.Length } -Descending |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+            $script:AssertKitMaster = $master
         }
+        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+        Copy-Item -Path (Join-Path $script:AssertKitMaster '*') -Destination $Destination -Recurse -Force
     }
 
     # The installer and the install-door assert both print a recovery command,
@@ -1014,8 +1053,8 @@ try {
 
     function Invoke-InitAssert {
         param([string]$InitPath, [string]$ProjectPath, [string]$InstallProfile = 'balanced', [string[]]$ExtraArgs = @())
-        $captured = & pwsh -NoProfile -File $InitPath -Profile $InstallProfile -ProjectRoot $ProjectPath @ExtraArgs 2>&1 | Out-String
-        return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $captured }
+        $toks = @('-Profile', $InstallProfile, '-ProjectRoot', $ProjectPath) + $ExtraArgs
+        return (Invoke-InitInProcess -ScriptPath $InitPath -ArgTokens $toks)
     }
 
     # Stage a COMPLETE kit at <project>/.promptkit: the installer plus every row
@@ -1912,8 +1951,7 @@ try {
     function Invoke-StripAssert {
         param([string]$StripRoot, [string[]]$StripArgs = @())
         $stripArgList = @("--strip-directives") + $StripArgs + @($StripRoot)
-        $stripCaptured = & pwsh -NoProfile -File $initScriptPath @stripArgList 2>&1 | Out-String
-        return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $stripCaptured }
+        return (Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens $stripArgList)
     }
 
     # Test 39a: mixed prose survives, a whitespace-only host file is deleted,
@@ -2119,16 +2157,18 @@ try {
     $engineKitInit = Join-Path $engineKit "init.ps1"
     $engineHost = Join-Path $TestRoot "engine_gitless_host"
     New-Item -ItemType Directory -Path $engineHost -Force | Out-Null
-    $engineFirst = & pwsh -NoProfile -File $engineKitInit -ProjectRoot $engineHost --lite --solo-fast --host=agents --add-host=claude --engine-version=v2.6.1 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "Failed Test 40a (engine identity): the first install exited $($LASTEXITCODE): $engineFirst" }
+    $engineFirstRes = Invoke-InitInProcess -ScriptPath $engineKitInit -ArgTokens @('-ProjectRoot', $engineHost, '--lite', '--solo-fast', '--host=agents', '--add-host=claude', '--engine-version=v2.6.1')
+    $engineFirst = $engineFirstRes.Output
+    if ($engineFirstRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the first install exited $($engineFirstRes.ExitCode): $engineFirst" }
     $engineStatePath = Join-Path (Join-Path $engineHost "docs") "STATE.md"
     $engineAgentsPath = Join-Path $engineHost "AGENTS.md"
     $engineState = [System.IO.File]::ReadAllText($engineStatePath)
     $engineAgents = [System.IO.File]::ReadAllText($engineAgentsPath)
     if (-not $engineState.Contains("- **Engine Version**: v2.6.1 @ unknown")) { throw "Failed Test 40a (engine identity): docs/STATE.md did not record v2.6.1: $engineState" }
     if (-not $engineAgents.Contains("Engine: v2.6.1 (unknown)")) { throw "Failed Test 40a (engine identity): AGENTS.md did not record v2.6.1." }
-    $engineSecond = & pwsh -NoProfile -File $engineKitInit -ProjectRoot $engineHost --lite --solo-fast --host=agents 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "Failed Test 40a (engine identity): the re-run exited $($LASTEXITCODE): $engineSecond" }
+    $engineSecondRes = Invoke-InitInProcess -ScriptPath $engineKitInit -ArgTokens @('-ProjectRoot', $engineHost, '--lite', '--solo-fast', '--host=agents')
+    $engineSecond = $engineSecondRes.Output
+    if ($engineSecondRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the re-run exited $($engineSecondRes.ExitCode): $engineSecond" }
     $engineState = [System.IO.File]::ReadAllText($engineStatePath)
     $engineAgents = [System.IO.File]::ReadAllText($engineAgentsPath)
     if (-not $engineState.Contains("- **Engine Version**: v2.6.1 @ unknown")) { throw "Failed Test 40a (engine identity): a re-run without --engine-version= lost the stamp in docs/STATE.md: $engineState" }
@@ -2144,8 +2184,9 @@ try {
     $engineClaudePath = Join-Path $engineHost "CLAUDE.md"
     $engineClaude = [System.IO.File]::ReadAllText($engineClaudePath)
     if (-not $engineClaude.Contains("Engine: v2.6.1 (unknown)")) { throw "Failed Test 40a (engine identity): CLAUDE.md did not record v2.6.1." }
-    $engineNeutral = & pwsh -NoProfile -File $engineKitInit -ProjectRoot $engineHost --lite --solo-fast --host=agents --add-host=claude 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "Failed Test 40a (engine identity): the neutralized re-run exited $($LASTEXITCODE): $engineNeutral" }
+    $engineNeutralRes = Invoke-InitInProcess -ScriptPath $engineKitInit -ArgTokens @('-ProjectRoot', $engineHost, '--lite', '--solo-fast', '--host=agents', '--add-host=claude')
+    $engineNeutral = $engineNeutralRes.Output
+    if ($engineNeutralRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the neutralized re-run exited $($engineNeutralRes.ExitCode): $engineNeutral" }
     $engineState = [System.IO.File]::ReadAllText($engineStatePath)
     $engineAgents = [System.IO.File]::ReadAllText($engineAgentsPath)
     $engineClaude = [System.IO.File]::ReadAllText($engineClaudePath)
@@ -2153,16 +2194,18 @@ try {
     if (-not $engineAgents.Contains("Engine: v2.6.1 (unknown)")) { throw "Failed Test 40a (engine identity): an unknown host directive shadowed a later valid host." }
     if ($engineAgents.Contains("Engine: unknown")) { throw "Failed Test 40a (engine identity): the recovered identity degraded to unknown." }
     if (-not $engineClaude.Contains("Engine: v2.6.1 (unknown)")) { throw "Failed Test 40a (engine identity): the valid host stamp was lost." }
-    $engineThird = & pwsh -NoProfile -File $engineKitInit -ProjectRoot $engineHost --lite --solo-fast --host=agents --engine-version=v2.6.2 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "Failed Test 40a (engine identity): the override run exited $($LASTEXITCODE): $engineThird" }
+    $engineThirdRes = Invoke-InitInProcess -ScriptPath $engineKitInit -ArgTokens @('-ProjectRoot', $engineHost, '--lite', '--solo-fast', '--host=agents', '--engine-version=v2.6.2')
+    $engineThird = $engineThirdRes.Output
+    if ($engineThirdRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the override run exited $($engineThirdRes.ExitCode): $engineThird" }
     $engineState = [System.IO.File]::ReadAllText($engineStatePath)
     $engineAgents = [System.IO.File]::ReadAllText($engineAgentsPath)
     if (-not $engineState.Contains("- **Engine Version**: v2.6.2 @ unknown")) { throw "Failed Test 40a (engine identity): an explicit --engine-version= did not override docs/STATE.md: $engineState" }
     if (-not $engineAgents.Contains("Engine: v2.6.2 (unknown)")) { throw "Failed Test 40a (engine identity): an explicit --engine-version= did not override AGENTS.md." }
     $engineFresh = Join-Path $TestRoot "engine_gitless_fresh"
     New-Item -ItemType Directory -Path $engineFresh -Force | Out-Null
-    $engineFreshOut = & pwsh -NoProfile -File $engineKitInit -ProjectRoot $engineFresh --lite --solo-fast --host=agents 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "Failed Test 40a (engine identity): the fresh install exited $($LASTEXITCODE): $engineFreshOut" }
+    $engineFreshRes = Invoke-InitInProcess -ScriptPath $engineKitInit -ArgTokens @('-ProjectRoot', $engineFresh, '--lite', '--solo-fast', '--host=agents')
+    $engineFreshOut = $engineFreshRes.Output
+    if ($engineFreshRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the fresh install exited $($engineFreshRes.ExitCode): $engineFreshOut" }
     $engineFreshAgents = [System.IO.File]::ReadAllText((Join-Path $engineFresh "AGENTS.md"))
     if (-not $engineFreshAgents.Contains("Engine: unknown")) { throw "Failed Test 40a (engine identity): a fresh git-less install should still report unknown." }
 

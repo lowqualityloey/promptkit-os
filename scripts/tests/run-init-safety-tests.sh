@@ -760,10 +760,20 @@ target_perm_after="$(stat -c '%a' "$PERM_ROOT/private_target.md" 2>/dev/null || 
 # how that tree is presented. Every scenario asserts the exact ASSERT
 # classification line(s), the installer exit code, and the success banner.
 
+ASSERT_KIT_MASTER=""
 copy_kit() {
     local dest="$1"
+    if [[ -z "$ASSERT_KIT_MASTER" || ! -d "$ASSERT_KIT_MASTER" ]]; then
+        ASSERT_KIT_MASTER="$TEST_ROOT/_assert_kit_master"
+        mkdir -p "$ASSERT_KIT_MASTER"
+        tar -C "$REPO_ROOT" \
+            --exclude=.git --exclude=.codegraph \
+            --exclude=./docs --exclude=./benchmarks --exclude=./examples --exclude=./scripts/tests \
+            --exclude='*/.git' \
+            -cf - . | tar -C "$ASSERT_KIT_MASTER" -xf -
+    fi
     mkdir -p "$dest"
-    tar -C "$REPO_ROOT" --exclude=.git --exclude=.codegraph -cf - . | tar -C "$dest" -xf -
+    cp -R "$ASSERT_KIT_MASTER/." "$dest/"
 }
 
 # Stage a COMPLETE kit at <project>/.promptkit: the installer plus every row of

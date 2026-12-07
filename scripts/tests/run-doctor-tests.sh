@@ -85,14 +85,14 @@ init_engine_repo() {
     git -C "$dir/.promptkit" update-ref refs/remotes/origin/main HEAD
 }
 
+TEMPLATE_KIT=""
 make_kit() {
     local name="$1" profile="${2:-balanced}"
     local dir="$TMP/$name"
-    mkdir -p "$dir/docs/tasks" "$dir/.opencode" "$dir/.github"
-    printf 'profile: %s\n' "$profile" > "$dir/PROMPTKIT.md"
-    install_engine "$dir"
-    init_engine_repo "$dir"
-    git -C "$dir" init -q
+    cp -R "$TEMPLATE_KIT" "$dir"
+    if [[ "$profile" != balanced ]]; then
+        printf 'profile: %s\n' "$profile" > "$dir/PROMPTKIT.md"
+    fi
     printf '%s' "$dir"
 }
 
@@ -2303,107 +2303,183 @@ r16() {
     want_contains 'package_version=STALE'
 }
 
-begin; s1; report 'S1 healthy Balanced install -> all OK, exit 0'
-begin; s2; report 'S2 stale engine + ignored path + diverged projection -> exit 1'
-begin; s3; report 'S3 intentional ignore alone -> IGNORED, exit 0'
-begin; s4; report 'S4 no handoff and no Task Record -> docs-drift SKIP'
-begin; s5; report 'S5 Lite install -> no MISSING for Balanced-only'
-begin; s6; report 'S6 unexpected git status -> INCOMPLETE, exit 1'
-begin; s7; report 'S7 host file missing the block -> MISSING'
-begin; s8; report 'S8 absent PROMPTKIT.md -> exit 2'
-begin; s9; report 'S9 --fix re-emits the missing block'
-begin; s10; report 'S10 default run is read-only (tree unchanged)'
-begin; n1; report 'N1 nested engine STALE(+1) against its own origin/main + engine ignore'
-begin; n2; report 'N2 --fix renders <engine_relpath>/workflows/... and path exists'
-begin; n3; report 'N3 docs-drift reports coverage: DIVERGED(n/N), SKIP, PARTIAL(n/N)'
-begin; n20; report 'N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail, 10/10 divergence -> DIVERGED'
-begin; n21; report 'N21 early docs-drift SKIP paths name coverage=0/10'
-begin; n4; report 'N4 deleted AGENTS.md -> MISSING, exit 1'
-begin; n5; report 'N5 engine outside project root -> kit-dir ignore SKIP, no phantom OK'
-begin; n6; report 'N6 engine strictly ahead of origin/main -> version OK, exit 0'
-begin; n7; report 'N7 engine genuinely diverged from origin/main -> version DIVERGED, exit 1'
-begin; s11; report 'S11 cline directory-form install -> host OK'
-begin; s12; report 'S12 cursor mdc-only install -> host OK'
-begin; s13; report 'S13 template-prose Task ID -> clean docs-drift SKIP'
-begin; s14; report 'S14 canonical-but-missing Task ID -> truthful not-found path'
-begin; s15; report 'S15 angle-token record prose still compared -> DIVERGED(Next Action)'
-begin; p1; report 'P1 completed intake with resolvable record -> provenance OK'
-begin; p2; report 'P2 complete without intake-record -> non-fatal advisory'
-begin; p3; report 'P3 placeholder intake-record -> non-fatal advisory'
-begin; p4; report 'P4 nonexistent intake-record -> MISSING, exit 1'
-begin; p5; report 'P5 parent-traversal intake-record -> INCOMPLETE, exit 1'
-begin; p6; report 'P6 absolute intake-record -> INCOMPLETE, exit 1'
-begin; p7; report 'P7 non-complete intake statuses -> SKIP, never OK'
-begin; p8; report 'P8 Windows-separator intake-record -> OK on both twins'
-begin; p9; report 'P9 trailing spaces on intake-status -> OK'
-begin; p10; report 'P10 trailing spaces on intake-record -> OK'
-begin; p11; report 'P11 trailing tabs on intake-record -> OK'
-begin; p12; report 'P12 parent-directory symlink escape -> INCOMPLETE, exit 1'
-begin; p13; report 'P13 final-file symlink escape -> INCOMPLETE, exit 1'
-begin; p14; report 'P14 in-root final-file symlink -> OK'
-begin; p15; report 'P15 in-root parent-directory symlink -> OK'
-begin; p16; report 'P16 dangling in-root link -> MISSING, exit 1'
-begin; p17; report 'P17 link with missing target directory -> INCOMPLETE, exit 1'
-begin; p18; report 'P18 scaffold placeholder intake-status -> SKIP, exit 0'
-begin; p19; report 'P19 unreadable PROMPTKIT.md -> exit 2 prerequisite'
-begin; p20; report 'P20 inaccessible docs/specs -> MISSING, exit 1'
-begin; p21; report 'P21 overlong record component -> MISSING, exit 1'
-begin; p22; report 'P22 single-backtick wrapping -> OK'
-begin; p23; report 'P23 double-backtick wrapping -> MISSING, exit 1'
-begin; p24; report 'P24 trailing-separator record -> OK'
-begin; p25; report 'P25 unreadable record file -> MISSING, exit 1'
-begin; n8; report 'N8 gitlink registration -> MISSING(.gitmodules) without mapping, OK with'
-begin; n9; report 'N9 populated 3A + unlabeled Task Record -> INCOMPLETE(no comparable labels)'
-begin; n10; report 'N10 absent 3A section -> docs-drift SKIP'
-begin; n11; report 'N11 branch level with upstream -> branch-freshness OK'
-begin; n12; report 'N12 branch strictly ahead -> branch-freshness OK'
-begin; n13; report 'N13 branch strictly behind -> STALE(+1), exit 1'
-begin; n14; report 'N14 branch diverged -> STALE(+1) naming divergence, exit 1'
-begin; n15; report 'N15 detached HEAD -> SKIP(detached), exit 0'
-begin; n16; report 'N16 no configured upstream -> SKIP(no-upstream), exit 0'
-begin; n17; report 'N17 oversized Section 8 -> STALE(bloat: eligible)'
-begin; n18; report 'N18 oversized Section 1 only -> STALE(bloat: irreducible)'
-begin; n19; report 'N19 post-compaction STATE.md -> state-freshness OK'
-begin; s16; report 'S16 STATE.md over the size guard -> STALE(bloat: irreducible), exit 1'
-begin; s17; report 'S17 STATE.md stale against HEAD -> STALE(+3), exit 1'
-begin; s18; report 'S18 fresh committed STATE.md -> state-freshness OK, exit 0'
-begin; s19; report 'S19 state-guard: off -> SKIP(guard off), exit 0'
+run_cases=(
+    's1|S1 healthy Balanced install -> all OK, exit 0'
+    's2|S2 stale engine + ignored path + diverged projection -> exit 1'
+    's3|S3 intentional ignore alone -> IGNORED, exit 0'
+    's4|S4 no handoff and no Task Record -> docs-drift SKIP'
+    's5|S5 Lite install -> no MISSING for Balanced-only'
+    's6|S6 unexpected git status -> INCOMPLETE, exit 1'
+    's7|S7 host file missing the block -> MISSING'
+    's8|S8 absent PROMPTKIT.md -> exit 2'
+    's9|S9 --fix re-emits the missing block'
+    's10|S10 default run is read-only (tree unchanged)'
+    'n1|N1 nested engine STALE(+1) against its own origin/main + engine ignore'
+    'n2|N2 --fix renders <engine_relpath>/workflows/... and path exists'
+    'n3|N3 docs-drift reports coverage: DIVERGED(n/N), SKIP, PARTIAL(n/N)'
+    'n20|N20 docs-drift coverage N/N -> OK, missing/placeholder -> PARTIAL + strict fail, 10/10 divergence -> DIVERGED'
+    'n21|N21 early docs-drift SKIP paths name coverage=0/10'
+    'n4|N4 deleted AGENTS.md -> MISSING, exit 1'
+    'n5|N5 engine outside project root -> kit-dir ignore SKIP, no phantom OK'
+    'n6|N6 engine strictly ahead of origin/main -> version OK, exit 0'
+    'n7|N7 engine genuinely diverged from origin/main -> version DIVERGED, exit 1'
+    's11|S11 cline directory-form install -> host OK'
+    's12|S12 cursor mdc-only install -> host OK'
+    's13|S13 template-prose Task ID -> clean docs-drift SKIP'
+    's14|S14 canonical-but-missing Task ID -> truthful not-found path'
+    's15|S15 angle-token record prose still compared -> DIVERGED(Next Action)'
+    'p1|P1 completed intake with resolvable record -> provenance OK'
+    'p2|P2 complete without intake-record -> non-fatal advisory'
+    'p3|P3 placeholder intake-record -> non-fatal advisory'
+    'p4|P4 nonexistent intake-record -> MISSING, exit 1'
+    'p5|P5 parent-traversal intake-record -> INCOMPLETE, exit 1'
+    'p6|P6 absolute intake-record -> INCOMPLETE, exit 1'
+    'p7|P7 non-complete intake statuses -> SKIP, never OK'
+    'p8|P8 Windows-separator intake-record -> OK on both twins'
+    'p9|P9 trailing spaces on intake-status -> OK'
+    'p10|P10 trailing spaces on intake-record -> OK'
+    'p11|P11 trailing tabs on intake-record -> OK'
+    'p12|P12 parent-directory symlink escape -> INCOMPLETE, exit 1'
+    'p13|P13 final-file symlink escape -> INCOMPLETE, exit 1'
+    'p14|P14 in-root final-file symlink -> OK'
+    'p15|P15 in-root parent-directory symlink -> OK'
+    'p16|P16 dangling in-root link -> MISSING, exit 1'
+    'p17|P17 link with missing target directory -> INCOMPLETE, exit 1'
+    'p18|P18 scaffold placeholder intake-status -> SKIP, exit 0'
+    'p19|P19 unreadable PROMPTKIT.md -> exit 2 prerequisite'
+    'p20|P20 inaccessible docs/specs -> MISSING, exit 1'
+    'p21|P21 overlong record component -> MISSING, exit 1'
+    'p22|P22 single-backtick wrapping -> OK'
+    'p23|P23 double-backtick wrapping -> MISSING, exit 1'
+    'p24|P24 trailing-separator record -> OK'
+    'p25|P25 unreadable record file -> MISSING, exit 1'
+    'n8|N8 gitlink registration -> MISSING(.gitmodules) without mapping, OK with'
+    'n9|N9 populated 3A + unlabeled Task Record -> INCOMPLETE(no comparable labels)'
+    'n10|N10 absent 3A section -> docs-drift SKIP'
+    'n11|N11 branch level with upstream -> branch-freshness OK'
+    'n12|N12 branch strictly ahead -> branch-freshness OK'
+    'n13|N13 branch strictly behind -> STALE(+1), exit 1'
+    'n14|N14 branch diverged -> STALE(+1) naming divergence, exit 1'
+    'n15|N15 detached HEAD -> SKIP(detached), exit 0'
+    'n16|N16 no configured upstream -> SKIP(no-upstream), exit 0'
+    'n17|N17 oversized Section 8 -> STALE(bloat: eligible)'
+    'n18|N18 oversized Section 1 only -> STALE(bloat: irreducible)'
+    'n19|N19 post-compaction STATE.md -> state-freshness OK'
+    's16|S16 STATE.md over the size guard -> STALE(bloat: irreducible), exit 1'
+    's17|S17 STATE.md stale against HEAD -> STALE(+3), exit 1'
+    's18|S18 fresh committed STATE.md -> state-freshness OK, exit 0'
+    's19|S19 state-guard: off -> SKIP(guard off), exit 0'
+    'h1|H1 dangling symlinked host file -> INCOMPLETE, zero writes'
+    'h2|H2 symlinked host file escape -> INCOMPLETE, target unchanged'
+    'h3|H3 in-root symlinked host file -> INCOMPLETE, no write-through'
+    'h4|H4 symlinked parent directory -> INCOMPLETE, zero writes'
+    'h5|H5 unusable engine path -> MISSING, host file untouched'
+    'n22|N22 all host stamps audited: stale and diverged secondary hosts'
+    'n23|N23 declared split GEMINI.md -> AGENTS SKIP, GEMINI OK'
+    'n24|N24 declared split with stale GEMINI stamp -> STALE, exit 1'
+    'n25|N25 24,000-byte host-cap split -> AGENTS SKIP, GEMINI OK'
+    'n26|N26 declared split with duplicate blocks -> DIVERGED'
+    'n27|N27 host block without Engine stamp -> INCOMPLETE'
+    'n28|N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
+    'n29|N29 empty Engine SHA -> INCOMPLETE'
+    'n30|N30 symlinked GEMINI.md -> no intentional-split SKIP'
+    'n31|N31 --fix refuses unqualified GEMINI split -> AGENTS unchanged'
+    'n32|N32 Engine line outside the managed block is ignored'
+    'n33|N33 dual Cursor files both current -> both OK'
+    'n34|N34 stale modern Cursor file -> STALE, .cursorrules OK'
+    'n35|N35 unresolvable modern Cursor stamp -> DIVERGED'
+    'r1|R1 clean release -> MATCH, read-only, valid --release --json'
+    'r2|R2 stale README/STATE/release-note owner -> STALE, exit 1'
+    'r3|R3 package.json version mismatch -> STALE, exit 1'
+    'r4|R4 local git tag mismatch -> STALE, exit 1'
+    'r5|R5 asset hash mismatch -> STALE, exit 1'
+    'r6|R6 no-upstream fallback to remote default + missing remote default fail-closed'
+    'r7|R7 offline / missing gh / unauth gh -> UNAVAILABLE, exit 1'
+    'r8|R8 courier install in --release -> manifest-hash-verified or PARTIAL fail-closed'
+    'r9|R9 missing manifest / missing JSON parser -> INCOMPLETE, exit 1'
+    'r10|R10 #885 fail-closed PARTIAL on docs-drift preserved under --release'
+    'r11|R11 --fix combined with --release rejected exit 2, zero writes'
+    'r12|R12 GitHub release tag mismatch -> STALE, exit 1'
+    'r13|R13 annotated GitHub tag dereference MATCH + tag-ref error handling'
+    'r14|R14 remote tag commit mismatch with target_commitish=main -> STALE, exit 1'
+    'r15|R15 courier install missing Engine stamp -> courier_install=true, fail-closed exit 1'
+    'r16|R16 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
+)
 
-begin; h1; report 'H1 dangling symlinked host file -> INCOMPLETE, zero writes'
-begin; h2; report 'H2 symlinked host file escape -> INCOMPLETE, target unchanged'
-begin; h3; report 'H3 in-root symlinked host file -> INCOMPLETE, no write-through'
-begin; h4; report 'H4 symlinked parent directory -> INCOMPLETE, zero writes'
-begin; h5; report 'H5 unusable engine path -> MISSING, host file untouched'
-begin; n22; report 'N22 all host stamps audited: stale and diverged secondary hosts'
-begin; n23; report 'N23 declared split GEMINI.md -> AGENTS SKIP, GEMINI OK'
-begin; n24; report 'N24 declared split with stale GEMINI stamp -> STALE, exit 1'
-begin; n25; report 'N25 24,000-byte host-cap split -> AGENTS SKIP, GEMINI OK'
-begin; n26; report 'N26 declared split with duplicate blocks -> DIVERGED'
-begin; n27; report 'N27 host block without Engine stamp -> INCOMPLETE'
-begin; n28; report 'N28 undeclared duplicate GEMINI.md block -> AGENTS DIVERGED'
-begin; n29; report 'N29 empty Engine SHA -> INCOMPLETE'
-begin; n30; report 'N30 symlinked GEMINI.md -> no intentional-split SKIP'
-begin; n31; report 'N31 --fix refuses unqualified GEMINI split -> AGENTS unchanged'
-begin; n32; report 'N32 Engine line outside the managed block is ignored'
-begin; n33; report 'N33 dual Cursor files both current -> both OK'
-begin; n34; report 'N34 stale modern Cursor file -> STALE, .cursorrules OK'
-begin; n35; report 'N35 unresolvable modern Cursor stamp -> DIVERGED'
-begin; r1; report 'R1 clean release -> MATCH, read-only, valid --release --json'
-begin; r2; report 'R2 stale README/STATE/release-note owner -> STALE, exit 1'
-begin; r3; report 'R3 package.json version mismatch -> STALE, exit 1'
-begin; r4; report 'R4 local git tag mismatch -> STALE, exit 1'
-begin; r5; report 'R5 asset hash mismatch -> STALE, exit 1'
-begin; r6; report 'R6 no-upstream fallback to remote default + missing remote default fail-closed'
-begin; r7; report 'R7 offline / missing gh / unauth gh -> UNAVAILABLE, exit 1'
-begin; r8; report 'R8 courier install in --release -> manifest-hash-verified or PARTIAL fail-closed'
-begin; r9; report 'R9 missing manifest / missing JSON parser -> INCOMPLETE, exit 1'
-begin; r10; report 'R10 #885 fail-closed PARTIAL on docs-drift preserved under --release'
-begin; r11; report 'R11 --fix combined with --release rejected exit 2, zero writes'
-begin; r12; report 'R12 GitHub release tag mismatch -> STALE, exit 1'
-begin; r13; report 'R13 annotated GitHub tag dereference MATCH + tag-ref error handling'
-begin; r14; report 'R14 remote tag commit mismatch with target_commitish=main -> STALE, exit 1'
-begin; r15; report 'R15 courier install missing Engine stamp -> courier_install=true, fail-closed exit 1'
-begin; r16; report 'R16 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
+TEMPLATE_KIT="$TMP/_template_kit"
+mkdir -p "$TEMPLATE_KIT/docs/tasks" "$TEMPLATE_KIT/.opencode" "$TEMPLATE_KIT/.github"
+printf 'profile: balanced\n' > "$TEMPLATE_KIT/PROMPTKIT.md"
+install_engine "$TEMPLATE_KIT"
+init_engine_repo "$TEMPLATE_KIT"
+git -C "$TEMPLATE_KIT" init -q
+
+worker_count="${PROMPTKIT_DOCTOR_JOBS:-4}"
+if ! [[ "$worker_count" =~ ^[0-9]+$ ]] || [[ "$worker_count" -lt 1 ]]; then
+    worker_count=4
+fi
+total_cases="${#run_cases[@]}"
+results_dir="$TMP/_results"
+mkdir -p "$results_dir"
+
+if [[ "$worker_count" -le 1 ]]; then
+    i=0
+    while [[ "$i" -lt "$total_cases" ]]; do
+        entry="${run_cases[$i]}"
+        fn="${entry%%|*}"
+        label="${entry#*|}"
+        begin
+        "$fn"
+        report "$label"
+        i=$((i + 1))
+    done
+else
+    pids=()
+    w=0
+    while [[ "$w" -lt "$worker_count" ]]; do
+        (
+            i="$w"
+            base_tmp="$TMP"
+            while [[ "$i" -lt "$total_cases" ]]; do
+                entry="${run_cases[$i]}"
+                fn="${entry%%|*}"
+                label="${entry#*|}"
+                TMP="$base_tmp/_case_$i"
+                mkdir -p "$TMP"
+                PASS=0
+                FAIL=0
+                SKIPPED=0
+                begin
+                {
+                    "$fn"
+                    report "$label"
+                } > "$results_dir/$i.out" 2>&1
+                printf '%s %s %s\n' "$PASS" "$FAIL" "$SKIPPED" > "$results_dir/$i.st"
+                i=$((i + worker_count))
+            done
+        ) &
+        pids+=("$!")
+        w=$((w + 1))
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || true
+    done
+    i=0
+    while [[ "$i" -lt "$total_cases" ]]; do
+        if [[ -f "$results_dir/$i.out" ]]; then
+            cat "$results_dir/$i.out"
+        fi
+        if [[ -f "$results_dir/$i.st" ]]; then
+            read -r c_pass c_fail c_skip < "$results_dir/$i.st"
+            PASS=$((PASS + c_pass))
+            FAIL=$((FAIL + c_fail))
+            SKIPPED=$((SKIPPED + c_skip))
+        else
+            printf 'FAIL: missing worker result for case %s\n' "$i"
+            FAIL=$((FAIL + 1))
+        fi
+        i=$((i + 1))
+    done
+fi
 
 printf 'Passed: %s | Failed: %s | Skipped: %s\n' "$PASS" "$FAIL" "$SKIPPED"
 [[ "$FAIL" -eq 0 ]] || exit 1

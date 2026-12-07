@@ -9,7 +9,10 @@
 # tree byte-identical.
 
 [CmdletBinding()]
-param()
+param(
+    [int]$Shard = 0,
+    [switch]$SingleProcess
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -19,6 +22,52 @@ $repoRoot = (Split-Path -Parent (Split-Path -Parent $scriptDir)).TrimEnd('\', '/
 $script:SrcChecker = Join-Path $repoRoot 'scripts/check-doctor.ps1'
 $pwshExe = '/usr/bin/pwsh'
 if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = 'pwsh' }
+
+if ($Shard -eq 0 -and -not $SingleProcess -and $env:PROMPTKIT_DOCTOR_JOBS -ne '1') {
+    $selfPath = $MyInvocation.MyCommand.Path
+    $coordTmp = Join-Path ([IO.Path]::GetTempPath()) ('pk-doc-coord-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $coordTmp -Force | Out-Null
+    try {
+        $procs = @()
+        foreach ($s in 1..4) {
+            $outFile = Join-Path $coordTmp "shard-$s.out"
+            $errFile = Join-Path $coordTmp "shard-$s.err"
+            $argList = @('-NoProfile', '-File', $selfPath, '-Shard', "$s")
+            $p = Start-Process -FilePath $pwshExe -ArgumentList $argList -RedirectStandardOutput $outFile -RedirectStandardError $errFile -NoNewWindow -PassThru
+            $procs += [pscustomobject]@{ Shard = $s; Proc = $p; Out = $outFile; Err = $errFile }
+        }
+        $totalPass = 0
+        $totalFail = 0
+        $totalSkip = 0
+        $anyBad = $false
+        foreach ($item in $procs) {
+            $item.Proc.WaitForExit()
+            if (Test-Path -LiteralPath $item.Out) {
+                foreach ($line in [IO.File]::ReadAllLines($item.Out)) {
+                    if ($line -match '^Passed:\s*(\d+)\s*\|\s*Failed:\s*(\d+)\s*\|\s*Skipped:\s*(\d+)') {
+                        $totalPass += [int]$Matches[1]
+                        $totalFail += [int]$Matches[2]
+                        $totalSkip += [int]$Matches[3]
+                    } else {
+                        Write-Output $line
+                    }
+                }
+            }
+            if (Test-Path -LiteralPath $item.Err) {
+                $errTxt = [IO.File]::ReadAllText($item.Err)
+                if (-not [string]::IsNullOrWhiteSpace($errTxt)) {
+                    [Console]::Error.Write($errTxt)
+                }
+            }
+            if ($item.Proc.ExitCode -ne 0) { $anyBad = $true }
+        }
+        Write-Output "Passed: $totalPass | Failed: $totalFail | Skipped: $totalSkip"
+        if ($anyBad -or $totalFail -ne 0) { exit 1 }
+        exit 0
+    } finally {
+        Remove-Item -LiteralPath $coordTmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('pk-doctor-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
@@ -100,21 +149,55 @@ function Want-AllOk {
     Assert-Scenario ($bad.Count -eq 0) "expected every row OK; offending rows: $($bad -join '; ')"
 }
 
+$script:DoctorCliSmokeDone = $false
 function Invoke-Doctor {
     param([string]$Root, [string[]]$ExtraArgs = @(), [hashtable]$EnvOverrides = @{}, [string]$Checker = '')
     if ([string]::IsNullOrEmpty($Checker)) {
         $Checker = Join-Path $Root '.promptkit/scripts/check-doctor.ps1'
         if (-not (Test-Path -LiteralPath $Checker -PathType Leaf)) { $Checker = $script:SrcChecker }
     }
-    $arguments = @('-NoProfile', '-File', $Checker, '-KitRoot', $Root) + $ExtraArgs
     $saved = @{}
     foreach ($key in $EnvOverrides.Keys) {
         $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
         [Environment]::SetEnvironmentVariable($key, [string]$EnvOverrides[$key], 'Process')
     }
     try {
-        $raw = @(& $pwshExe @arguments 2>$null)
-        $script:STATUS = $LASTEXITCODE
+        # Run one real CLI smoke call to verify external entry-point semantics, then
+        # execute remaining calls in isolated in-process runspaces (avoids ~170 OS process starts).
+        if (-not $script:DoctorCliSmokeDone) {
+            $script:DoctorCliSmokeDone = $true
+            $arguments = @('-NoProfile', '-File', $Checker, '-KitRoot', $Root) + $ExtraArgs
+            $raw = @(& $pwshExe @arguments 2>$null)
+            $script:STATUS = $LASTEXITCODE
+        } else {
+            $ps = [PowerShell]::Create([System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault())
+            try {
+                $argParts = [System.Collections.Generic.List[string]]::new()
+                foreach ($a in $ExtraArgs) {
+                    if ($a -match '^-[A-Za-z][A-Za-z0-9]*$') {
+                        $argParts.Add($a)
+                    } else {
+                        $argParts.Add("'" + $a.Replace("'", "''") + "'")
+                    }
+                }
+                $extraText = if ($argParts.Count -gt 0) { ' ' + ($argParts -join ' ') } else { '' }
+                $escChecker = $Checker.Replace("'", "''")
+                $escRoot = $Root.Replace("'", "''")
+                $scriptBody = "`$global:LASTEXITCODE = 0`n& '$escChecker' -KitRoot '$escRoot'$extraText 2>`$null`n`$script:DoctorExitCode = `$LASTEXITCODE"
+                $null = $ps.AddScript($scriptBody)
+                $raw = @($ps.Invoke())
+                $exitVar = $ps.Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+                if ($null -ne $exitVar) {
+                    $script:STATUS = [int]$exitVar
+                } elseif ($ps.HadErrors) {
+                    $script:STATUS = 1
+                } else {
+                    $script:STATUS = 0
+                }
+            } finally {
+                $ps.Dispose()
+            }
+        }
     } finally {
         foreach ($key in $EnvOverrides.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process') }
     }
@@ -173,16 +256,25 @@ function Initialize-EngineRepo {
     Invoke-SetupGit $engine @('update-ref', 'refs/remotes/origin/main', 'HEAD')
 }
 
+$script:TemplateKit = $null
 function New-Kit {
     param([string]$Name, [string]$Profile = 'balanced')
+    if ($null -eq $script:TemplateKit -or -not (Test-Path -LiteralPath $script:TemplateKit)) {
+        $base = Join-Path $tmp '_template_kit'
+        New-Item -ItemType Directory -Path (Join-Path $base 'docs/tasks') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $base '.opencode') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $base '.github') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $base 'PROMPTKIT.md'), "profile: balanced`n", $utf8)
+        Install-Engine $base
+        Initialize-EngineRepo $base
+        Invoke-SetupGit $base @('init', '-q')
+        $script:TemplateKit = $base
+    }
     $dir = Join-Path $tmp $Name
-    New-Item -ItemType Directory -Path (Join-Path $dir 'docs/tasks') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $dir '.opencode') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $dir '.github') -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $dir 'PROMPTKIT.md'), "profile: $Profile`n", $utf8)
-    Install-Engine $dir
-    Initialize-EngineRepo $dir
-    Invoke-SetupGit $dir @('init', '-q')
+    Copy-Item -LiteralPath $script:TemplateKit -Destination $dir -Recurse -Force
+    if ($Profile -ne 'balanced') {
+        [IO.File]::WriteAllText((Join-Path $dir 'PROMPTKIT.md'), "profile: $Profile`n", $utf8)
+    }
     return $dir
 }
 
@@ -305,6 +397,7 @@ try {
 }
 
 try {
+    if ($Shard -eq 0 -or $Shard -eq 1) {
     # S1 (Scenario 1): a healthy Balanced install reports every row OK, exit 0.
     Begin-Scenario
     $root1 = New-HealthyKit 's1' 'balanced'
@@ -936,7 +1029,9 @@ try {
     Want-Status 0
     Want-Contains "host:.cursor/rules/promptkit.mdc`tOK"
     Report-Scenario 'S12 cursor mdc-only install -> host OK'
+    }
 
+    if ($Shard -eq 0 -or $Shard -eq 2) {
     # P1: a completed intake with a resolvable record path is OK.
     Begin-Scenario
     $rootP1 = New-HealthyKit 'p1' 'balanced'
@@ -1321,7 +1416,9 @@ try {
     Want-NotContains 're-emitted by --fix'
     Assert-Scenario ($h5Before -eq $h5After) 'host file mutated even though the engine path was unusable'
     Report-Scenario 'H5 unusable engine path -> MISSING, host file untouched'
+    }
 
+    if ($Shard -eq 0 -or $Shard -eq 3) {
     # N8: a .promptkit gitlink without a .gitmodules mapping is MISSING, exit 1 (#667);
     # with the mapping it is OK, exit 0 — including compact `path=.promptkit` syntax and
     # CRLF line endings (a core.autocrlf=true checkout), which must parse identically.
@@ -1779,7 +1876,9 @@ try {
     Want-Contains "host:.cursorrules`tOK"
     Want-Contains "host:.cursor/rules/promptkit.mdc`tDIVERGED"
     Report-Scenario 'N35 unresolvable modern Cursor stamp -> DIVERGED'
+    }
 
+    if ($Shard -eq 0 -or $Shard -eq 4) {
     # --- Issue #886: -Release consistency verdict & -Json evidence ----------
     function Write-ReleaseStatusBlock {
         param([string]$Version, [string]$Tag, [string]$Commit, [string]$Status, [int64]$AssetSize, [string]$AssetSha)
@@ -2282,6 +2381,7 @@ try {
     try { $parsedR17b = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17b = $null }
     Assert-Scenario ($null -ne $parsedR17b -and $parsedR17b.release.surfaces.package_version.status -eq 'STALE' -and $parsedR17b.release.surfaces.package_version.actual -eq '9.9.9') 'VERSION v9.9.9 did not report STALE 9.9.9'
     Report-Scenario 'R17 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
+    }
 
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
