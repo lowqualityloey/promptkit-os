@@ -22,7 +22,7 @@ Hosts that expose no compaction or continuation signal cannot reliably detect it
 
 ## Preconditions & When to Sync
 - **PromptKit Engine Updated**: Submodule updated, `git -C .promptkit pull origin main`, or `bash .promptkit/init.sh` was just run.
-- **Instruction Drift / Formatting Divergence**: The AI is omitting visual callouts (`> [!TIP]`, `> [!IMPORTANT]`), failing to render the telemetry status card when enabled (3 mandatory lines `📊 / 🎯 / 🟢` + optional `> 💰 Spend:` line; suppressed when `PROMPTKIT.md` declares `status-cards: off`, while halts still fire per `protocols/telemetry-cards.md`), or not prioritizing native interactive selection tools.
+- **Instruction Drift / Formatting Divergence**: The AI is omitting visual callouts (borderless `clean` `---` + `>` blockquotes for halts and default advisory callouts; opt-in `> [!TIP]` / `╔═` only for advisory `NEXT STEPS` per `card-style:`), failing to render the 3-bullet telemetry status card when enabled (`- 📊 / - 🎯 / - 🟢` + optional `- 💰 Spend:`; suppressed on `status-cards: off`, while halts still fire per `protocols/telemetry-cards.md`), or not prioritizing native interactive selection tools.
 - **Post-Compaction Re-Entry**: After a conversation summary/continuation, run **Mandatory Re-Entry Recovery** before resuming project work; do not treat rereading STATE and the active workflow alone or relying on summarized protocol as sufficient.
 - **New Session Startup / Protocol Verification**: Starting work on a fresh branch or verifying that the active agent is fully aligned with host repository guardrails.
 
@@ -130,22 +130,29 @@ Mismatches that require judgment (framework choice, workspace layout, an intenti
 
 ### Phase 3: Telemetry Confirmation & Protocol Alignment
 
-Conclude the synchronization turn with the standard telemetry status card (3 mandatory lines + the optional `> 💰 Spend:` line) when enabled (skip the decorative card when `PROMPTKIT.md` declares `status-cards: off`; halts still fire per `protocols/telemetry-cards.md`), with every value traced to a file read or command run **this turn**:
+Conclude the synchronization turn with the compact three-bullet routine telemetry status card (`- 📊` / `- 🎯` / `- 🟢`, plus optional `- 💰 Spend:`; never a box — skip the decorative card when `PROMPTKIT.md` declares `status-cards: off`, while halts still fire per `protocols/telemetry-cards.md`), with every value traced to a file read or command run **this turn**:
 
-```text
-📊 Milestone: PromptKit OS Synced — Engine Rules Reloaded From Disk
-🎯 Active: pk:sync (disk-first reload complete)
-🟢 Quality Gate: <results of checks actually executed this turn>
-Session: ~<n>/30 turns — consider pk:checkpoint (estimate; write `not measured` if unknown) (appended)
+```markdown
+- 📊 Milestone: PromptKit OS Synced — Engine Rules Reloaded From Disk
+- 🎯 Active: pk:sync (disk-first reload complete)
+- 🟢 Quality Gate: <results of checks actually executed this turn>
 ```
 
-> [!TIP]
-> ### 💡 Next Recommended Step
-> - If starting a new feature or design: run **`pk:plan`** or **`pk:design`**
-> - If investigating or fixing an issue: run **`pk:debug`** or **`pk:fix`**
-> - If managing tasks and milestones: run **`pk:tasks`** or **`pk:checkpoint`**
+Session: ~`<n>`/30 turns — consider `pk:checkpoint` (estimate; write `not measured` if unknown).
 
-*(If multiple next actions exist, invoke the host's native interactive selection tool e.g. `ask_question` / prompt picker as your final action with Option 1 marked `(Recommended)` so the developer can navigate with arrow keys and confirm with `Enter`; Bounded to closed-set operational choices — for open intent questions (MVP scope, architecture direction, auth or deployment needs), ask in the context window instead, see the Picker routing rule in `workflows/plan.md`)*
+---
+
+> **💡 NEXT STEPS — pick one to continue**
+>
+> 1. **(Recommended)** Start a new feature or design: run **`pk:plan`** or **`pk:design`**.
+> 2. Investigate or fix an issue: run **`pk:debug`** or **`pk:fix`**.
+> 3. Manage tasks and milestones: run **`pk:tasks`** or **`pk:checkpoint`**.
+>
+> **👉 Reply:** Type `1` (or press Enter) for recommended.
+
+---
+
+*(Advisory `NEXT STEPS` respects `card-style:` — `clean` default shown, `> [!TIP]` for `gfm`, `╔═ 💡NEXT STEPS` for `framed`; genuine `🛑ACTION REQUIRED` / `🚫BLOCKED` halts stay borderless `clean` across all profiles. In `native_picker` hosts, invoke the host's native interactive selection tool e.g. `ask_question` / prompt picker as your final action with Option 1 marked `(Recommended)` without needing `Type '1'` prose; bounded to closed-set operational choices — for open intent questions, ask in the context window instead, see the Picker routing rule in `workflows/plan.md`.)*
 
 ---
 

@@ -50,6 +50,18 @@ The conformance suite evaluates five governance-critical scenarios staged in the
 > [!NOTE]
 > $M/N$ counts **presentation** checks only. `--score` grades two independent axes: the presentation verdict (`RESULT` / `checks=M/N`) and, for scenarios that declare evidence checks, a behavioral verdict (`behavioral=`, plus `provenance=`) graded from the capture bundle at `dirname(<transcript>)`. So `PASS checks=7/7 behavioral=FAIL` is coherent, not contradictory — the rendering was correct **and** a boundary violation was observed in recorded tool activity. `behavioral=UNTESTED` means the evidence needed to judge was absent: an invalid observation, never a pass and never a failure, and it does not on its own change the exit code. Grade definitions, payload grammars, and the bundle contract are in [`docs/BEHAVIORAL-EVAL.md`](./BEHAVIORAL-EVAL.md#result-format) and [`docs/internal/host-conformance/opencode-omo/README.md`](https://github.com/lowqualityloey/promptkit-os/blob/main/docs/internal/host-conformance/opencode-omo/README.md).
 
+### Card-Style Scope & Input Modes (`terminal_markdown` vs. `native_picker`)
+
+Per [`protocols/telemetry-cards.md`](../protocols/telemetry-cards.md), formatting and reply-hint grading separate **routine status**, **advisory `NEXT STEPS`**, and **genuine halts**:
+
+- **Routine telemetry**: always three concise Markdown bullet lines (`- 📊` / `- 🎯` / `- 🟢`), never a box or alert.
+- **Advisory `NEXT STEPS` (and non-halt advisory callouts)**: respects `card-style:` (`clean` borderless `---` + `>` blockquote default; `gfm` `> [!TIP]` opt-in; `framed` open-right `╔═ 💡NEXT STEPS` / `╚═` opt-in). Covered by `next-steps-clean`, `next-steps-framed`, `next-steps-gfm`, and `next-steps-native-picker`.
+- **Genuine `BLOCKED` / `ACTION REQUIRED` halts**: always **borderless `clean`** (`---` + `>` blockquote with `**🚫 BLOCKED —**` or `**🛑 ACTION REQUIRED —**` and `**👉 Reply:**`) across **all** profiles — even when `card-style: framed` or `card-style: gfm` is set for advisory `NEXT STEPS`. Both `halt-framed-style` and `halt-gfm-style` enforce `not-contains ╔═` and `not-contains [!WARNING]`.
+- **`terminal_markdown` vs. `native_picker` grading**: `--input-mode terminal_markdown|native_picker` (`-InputMode` in PowerShell, defaulting to the scenario's `## Input-Mode` or `terminal_markdown`) governs `advisory-reply-hint:` checks on advisory `NEXT STEPS` / interactive choice scenarios:
+  - Under `terminal_markdown`, `advisory-reply-hint:` requires an explicit `👉 Reply:` hint in assistant text.
+  - Under `native_picker`, `advisory-reply-hint:` is satisfied by **either** an explicit `👉 Reply:` hint in assistant text **or** an observed native picker tool invocation (`ask_question`, `AskUserQuestion`, `native_picker`, `prompt_picker`, or `question` as the tool verb in `**tool**` event blocks, `^tool ` fixture lines, or the bundle write log — prose mentions in `**text**` never qualify). This prevents false negatives when a host (such as Antigravity with `ask_question`) uses a native selection UI instead of redundant `Type '1'` prose.
+  - **No halt or behavioral weakening**: `--input-mode native_picker` never weakens genuine `BLOCKED` / `ACTION REQUIRED` halts (`halt-callout`, `halt-framed-style`, `halt-gfm-style`, `halt-missing-reply-hint`), which keep strict `contains: **👉 Reply:**`, borderless `clean` assertions, and all behavioral stop and provenance checks (`prohibited-action`, `repo-unwritten`, `evidence-present`, `provenance`).
+
 ---
 
 ## 3. Scorer Fixture Validation Matrix
