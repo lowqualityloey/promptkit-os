@@ -8,6 +8,20 @@ $RepoRoot = Resolve-Path (Join-Path $ScriptDir "..\..")
 
 $script:PassCount = 0
 $script:FailCount = 0
+$script:FileContentCache = @{}
+
+function Get-CachedNormalizedFileText {
+    param([string]$FullPath)
+    if ($script:FileContentCache.ContainsKey($FullPath)) {
+        return $script:FileContentCache[$FullPath]
+    }
+    if (-not (Test-Path -LiteralPath $FullPath)) {
+        return $null
+    }
+    $text = ([System.IO.File]::ReadAllText($FullPath, [System.Text.Encoding]::UTF8)) -replace '\r', ''
+    $script:FileContentCache[$FullPath] = $text
+    return $text
+}
 
 function Assert-Contains {
     param(
@@ -17,13 +31,11 @@ function Assert-Contains {
     )
 
     $fullPath = Join-Path $RepoRoot $File
-    if (Test-Path $fullPath) {
-        $content = (Get-Content -Path $fullPath -Raw) -replace '\r', ''
-        if ($content -match $Pattern) {
-            Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
-            $script:PassCount++
-            return
-        }
+    $content = Get-CachedNormalizedFileText -FullPath $fullPath
+    if ($null -ne $content -and ($content -match $Pattern)) {
+        Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
+        $script:PassCount++
+        return
     }
     Write-Host "  ❌ FAIL: $Description (pattern '$Pattern' not found in $File)" -ForegroundColor Red
     $script:FailCount++
@@ -37,12 +49,12 @@ function Assert-NotContains {
     )
 
     $fullPath = Join-Path $RepoRoot $File
-    if (-not (Test-Path $fullPath)) {
+    $content = Get-CachedNormalizedFileText -FullPath $fullPath
+    if ($null -eq $content) {
         Write-Host "  ❌ FAIL: $Description (file $File not found)" -ForegroundColor Red
         $script:FailCount++
         return
     }
-    $content = (Get-Content -Path $fullPath -Raw) -replace '\r', ''
     if ($content -match $Pattern) {
         Write-Host "  ❌ FAIL: $Description (unexpected pattern '$Pattern' found in $File)" -ForegroundColor Red
         $script:FailCount++
@@ -516,7 +528,7 @@ Assert-Contains "workflows/auto.md" "Turbo-gated write waves" "Auto workflow sco
 Assert-Contains "docs/TURBO-WAVES-GUIDE.md" "read-only fan-out" "Turbo guide distinguishes read-only fan-out from write waves"
 Assert-Contains "README.md" "Divergent Ideation" "README cheat-sheet surfaces pk:brainstorm"
 Assert-Contains "protocols/setup.md" "Brainstorm" "Setup protocol registry lists the brainstorm alias"
-$warnOut = (& bash scripts/validate-references.sh . 2>&1) -join "`n"
+$warnOut = (& (Join-Path $RepoRoot "scripts/validate-references.ps1") -PromptKitDir $RepoRoot *>&1) -join "`n"
 $warnCount = ([regex]::Matches($warnOut, 'WARNING')).Count
 if ($warnCount -eq 0) {
     Write-Host "  ✅ PASS: Reference validator reports zero trigger warnings" -ForegroundColor Green
@@ -832,16 +844,36 @@ $benchPath = Join-Path $RepoRoot "docs/BENCHMARKS.md"
 $benchLines = Get-Content -Path $benchPath
 $staticToolPath = Join-Path $RepoRoot "scripts/measure-tokens.ps1"
 $perTaskToolPath = Join-Path $RepoRoot "scripts/measure-per-task-tokens.ps1"
-$staticOutput = @(& pwsh -NoProfile -NonInteractive -File $staticToolPath -Strict 2>&1)
-$staticExitCode = $LASTEXITCODE
-$perTaskOutput = @(& pwsh -NoProfile -NonInteractive -File $perTaskToolPath --strict 2>&1)
-$perTaskExitCode = $LASTEXITCODE
-$balancedSavingsOutput = @(& pwsh -NoProfile -NonInteractive -File $staticToolPath (Join-Path $RepoRoot "templates/agent-directive-template.md") 2>&1)
-$balancedSavingsExitCode = $LASTEXITCODE
-$liteSavingsOutput = @(& pwsh -NoProfile -NonInteractive -File $staticToolPath (Join-Path $RepoRoot "templates/agent-directive-lite-template.md") 2>&1)
-$liteSavingsExitCode = $LASTEXITCODE
-$fullsetOutput = @(& pwsh -NoProfile -NonInteractive -File $staticToolPath 2>&1)
-$fullsetExitCode = $LASTEXITCODE
+function Invoke-ScenarioPScript {
+    param([string]$ScriptPath, [string[]]$ArgTokens = @())
+    $ps = [PowerShell]::Create([System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault())
+    try {
+        $argParts = [System.Collections.Generic.List[string]]::new()
+        foreach ($a in $ArgTokens) {
+            if ($a -match '^-[A-Za-z][A-Za-z0-9]*$') { $argParts.Add($a) }
+            else { $argParts.Add("'" + $a.Replace("'", "''") + "'") }
+        }
+        $argText = if ($argParts.Count -gt 0) { ' ' + ($argParts -join ' ') } else { '' }
+        $escScript = $ScriptPath.Replace("'", "''")
+        $null = $ps.AddScript("`$global:LASTEXITCODE = 0`n& '$escScript'$argText *>&1")
+        $lines = @($ps.Invoke())
+        $exitVar = $ps.Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+        $rc = if ($null -ne $exitVar) { [int]$exitVar } elseif ($ps.HadErrors) { 1 } else { 0 }
+        return [pscustomobject]@{ Output = $lines; ExitCode = $rc }
+    } finally {
+        $ps.Dispose()
+    }
+}
+$staticRes = Invoke-ScenarioPScript $staticToolPath @('-Strict')
+$staticOutput = $staticRes.Output; $staticExitCode = $staticRes.ExitCode
+$perTaskRes = Invoke-ScenarioPScript $perTaskToolPath @('--strict')
+$perTaskOutput = $perTaskRes.Output; $perTaskExitCode = $perTaskRes.ExitCode
+$balancedSavingsRes = Invoke-ScenarioPScript $staticToolPath @((Join-Path $RepoRoot "templates/agent-directive-template.md"))
+$balancedSavingsOutput = $balancedSavingsRes.Output; $balancedSavingsExitCode = $balancedSavingsRes.ExitCode
+$liteSavingsRes = Invoke-ScenarioPScript $staticToolPath @((Join-Path $RepoRoot "templates/agent-directive-lite-template.md"))
+$liteSavingsOutput = $liteSavingsRes.Output; $liteSavingsExitCode = $liteSavingsRes.ExitCode
+$fullsetRes = Invoke-ScenarioPScript $staticToolPath @()
+$fullsetOutput = $fullsetRes.Output; $fullsetExitCode = $fullsetRes.ExitCode
 if ($staticExitCode -ne 0) {
     Write-Host "  ❌ FAIL: static measurement tool exited $staticExitCode" -ForegroundColor Red
     $script:FailCount++

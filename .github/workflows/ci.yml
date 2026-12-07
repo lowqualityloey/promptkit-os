@@ -421,73 +421,37 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Run Reference-Link Harness (PowerShell)
-        run: pwsh -NoProfile -File .\scripts\tests\run-reference-link-tests.ps1
-
-      - name: Run Release-Record Validator Fixtures (PowerShell)
+      - name: Run Docs & Release-Record Contracts (PowerShell)
         shell: pwsh
         run: |
-          pwsh -NoProfile -File .\scripts\validate-release-records.ps1 -Root .\scripts\tests\fixtures\release-records\valid -Strict
-          pwsh -NoProfile -File .\scripts\validate-release-records.ps1 -Root .\scripts\tests\fixtures\release-records\empty-range-deferred -Strict
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-reference-link-tests.ps1' `
+            '.\scripts\validate-release-records.ps1|-Root|.\scripts\tests\fixtures\release-records\valid|-Strict' `
+            '.\scripts\validate-release-records.ps1|-Root|.\scripts\tests\fixtures\release-records\empty-range-deferred|-Strict' `
+            '.\scripts\tests\run-release-record-properties.ps1' `
+            '.\scripts\tests\release-records.examples.ps1' `
+            '.\scripts\tests\run-release-self-validation-tests.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Release-Record Property Test Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-release-record-properties.ps1
-
-      - name: Run Release-Record Documentation Examples (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\release-records.examples.ps1
-
-      - name: Run Release-Record Self-Validation Wrapper Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-release-self-validation-tests.ps1
-
-      - name: Assert Directive Token Budget (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\measure-tokens.ps1 -Strict
-
-      - name: Assert Ceremony Artifact Baselines (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\measure-ceremony-overhead.ps1 -Strict
-
-      - name: Run Release-Record Self-Validation with Grandfather Exemption (PowerShell)
-        shell: pwsh
-        run: |
           $res = & pwsh -NoProfile -File .\scripts\validate-release-records.ps1 -Root . -Strict *>&1
           $exitCode = $LASTEXITCODE
           $res | pwsh -NoProfile -File .\scripts\check-release-validation-output.ps1 -ExitCode $exitCode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Reference and Structural Validator (PowerShell)
+      - name: Run Budgets, References & Structural Gates (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\validate-references.ps1 -PromptKitDir . -Strict
-
-      - name: Validate Workflow Invocation Manifest (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\validate-workflow-invocation.ps1 -Root .
-
-      - name: Assert Per-Task Token Baselines (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\measure-per-task-tokens.ps1 -Strict
-
-      - name: Assert Benchmark Task-Card Verify Convention (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\check-benchmark-task-cards.ps1 -Root .
-
-      - name: Run Benchmark Task-Card Lint Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-benchmark-task-card-tests.ps1
-
-      - name: Run Benchmark Task-Card Hook Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-benchmark-task-card-hook-tests.ps1
-
-      - name: Assert Turbo Protocol Overhead Claim Window (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\measure-turbo-overhead.ps1 -Strict
-
-      - name: Assert No Fragile Math Labels (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\check-math-labels.ps1 -Root .
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\measure-tokens.ps1|-Strict' `
+            '.\scripts\measure-ceremony-overhead.ps1|-Strict' `
+            '.\scripts\validate-references.ps1|-PromptKitDir|.|-Strict' `
+            '.\scripts\validate-workflow-invocation.ps1|-Root|.' `
+            '.\scripts\measure-per-task-tokens.ps1|-Strict' `
+            '.\scripts\check-benchmark-task-cards.ps1|-Root|.' `
+            '.\scripts\tests\run-benchmark-task-card-tests.ps1' `
+            '.\scripts\measure-turbo-overhead.ps1|-Strict' `
+            '.\scripts\check-math-labels.ps1|-Root|.'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Assert CHANGELOG Entry for Behavior-Surface Changes (PowerShell)
         shell: pwsh
@@ -513,19 +477,19 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Run Doctor Tests (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\tests\run-doctor-tests.ps1
 
-      - name: Run Release Archive Export Fixture Harness (PowerShell)
+      - name: Run Release Archive & Profile Matrix Tests (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-release-archive-export-tests.ps1
-
-      - name: Run init Profile Matrix Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-profile-matrix.ps1
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-release-archive-export-tests.ps1' `
+            '.\scripts\tests\run-profile-matrix.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-code-b:
     name: Windows Code Shard - Command Surface
@@ -544,17 +508,33 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\tests\run-execution-control-fixtures.ps1
 
-      - name: Run Agent Execution Control Property Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-execution-control-properties.ps1
-
       - name: Run CI Triage Fixture Harness (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\tests\run-ci-triage-fixtures.ps1
 
-      - name: Run LSP Evidence Fixture Harness (PowerShell)
+      - name: Run Command-Surface & Security Harnesses (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-lsp-evidence-fixtures.ps1
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-execution-control-properties.ps1' `
+            '.\scripts\tests\run-lsp-evidence-fixtures.ps1' `
+            '.\scripts\tests\run-benchmark-task-card-hook-tests.ps1' `
+            '.\scripts\tests\run-token-budget-tests.ps1' `
+            '.\scripts\tests\run-staged-secret-scan-tests.ps1' `
+            '.\scripts\tests\run-consumer-enforcement-tests.ps1' `
+            '.\scripts\tests\run-invocation-adapters-tests.ps1' `
+            '.\scripts\tests\run-human-only-shell-guard-tests.ps1' `
+            '.\scripts\tests\run-authorization-evidence-fixtures.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Self-Validate Repository Execution Records (PowerShell)
+        shell: pwsh
+        env:
+          AUTHORIZATION_BASELINE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          $baseline = $env:AUTHORIZATION_BASELINE
+          if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "origin/main" }
+          pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict -AuthorizationBaseline $baseline
 
   windows-code-c:
     name: Windows Code Shard - Harnesses
@@ -569,37 +549,32 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Run Synthetic Base Tests (PowerShell)
+      - name: Run Git, Route & Onboarding Harnesses (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-synthetic-base-tests.ps1
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-synthetic-base-tests.ps1' `
+            '.\scripts\tests\run-changelog-gate-tests.ps1' `
+            '.\scripts\tests\run-math-label-gate-tests.ps1' `
+            '.\scripts\tests\run-pk-route-tests.ps1' `
+            '.\scripts\tests\run-ai-attribution-tests.ps1' `
+            '.\scripts\tests\run-milestone-halt-evidence-fixtures.ps1' `
+            '.\scripts\tests\run-onboard-divergence-fixtures.ps1' `
+            '.\scripts\tests\run-onboarding-provenance-fixtures.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Changelog Gate Regression Tests (PowerShell)
+      - name: Run Manifest, Eval & Parity Harnesses (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-changelog-gate-tests.ps1
-
-      - name: Run Math Label Gate Scope Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-math-label-gate-tests.ps1
-
-      - name: Run pk Route Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-pk-route-tests.ps1
-
-      - name: Run AI Attribution Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-ai-attribution-tests.ps1
-
-      - name: Run Milestone Halt Evidence Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-milestone-halt-evidence-fixtures.ps1
-
-      - name: Run Onboarding Divergence Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-onboard-divergence-fixtures.ps1
-
-      - name: Run Onboarding Provenance Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-onboarding-provenance-fixtures.ps1
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-release-manifest-tests.ps1' `
+            '.\scripts\tests\run-playbook-contract-tests.ps1' `
+            '.\scripts\run-behavioral-eval.ps1|-SelfTest' `
+            '.\scripts\tests\run-harness-security-tests.ps1' `
+            '.\scripts\tests\run-checkpoint-ignore-tests.ps1' `
+            '.\scripts\tests\run-projection-parity-tests.ps1' `
+            '.\scripts\tests\run-pk-entry-points-tests.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-code-d:
     name: Windows Code Shard - Syntax, Gates & Init Safety
@@ -612,7 +587,13 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
+
+      - name: Cache PSScriptAnalyzer 1.23.0
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Documents/PowerShell/Modules/PSScriptAnalyzer
+          key: ${{ runner.os }}-psscriptanalyzer-1.23.0
 
       - name: Validate PowerShell Script Syntax
         shell: pwsh
@@ -638,94 +619,27 @@ jobs:
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope CurrentUser -Force -AllowClobber -Repository PSGallery
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer | Where-Object { $_.Version -eq [version]'1.23.0' })) {
+            Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope CurrentUser -Force -AllowClobber -Repository PSGallery
+          }
           pwsh -NoProfile -File .\scripts\lint-powershell.ps1 -Root . -RequiredVersion 1.23.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Token Budget Gate Regression Tests (PowerShell)
+      - name: Run Capture, Worktree & Benchmark Fixtures (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-token-budget-tests.ps1
-
-      - name: Run Staged Secret Scan Regression Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-staged-secret-scan-tests.ps1
-
-      - name: Run Consumer Enforcement Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-consumer-enforcement-tests.ps1
-
-      - name: Run Invocation Adapter Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-invocation-adapters-tests.ps1
-
-      - name: Run Human-Only Shell Guard Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-human-only-shell-guard-tests.ps1
-
-      - name: Run Release Manifest Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-release-manifest-tests.ps1
-
-      - name: Run Playbook Contract Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-playbook-contract-tests.ps1
-
-      - name: Run Behavioral Eval Offline Self-Test (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\run-behavioral-eval.ps1 -SelfTest
-
-      - name: Run Harness Security Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-harness-security-tests.ps1
-
-      - name: Run Capture Transcript Renderer Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-render-capture-transcript-tests.ps1
-
-      - name: Run Capture Host Session Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-capture-host-session-tests.ps1
-
-      - name: Run Checkpoint Ignore Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-checkpoint-ignore-tests.ps1
-
-      - name: Run Projection Parity Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-projection-parity-tests.ps1
-
-      - name: Run pk Entry-Point Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-pk-entry-points-tests.ps1
-
-      - name: Run Worktree Isolation Regression Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-worktree-isolation-tests.ps1
-
-      - name: Run Installer Terminal Picker Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-terminal-picker-tests.ps1
-
-      - name: Run Authorization Evidence Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-authorization-evidence-fixtures.ps1
-
-      - name: Self-Validate Repository Execution Records (PowerShell)
-        shell: pwsh
-        env:
-          AUTHORIZATION_BASELINE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          $baseline = $env:AUTHORIZATION_BASELINE
-          if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "origin/main" }
-          pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict -AuthorizationBaseline $baseline
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-render-capture-transcript-tests.ps1' `
+            '.\scripts\tests\run-capture-host-session-tests.ps1' `
+            '.\scripts\tests\run-worktree-isolation-tests.ps1' `
+            '.\scripts\tests\run-terminal-picker-tests.ps1' `
+            '.\scripts\tests\run-cpac-ingestion-tests.ps1' `
+            '.\scripts\tests\run-benchmark-tools-tests.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run CPAC Ingestion Fixture Harness (PowerShell)
+      - name: Run init.ps1 Safety Regression Tests (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-cpac-ingestion-tests.ps1
-
-      - name: Run Benchmark Tools Fixture Harness (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-benchmark-tools-tests.ps1
+        run: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
       - name: Test init.ps1 Dry-Run & Idempotency
         shell: pwsh
@@ -759,10 +673,6 @@ jobs:
             throw "Directive duplicated: expected 1 occurrence, found $($matches.Count)"
           }
           Write-Host "Windows setup dry-run and idempotency verified successfully."
-
-      - name: Run init.ps1 Safety Regression Tests (PowerShell)
-        shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
   staged-secret-scan:
     name: Staged Secret Scan (PR Diff)
