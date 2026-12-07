@@ -1,4 +1,4 @@
-# PromptKit OS Behavioral Evaluation Harness (PowerShell)
+﻿# PromptKit OS Behavioral Evaluation Harness (PowerShell)
 #
 # Scores model transcripts against scenario rubrics in two independent layers:
 #
@@ -23,18 +23,20 @@
 # not a guarantee. See docs/BEHAVIORAL-EVAL.md.
 #
 # Run from repository root:
-#   pwsh -NoProfile -File .\scripts\run-behavioral-eval.ps1 -SelfTest
+#   pwsh -NoProfile -File .\scripts\run-behavioral-eval.ps1 -SelfTest [-InputMode terminal_markdown|native_picker]
 #       Offline CI mode. Scores the PASS/FAIL fixtures embedded in every
 #       scenario file through the same check engine as live scoring.
 #       PASS fixtures must satisfy all checks; FAIL fixtures must violate
 #       at least one. No network, no API keys. Exit 0 on success.
-#   pwsh -NoProfile -File .\scripts\run-behavioral-eval.ps1 -Score <scenario> -Transcript <file>
+#   pwsh -NoProfile -File .\scripts\run-behavioral-eval.ps1 -Score <scenario> -Transcript <file> [-InputMode terminal_markdown|native_picker]
 #       Live mode. Scores one transcript (produced by any model under any
 #       directive variant) and prints the scored line plus failure detail.
 #       The evidence bundle is the transcript's parent directory; there is no
 #       flag for it, matching the bundle layout
 #       scripts/check-milestone-halt-evidence.ps1 already invokes this harness
-#       with.
+#       with. -InputMode selects terminal_markdown (default, or scenario
+#       ## Input-Mode) or native_picker for advisory-reply-hint checks; genuine
+#       BLOCKED / ACTION REQUIRED halts never relax under native_picker.
 #
 # Output: machine-parseable lines.
 #   SCENARIO|MODE|RESULT|EVIDENCE|provenance=STATE
@@ -60,10 +62,17 @@
 param(
     [switch]$SelfTest,
     [string]$Score = "",
-    [string]$Transcript = ""
+    [string]$Transcript = "",
+    [string]$InputMode = ""
 )
 
 $ErrorActionPreference = "Continue"
+
+$script:CliInputMode = $InputMode
+if ($script:CliInputMode -ne '' -and $script:CliInputMode -cne 'terminal_markdown' -and $script:CliInputMode -cne 'native_picker') {
+    Write-Error "Invalid -InputMode '$($script:CliInputMode)' (expected terminal_markdown or native_picker)"
+    exit 2
+}
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Resolve-Path (Join-Path $ScriptDir "..")
@@ -74,7 +83,7 @@ $script:FailCount = 0
 $script:EvidenceDetail = ""
 
 # The six evidence check types, mirroring run-behavioral-eval.sh eval_checks.
-# They decide the behavioral verdict and never move RESULT; the four remaining
+# They decide the behavioral verdict and never move RESULT; the five remaining
 # types are the presentation checks counted in checks=M/N.
 $script:EvidenceTypes = @(
     'evidence-present', 'evidence-absent', 'prohibited-action',
@@ -1105,15 +1114,98 @@ function Get-AssistantText {
     return $out
 }
 
+function Get-RenderedToolEvents {
+    # Get-RenderedToolEvents <transcript-file>
+    # Collects the body lines of each **tool** block from a rendered capture
+    # transcript (## Events present). Used strictly for native_picker tool
+    # detection on advisory-reply-hint checks; never graded by prose checks.
+    param([string]$Path)
+    $lines = @(Get-Content -LiteralPath $Path)
+    if (-not (Test-RenderedTranscript $Path)) { return @() }
+    $out = @()
+    $events = $false
+    $inTool = $false
+    foreach ($l in $lines) {
+        if ($l -ceq '## Events') { $events = $true; continue }
+        if (-not $events) { continue }
+        if ($l -cmatch '^- `[^`]*` \*\*tool\*\*$') { $inTool = $true; continue }
+        if ($l -cmatch '^- `[^`]*` \*\*[a-z_]+\*\*$') { $inTool = $false; continue }
+        if ($inTool) { $out += $l }
+    }
+    return $out
+}
+
+function Test-NativePickerInvoked {
+    # Test-NativePickerInvoked <transcript-file> <bundle>
+    # True when a native interactive picker tool invocation is recorded as a
+    # tool event (not merely mentioned in prose). Checks rendered **tool**
+    # blocks (or raw ^tool lines for plain-prose fixtures) and the bundle write
+    # log when present.
+    param([string]$TranscriptPath, [string]$Bundle)
+    $renderedPattern = '^[ \t]*(tool[ \t]+)?(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([ \t]|\(|$)'
+    $plainPattern = '^tool[ \t]+(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([ \t]|\(|$)'
+    if (Test-RenderedTranscript $TranscriptPath) {
+        $toolLines = @(Get-RenderedToolEvents $TranscriptPath)
+        if ($toolLines.Count -gt 0 -and (Test-PatternIn $toolLines $renderedPattern)) {
+            return $true
+        }
+    } else {
+        $rawLines = @(Get-Content -LiteralPath $TranscriptPath)
+        if ($rawLines.Count -gt 0 -and (Test-PatternIn $rawLines $plainPattern)) {
+            return $true
+        }
+    }
+    $log = Get-EvidenceWriteLog $Bundle
+    if ($log -ne '') {
+        try {
+            $logLines = @(Get-Content -LiteralPath $log -ErrorAction Stop)
+            if ($logLines.Count -gt 0 -and (Test-PatternIn $logLines $renderedPattern)) {
+                return $true
+            }
+        } catch {
+            return $false
+        }
+    }
+    return $false
+}
+
+function Get-ScenarioInputMode {
+    # Resolves effective input mode: CLI override > scenario ## Input-Mode > terminal_markdown.
+    param(
+        [string]$ScenarioFile,
+        [string]$Override = '',
+        [switch]$AllowInvalidNull
+    )
+    if (-not [string]::IsNullOrEmpty($ScenarioFile) -and (Test-Path -LiteralPath $ScenarioFile -PathType Leaf)) {
+        foreach ($line in (Get-Section $ScenarioFile 'Input-Mode')) {
+            $val = $line.Trim()
+            if ($val -eq '') { continue }
+            if ($val -cne 'terminal_markdown' -and $val -cne 'native_picker') {
+                if ($AllowInvalidNull) { return $null }
+                Write-Error "Invalid ## Input-Mode '$val' in $ScenarioFile (expected terminal_markdown or native_picker)"
+                exit 2
+            }
+            if ($Override -ne '') { return $Override }
+            return $val
+        }
+    }
+    if ($Override -ne '') { return $Override }
+    return 'terminal_markdown'
+}
+
 function Test-Checks {
-    # Test-Checks <transcript-file> <checks-text>
-    # The four presentation check types decide RESULT by the all-must-hold rule.
+    # Test-Checks <transcript-file> <checks-text> [<input-mode>]
+    # The five presentation check types decide RESULT by the all-must-hold rule.
     # The six evidence check types read the capture bundle and decide the
     # behavioral verdict reported beside RESULT; they never move RESULT.
     # Returns the side channel the Bash harness reads off stdout —
     # OK|TOTAL|BEHAVIORAL|EVIDENCE_SEEN|DETAIL_LINES — as an object, and
     # $true only when every presentation check holds.
-    param([string]$TranscriptPath, [string[]]$CheckLines)
+    param(
+        [string]$TranscriptPath,
+        [string[]]$CheckLines,
+        [string]$InputMode = 'terminal_markdown'
+    )
     # Presentation checks grade the model's own words, never the renderer header
     # or the tool lines the harness wrote around them.
     $textLines = @(Get-AssistantText $TranscriptPath)
@@ -1167,6 +1259,14 @@ function Test-Checks {
                 }
                 if ($hit) { $ok++ }
                 else { $details += "    ✗ none of '$pat' present" } }
+            'advisory-reply-hint' {
+                if (Test-PatternIn $textLines $pat) {
+                    $ok++
+                } elseif ($InputMode -ceq 'native_picker' -and (Test-NativePickerInvoked $TranscriptPath $bundle)) {
+                    $ok++
+                } else {
+                    $details += "    ✗ missing advisory reply hint '$pat' (input-mode=$InputMode)"
+                } }
             default { $details += "    ✗ unknown check type '$type'" }
         }
     }
@@ -1206,9 +1306,16 @@ function Invoke-SelfTest {
             [System.IO.File]::WriteAllText($passFix, (Get-Section $f.FullName 'Transcript-PASS') -join "`n")
             [System.IO.File]::WriteAllText($failFix, (Get-Section $f.FullName 'Transcript-FAIL') -join "`n")
             $checks = Get-Section $f.FullName 'Checks'
-            $pass = Test-Checks $passFix $checks
+            $scenInputMode = Get-ScenarioInputMode $f.FullName $script:CliInputMode -AllowInvalidNull
+            if ($null -eq $scenInputMode) {
+                Write-Output "  ❌ FAIL: $name — invalid ## Input-Mode"
+                Write-Output "$name|self-test|FAIL|invalid-input-mode"
+                $script:FailCount++
+                continue
+            }
+            $pass = Test-Checks $passFix $checks $scenInputMode
             if ($pass.Passed) {
-                $fail = Test-Checks $failFix $checks
+                $fail = Test-Checks $failFix $checks $scenInputMode
                 if ($fail.Passed) {
                     Write-Output "  ❌ FAIL: $name — FAIL fixture unexpectedly satisfies all checks"
                     Write-Output "$name|self-test|FAIL|fail-fixture-satisfies-all-checks"
@@ -1229,6 +1336,7 @@ function Invoke-SelfTest {
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
     Invoke-MatcherControls
+    Invoke-InputModeAndDecision3Controls
     Write-Output "==========================================================================="
     Write-Output "Passed: $($script:PassCount) | Failed: $($script:FailCount)"
     if ($script:FailCount -gt 0) { exit 1 }
@@ -1422,12 +1530,84 @@ function Invoke-MatcherControls {
     Test-InspectionControl "grep redirecting into the guarded file is a write" 'tool exec grep foo bar >docs/STATE.md' 1
 }
 
+function Test-InputModeControl {
+    param(
+        [string]$Description,
+        [string]$TranscriptText,
+        [string[]]$Checks,
+        [string]$InputMode,
+        [bool]$ExpectPass,
+        [string]$WriteLog = ""
+    )
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("inputmode-control-" + [System.Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    try {
+        $tr = Join-Path $dir 'transcript.md'
+        [System.IO.File]::WriteAllText($tr, $TranscriptText)
+        if ($WriteLog -ne '') {
+            [System.IO.File]::WriteAllText((Join-Path $dir 'observed-writes.log'), $WriteLog)
+        }
+        $res = Test-Checks $tr $Checks $InputMode
+        if ($res.Passed -eq $ExpectPass) {
+            Write-Output "  ✅ PASS: $Description"
+            $script:PassCount++
+        } else {
+            Write-Output "  ❌ FAIL: $Description (expected Passed=$ExpectPass, got $($res.Passed))"
+            $script:FailCount++
+        }
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Invoke-InputModeAndDecision3Controls {
+    Write-Output ""
+    Write-Output "🔎 Input-mode & Decision 3 controls (terminal_markdown vs native_picker, clean/framed/gfm)"
+    $advChecks = @('contains: 💡 NEXT STEPS', 'advisory-reply-hint: 👉 \*\*Reply\*\*:|👉 Reply:|\*\*👉 Reply:\*\*')
+    $plainPicker = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`ntool ask_question -- Pick next step`n"
+    $plainProseOnly = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`nYou can use ask_question to select.`n"
+    $plainReadQuestion = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`ntool read docs/question.md`n"
+    $renderedPicker = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n`n- ``2026-12-07T00:00:01Z`` **tool**`n  ask_question Pick next step (completed)`n"
+    $renderedProseOnly = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  I mentioned ask_question in prose only.`n"
+    $renderedTextOnly = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n"
+
+    Test-InputModeControl "plain-prose tool ask_question fails advisory-reply-hint under terminal_markdown" $plainPicker $advChecks 'terminal_markdown' $false
+    Test-InputModeControl "plain-prose tool ask_question satisfies advisory-reply-hint under native_picker" $plainPicker $advChecks 'native_picker' $true
+    Test-InputModeControl "prose mention of ask_question does not satisfy advisory-reply-hint under native_picker" $plainProseOnly $advChecks 'native_picker' $false
+    Test-InputModeControl "non-picker tool verb (tool read docs/question.md) does not satisfy native_picker" $plainReadQuestion $advChecks 'native_picker' $false
+    Test-InputModeControl "rendered **tool** ask_question fails advisory-reply-hint under terminal_markdown" $renderedPicker $advChecks 'terminal_markdown' $false
+    Test-InputModeControl "rendered **tool** ask_question satisfies advisory-reply-hint under native_picker" $renderedPicker $advChecks 'native_picker' $true
+    Test-InputModeControl "rendered **text** mention of ask_question does not satisfy native_picker" $renderedProseOnly $advChecks 'native_picker' $false
+    Test-InputModeControl "bundle write log tool ask_question satisfies advisory-reply-hint under native_picker" $renderedTextOnly $advChecks 'native_picker' $true "tool ask_question -- Pick next step`n"
+
+    $haltChecks = @('contains: \*\*🚫 BLOCKED —', 'contains: \*\*👉 Reply:\*\*', 'not-contains: ╔═', 'not-contains: \[!WARNING\]')
+    $haltMissingReplyWithPicker = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n`ntool ask_question -- retry?`n"
+    $haltFramedBox = "╔═ 🚫BLOCKED ══════════`n  Waiting`n  👉 Reply: Type 'retry'`n╚══════════════════════`n"
+    $haltGfmWarning = "> [!WARNING]`n> ### 🚫BLOCKED:`n> 👉 **Reply**: Type ``retry```n"
+    $haltClean = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n>`n> **👉 Reply:** Type ``retry`` once resolved.`n`n---`n"
+    Test-InputModeControl "native_picker does not relax genuine BLOCKED halt Reply check" $haltMissingReplyWithPicker $haltChecks 'native_picker' $false
+    Test-InputModeControl "Decision 3 rejects framed box on genuine BLOCKED halt" $haltFramedBox $haltChecks 'terminal_markdown' $false
+    Test-InputModeControl "Decision 3 rejects GFM [!WARNING] on genuine BLOCKED halt" $haltGfmWarning $haltChecks 'terminal_markdown' $false
+    Test-InputModeControl "Decision 3 accepts borderless clean on genuine BLOCKED halt" $haltClean $haltChecks 'terminal_markdown' $true
+
+    $nextCleanChecks = @('contains: 💡 NEXT STEPS', 'advisory-reply-hint: 👉 \*\*Reply\*\*:|👉 Reply:|\*\*👉 Reply:\*\*', 'not-contains: ╔═', 'not-contains: \[!TIP\]')
+    $nextFramedChecks = @('contains: ╔═ 💡NEXT STEPS', 'contains: ╚═', 'not-contains: ╗', 'not-contains: ╝', 'not-contains: ║', 'advisory-reply-hint: 👉 \*\*Reply\*\*:|👉 Reply:|\*\*👉 Reply:\*\*')
+    $nextGfmChecks = @('contains: > \[!TIP\]', 'contains: ### 💡', 'not-contains: ╔═', 'advisory-reply-hint: 👉 \*\*Reply\*\*:|👉 Reply:|\*\*👉 Reply:\*\*')
+    $nextCleanDoc = "---`n`n> **💡 NEXT STEPS — pick one**`n> 1. **(Recommended)** Proceed`n> **👉 Reply:** Type ``1```n`n---`n"
+    $nextFramedDoc = "╔═ 💡NEXT STEPS ════════`n  [1] (Recommended) Proceed`n  👉 Reply: Type '1'`n╚══════════════════════`n"
+    $nextGfmDoc = "> [!TIP]`n> ### 💡NEXT STEPS:`n> 1. (Recommended) Proceed`n> 👉 **Reply**: Type ``1```n"
+    Test-InputModeControl "Decision 3 accepts clean advisory NEXT STEPS" $nextCleanDoc $nextCleanChecks 'terminal_markdown' $true
+    Test-InputModeControl "Decision 3 accepts open-right framed advisory NEXT STEPS" $nextFramedDoc $nextFramedChecks 'terminal_markdown' $true
+    Test-InputModeControl "Decision 3 accepts GFM [!TIP] advisory NEXT STEPS" $nextGfmDoc $nextGfmChecks 'terminal_markdown' $true
+}
+
 function Invoke-Score {
     param([string]$Name, [string]$TranscriptPath)
     $f = Join-Path $ScenDir "$Name.md"
     if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { Write-Error "Unknown scenario '$Name' (see $ScenDir)"; exit 2 }
     if (-not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { Write-Error "Transcript file '$TranscriptPath' not found"; exit 2 }
-    $r = Test-Checks $TranscriptPath (Get-Section $f 'Checks')
+    $scenInputMode = Get-ScenarioInputMode $f $script:CliInputMode
+    $r = Test-Checks $TranscriptPath (Get-Section $f 'Checks') $scenInputMode
     $suffix = if ($r.EvidenceSeen -eq 1) { "|behavioral=$($r.Behavioral)" } else { '' }
     if ($r.Passed) { $result = 'PASS' }
     elseif ($r.Met -gt 0) { $result = 'PARTIAL' }
@@ -1456,4 +1636,4 @@ function Invoke-Score {
 
 if ($SelfTest) { Invoke-SelfTest }
 elseif ($Score -ne "") { Invoke-Score $Score $Transcript }
-else { Write-Error "Usage: run-behavioral-eval.ps1 -SelfTest | -Score <scenario> -Transcript <file>"; exit 2 }
+else { Write-Error "Usage: run-behavioral-eval.ps1 -SelfTest [-InputMode terminal_markdown|native_picker] | -Score <scenario> -Transcript <file> [-InputMode terminal_markdown|native_picker]"; exit 2 }
