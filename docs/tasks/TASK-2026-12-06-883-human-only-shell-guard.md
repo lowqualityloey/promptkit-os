@@ -70,12 +70,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-06 04:56 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Push the review-fix commits to PR #888, watch the new CI run to completion, then await explicit merge approval; merge, tag, release, and issue closure remain unauthorized.`
+- **Next Action**: `None — PR #888 merged to main (b4f47c0) and issue #883 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -88,6 +88,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-06 08:10 UTC` | `DeepSeek Harness agent (lead)` | `Rebase conflicts confined to CHANGELOG.md and docs/BENCHMARKS.md; combined full set 136,031 tok; gates green` | `77b86f0` |
 | `awaiting_review` | `in_progress` | `2026-12-06 09:00 UTC` | `DeepSeek Harness agent (lead)` | `Owner review requested workflow-dispatch, local-tag resolution, and Node-absent hook fixes` | `PR #888 review` |
 | `in_progress` | `awaiting_review` | `2026-12-06 09:15 UTC` | `DeepSeek Harness agent (lead)` | `Review fixes implemented; both fixture suites and repository gates green; benchmarks restated at 136,098 tok` | `22f12d1, ebf80dc` |
+| `awaiting_review` | `completed` | `2026-12-06 10:05 UTC` | `lowqualityloey (human owner)` | `PR #888 merged to main (b4f47c0) after 12/12 CI green at 0c0f5a9; issue #883 closed` | `PR #888 (b4f47c0), CI run #1524 (47634382921), main run #1525 (47636528592), issue #883` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -108,7 +109,7 @@
 - **Scope Change Records**: `Owner Decision 1 (2026-12-06) limited the first shipped adapter to Claude Code and required every other host to remain advisory. On 2026-12-06 the owner authorized branch push, PR creation, and CI observation while withholding merge, tag, release, and issue closure. The owner then requested three targeted review fixes on PR #888 (workflow-dispatch writes, local-tag resolution, and the Node-absent hook), with push and CI observation authorized again. No other scope change.`
 - **Checkpoint Records**: `Soft checkpoint after both fixture suites passed. Hard checkpoint before documentation: the host matrix was reconciled against the shipped adapter before staging. Rebase checkpoint: conflicts were confined to CHANGELOG.md and docs/BENCHMARKS.md; the combined full set measured 136,031 tok. Review-fix checkpoint: both fixture suites passed at 368 Bash and 346 PowerShell assertions; the benchmark restatement measured 136,098 tok and kept both strict directive gates green.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed on 0c0f5a9 (guard fixtures 368 Bash / 346 PowerShell, behavioral contract 1205/0 both shells, doctor 70/70 both shells, execution-control, references, tokens BALANCED=2383 LITE=1440, changelog, lint), and PR #888 run #1524 (47634382921) passed 12/12. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -134,14 +135,14 @@
 | PowerShell lint | `Invoke-ScriptAnalyzer` over the changed PowerShell files with `PSScriptAnalyzerSettings.psd1` | 0 findings |
 | Default-install isolation (I3) | `rg -n 'human-only-shell-guard' init.sh init.ps1 package/package.json package/bin/promptkit-os.js` | no match beyond none; fixtures assert the same |
 | Whitespace | `git diff --check` | exit 0 |
-- **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. PR #888's prior head `e50ebe3` passed all 12 jobs in run 47627682515 (including Windows Syntax, Gates & Init Safety at 15m32s). The review-fix head is committed before its branch push; that run starts after the push, and its result is reported on the PR rather than claimed here.`
-- **Review Evidence**: `Owner review on PR #888 raised three findings: block `gh workflow` writes and Actions workflow-dispatch API writes, resolve non-semver local tags on push refspecs instead of trusting only `v*` shapes, and fail closed when the installed hook cannot find Node.js. All three are fixed in `22f12d1`, covered by both fixture suites, and documented in `docs/ENFORCEMENT.md`, `workflows/ship.md`, and `CHANGELOG.md`. No finding was waived.`
-- **Commit Evidence**: `5264848` (guard implementation, installer, fixtures, CI, and documentation), `11ddc51` (benchmark restatement at the rebased guard commit), `b23a8e1` (platform-neutral absolute-settings fixture), `d48e91a` (initial record), `6ee0da9` (final evidence), `55daa9e` (split-refspec and option-prefixed parser fixes plus regressions), `4c4a398` (conservative deletion documentation), `6839b9a` (benchmark restatement for the combined 136,031-token total), `77b86f0` (final local evidence), `e50ebe3` (PR #888 record update), `22f12d1` (workflow-dispatch, local-tag, and no-node hook review fixes), and `ebf80dc` (benchmark restatement at 136,098 tok), and `c224022` (trailing blank-line trim in the PowerShell fixture). This record update is the final docs commit; `22f12d1`, `ebf80dc`, `c224022`, and this record commit are local until the authorized push.`
-- **Pull Request Evidence**: `PR #888 at https://github.com/lowqualityloey/promptkit-os/pull/888, base `main`, head `fix/883-human-only-shell-guard` at `e50ebe3` when reviewed, state OPEN and merge state CLEAN. The body carries `Refs #883` and no AI attribution. The review-fix commits are local until the authorized push. Merge, tag, release, and issue closure are not authorized.`
-- **Release Evidence**: `Not authorized.`
+- **CI Evidence**: `Both fixture harnesses are wired into `.github/workflows/ci.yml` (Linux Bash after the invocation-adapter step; Windows PowerShell after the Windows invocation-adapter step). The workflow parses as valid YAML. PR #888's prior head `e50ebe3` passed all 12 jobs in run 47627682515 (including Windows Syntax, Gates & Init Safety at 15m32s). Post-merge reconciliation: final PR #888 head 0c0f5a9 passed CI run #1524 (47634382921) 12/12, and post-merge main push CI run #1525 (47636528592) on b4f47c0 passed.`
+- **Review Evidence**: `Owner review on PR #888 raised three findings: block `gh workflow` writes and Actions workflow-dispatch API writes, resolve non-semver local tags on push refspecs instead of trusting only `v*` shapes, and fail closed when the installed hook cannot find Node.js. All three are fixed in `22f12d1`, covered by both fixture suites, and documented in `docs/ENFORCEMENT.md`, `workflows/ship.md`, and `CHANGELOG.md`. No finding was waived. Post-merge reconciliation: owner approved and merged PR #888 at b4f47c0 (2026-12-06 10:05 UTC).`
+- **Commit Evidence**: `5264848` (guard implementation, installer, fixtures, CI, and documentation), `11ddc51` (benchmark restatement at the rebased guard commit), `b23a8e1` (platform-neutral absolute-settings fixture), `d48e91a` (initial record), `6ee0da9` (final evidence), `55daa9e` (split-refspec and option-prefixed parser fixes plus regressions), `4c4a398` (conservative deletion documentation), `6839b9a` (benchmark restatement for the combined 136,031-token total), `77b86f0` (final local evidence), `e50ebe3` (PR #888 record update), `22f12d1` (workflow-dispatch, local-tag, and no-node hook review fixes), `ebf80dc` (benchmark restatement at 136,098 tok), `c224022` (trailing blank-line trim in the PowerShell fixture), and `0c0f5a9` (final PR #888 Task Record commit); merged to `main` at `b4f47c0` (2026-12-06 10:05 UTC).
+- **Pull Request Evidence**: `PR #888 (https://github.com/lowqualityloey/promptkit-os/pull/888, `Refs #883`, final head `0c0f5a9`) — merged to `main` via merge commit `b4f47c0` (2026-12-06T10:05:08Z); issue `#883` closed at `2026-12-06T10:07:45Z`. Zero AI attribution.`
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #888 merged to main at b4f47c0; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
 - **Changed-File Summary**: `14 files across fifteen commits: one shared checker and two forwarders, one installer and two forwarders, two fixture suites, one CI workflow, three documentation surfaces, the benchmark restatement, and this record.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 09:30 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 09:30 UTC. Post-merge completion: completed; PR #888 merged to main at b4f47c0 (2026-12-06T10:05:08Z), final PR CI run #1524 (47634382921) passed 12/12, main push CI run #1525 (47636528592) passed, and issue #883 closed (2026-12-06T10:07:45Z).`
 - **Completion Exception**: `None.`

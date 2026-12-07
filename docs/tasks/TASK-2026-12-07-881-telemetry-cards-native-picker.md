@@ -62,12 +62,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-07 01:13 UTC`
 - **Current Actor**: `Swarm coordinator + worker agents`
-- **Next Action**: `Present PR #892 review-fix commits (cd02ce4, a00304c, 9ea5681), fresh Phase 2 verification results, and this reconciled Task Record for human confirmation to push the updated head to PR #892 (https://github.com/lowqualityloey/promptkit-os/pull/892), await fresh CI, and merge targeting main (regular --merge commit recommended to preserve the 0fc6bd0 provenance anchor in docs/BENCHMARKS.md).`
+- **Next Action**: `None — PR #892 merged to main (f52b90b) and issue #881 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -78,6 +78,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-07 01:33 UTC` | `Swarm coordinator + worker agents` | `Phase 1 parity review and Phase 2 full Bash + PowerShell gates passed at 49198db; Task Record filed` | `49198db` |
 | `awaiting_review` | `in_progress` | `2026-12-07 02:26 UTC` | `Swarm coordinator + worker agents` | `Opened PR #892 review-fix wave (item #1 failed native-picker status rejection, item #2 PROMPTKIT.md line 25 alignment, item #3 Task Record reconciliation)` | `PR #892, CI #1539 (47732469268)` |
 | `in_progress` | `awaiting_review` | `2026-12-07 02:35 UTC` | `Swarm coordinator + worker agents` | `Phase 1 parity review and Phase 2 Bash + PowerShell gates passed at 9ea5681; Task Record reconciled` | `cd02ce4, a00304c, 9ea5681` |
+| `awaiting_review` | `completed` | `2026-12-07 03:05 UTC` | `lowqualityloey (human owner)` | `PR #892 merged to main (f52b90b) after 12/12 CI green at 6fa7562; issue #881 closed` | `PR #892 (f52b90b), CI run #1540 (47737350079), main run #1541 (47739968351), issue #881` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -100,7 +101,7 @@
 - **Scope Change Records**: `None.`
 - **Checkpoint Records**: `Phase 1 read-only parity review passed across all worker commits (including ba2c3d7, 31be044, e77371c); Phase 2 Bash and PowerShell gate verification passed at 49198db, CI run #1539 (47732469268) passed 12/12 checks at f99e208, and fresh Phase 2 verification passed at integrated review-fix head 9ea5681.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed on 9ea5681/6fa7562 (eval self-test 170/0 Bash, 167/0 PowerShell, behavioral contract 1228/0 both shells, references, tokens BALANCED=2383 LITE=1440, core-six 38,334, ceremony, turbo, lint), and PR #892 run #1540 (47737350079) passed 12/12 on 6fa7562. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -124,14 +125,14 @@
 | Ceremony overhead | `bash scripts/measure-ceremony-overhead.sh --strict`; `/usr/bin/pwsh -NoProfile -File scripts/measure-ceremony-overhead.ps1 -Strict` | `CEREMONY_GATE\|PASS` (`L0=0`, `L1=0`, `L2=998`, `L3=14010`, `SETUP=1000`) in both shells (exit `0` at `49198db`; covered in CI `#1539` at `f99e208`) |
 | Turbo bounds | `bash scripts/measure-turbo-overhead.sh --strict`; `/usr/bin/pwsh -NoProfile -File scripts/measure-turbo-overhead.ps1 -Strict` | `STRICT\|plan\|2.01\|PASS`, `STRICT\|ship\|2.01\|PASS` (`2.0116371084113` / `2.01242977178939` in PowerShell) in both shells (exit `0` at `49198db`; covered in CI `#1539` at `f99e208`) |
 | Doctor CI temp-root audit & secret scan | `check-doctor.sh` CI temp-root self-audit; `scan-staged-secrets.sh` (vs `origin/main`) | `host:AGENTS.md OK`, exit `0` (`49198db`); secret scan exit `0` (detached worktree diff `origin/main` vs `9ea5681`) |
-- **CI Evidence**: `CI run #1539 (47732469268) passed 12/12 checks on PR #892 at f99e208; fresh Phase 2 local verification across all targeted Bash and PowerShell CI gates passed at integrated review-fix head 9ea5681, awaiting fresh CI run once the PR #892 review-fix commits are pushed.`
-- **Review Evidence**: `PR #892 (https://github.com/lowqualityloey/promptkit-os/pull/892) review fixes verified locally: Phase 1 read-only twin-parity review passed across worker commits (ba2c3d7, 31be044, e77371c), and Phase 2 verification passed at integrated head 9ea5681 (building on 49198db, 55c4f71, and f99e208). Human review and merge confirmation awaiting.`
-- **Commit Evidence**: `Integrated on fix/881-telemetry-cards-native-picker: a22fb89 (Bash eval, scenarios, and contract tests), 4442156 (PowerShell eval and contract tests), 0fc6bd0 (docs, protocols, templates, sync workflow, PROMPTKIT, and changelog), 49198db (separate docs/BENCHMARKS.md restatement anchored at 0fc6bd0), 3875551 (initial Task Record), 55c4f71 (~38.2k -> ~38.3k rounded core-six baseline follow-up across docs/BENCHMARKS.md, README.md, FAQ.md, and scripts/tests/run-behavioral-contract-tests.{sh,ps1}), f99e208 (Task Record update prior to PR #892), plus PR #892 P2 review fixes cd02ce4 (run-behavioral-eval.sh unsuccessful native-picker status rejection + mirrored controls), a00304c (run-behavioral-eval.ps1 parity), 9ea5681 (PROMPTKIT.md line 25 card-style: comment alignment), and this Task Record update.`
-- **Pull Request Evidence**: `PR #892 (https://github.com/lowqualityloey/promptkit-os/pull/892, Refs #881) targeting main (regular --merge commit recommended to preserve the 0fc6bd0 provenance anchor in docs/BENCHMARKS.md); P2 review fixes (cd02ce4, a00304c, 9ea5681) and this Task Record update staged for push to PR #892 upon human confirmation.`
-- **Release Evidence**: `Not authorized.`
+- **CI Evidence**: `CI run #1539 (47732469268) passed 12/12 checks on PR #892 at f99e208; fresh Phase 2 local verification across all targeted Bash and PowerShell CI gates passed at integrated review-fix head 9ea5681. Post-merge reconciliation: final PR #892 head 6fa7562 passed CI run #1540 (47737350079) 12/12, and post-merge main push CI run #1541 (47739968351) on f52b90b passed.`
+- **Review Evidence**: `PR #892 (https://github.com/lowqualityloey/promptkit-os/pull/892) review fixes verified locally: Phase 1 read-only twin-parity review passed across worker commits (ba2c3d7, 31be044, e77371c), and Phase 2 verification passed at integrated head 9ea5681 (building on 49198db, 55c4f71, and f99e208). Post-merge reconciliation: owner approved and merged PR #892 via regular merge commit f52b90b (2026-12-07 03:05 UTC), preserving the 0fc6bd0 provenance anchor in docs/BENCHMARKS.md.`
+- **Commit Evidence**: `Integrated on fix/881-telemetry-cards-native-picker: a22fb89 (Bash eval, scenarios, and contract tests), 4442156 (PowerShell eval and contract tests), 0fc6bd0 (docs, protocols, templates, sync workflow, PROMPTKIT, and changelog), 49198db (separate docs/BENCHMARKS.md restatement anchored at 0fc6bd0), 3875551 (initial Task Record), 55c4f71 (~38.2k -> ~38.3k rounded core-six baseline follow-up across docs/BENCHMARKS.md, README.md, FAQ.md, and scripts/tests/run-behavioral-contract-tests.{sh,ps1}), f99e208 (Task Record update prior to PR #892), cd02ce4 (run-behavioral-eval.sh unsuccessful native-picker status rejection + mirrored controls), a00304c (run-behavioral-eval.ps1 parity), 9ea5681 (PROMPTKIT.md line 25 card-style: comment alignment), and 6fa7562 (final PR #892 Task Record commit); merged to main at f52b90b (2026-12-07 03:05 UTC).`
+- **Pull Request Evidence**: `PR #892 (https://github.com/lowqualityloey/promptkit-os/pull/892, `Refs #881`, final head `6fa7562`) — merged to `main` via regular merge commit `f52b90b` (2026-12-07T03:05:38Z, preserving `0fc6bd0` in `docs/BENCHMARKS.md`); issue `#881` closed at `2026-12-07T03:05:55Z`.`
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #892 merged to main at f52b90b; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete.`
 - **Changed-File Summary**: `16 logical surfaces: protocols/telemetry-cards.md, templates/project-profile-template.md, PROMPTKIT.md, workflows/sync.md, docs/HOST-CONFORMANCE.md, docs/BEHAVIORAL-EVAL.md, CHANGELOG.md, docs/BENCHMARKS.md, README.md, FAQ.md, scripts/run-behavioral-eval.{sh,ps1}, 7 eval-scenarios/*.md files, scripts/tests/run-behavioral-contract-tests.{sh,ps1}, and this Level 2 Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `awaiting_review; Swarm coordinator + worker agents; 2026-12-07 02:35 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; Swarm coordinator + worker agents; 2026-12-07 02:35 UTC. Post-merge completion: completed; PR #892 merged to main at f52b90b (2026-12-07T03:05:38Z), final PR CI run #1540 (47737350079) passed 12/12, main push CI run #1541 (47739968351) passed, and issue #881 closed (2026-12-07T03:05:55Z).`

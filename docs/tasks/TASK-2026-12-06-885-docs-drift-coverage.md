@@ -64,12 +64,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations, and only the executed commands and their output are evidence.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-06 04:00 UTC`
 - **Current Actor**: `DeepSeek Harness agent (lead)`
-- **Next Action**: `Push the review fixes to PR #887, watch CI to green, then await owner approval for the final --merge; merge remains unauthorized.`
+- **Next Action**: `None — PR #887 merged to main (ae64129) and issue #885 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -80,6 +80,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-06 04:20 UTC` | `DeepSeek Harness agent (lead)` | `All acceptance criteria satisfied; gate table green` | `103dbde`, `559651d` |
 | `awaiting_review` | `in_progress` | `2026-12-06 07:06 UTC` | `DeepSeek Harness agent (lead)` | `Owner review found early-SKIP coverage, DIVERGED compared-count, and Task Record gaps` | `PR #887`, run `47617812735` |
 | `in_progress` | `awaiting_review` | `2026-12-06 07:25 UTC` | `DeepSeek Harness agent (lead)` | `Coverage semantics, early-SKIP details, both 70-case suites, docs, and benchmark restatement complete` | `d4cbe1a`, `32c21f9` |
+| `awaiting_review` | `completed` | `2026-12-06 07:57 UTC` | `lowqualityloey (human owner)` | `PR #887 merged to main (ae64129) after 12/12 CI green at 02abcf8; issue #885 closed` | `PR #887 (ae64129), CI run #1521 (47623272194), main run #1522 (47625397901), issue #885` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -95,7 +96,7 @@
 - **Scope Change Records**: `None.`
 - **Checkpoint Records**: `First soft checkpoint after both doctor suites (69/69 each) and both behavioral-contract suites (1,205/0 each) passed; first hard checkpoint before the original benchmark commit at anchor 103dbde and 134,954 tok. Review-fix soft checkpoint after both doctor suites (70/70 each) passed; review-fix hard checkpoint before the benchmark commit at anchor d4cbe1a and 135,097 tok.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed on 02abcf8 (doctor 70/70 both shells, behavioral contract 1205/0 both shells, references, workflow invocation, tokens BALANCED=2383 LITE=1440, changelog, execution-control, git diff --check), and PR #887 run #1521 (47623272194) passed 12/12. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -113,14 +114,14 @@
 | Execution control | `bash scripts/validate-execution-control.sh --root . --strict` | `VALID\|RECORDS=107\|ROOT=.`, exit 0 |
 | Execution control (PowerShell) | `pwsh -NoProfile -File scripts/validate-execution-control.ps1 --root . --strict` | `VALID\|RECORDS=107\|ROOT=.`, exit 0 |
 | Whitespace | `git diff --check` | exit 0 |
-- **CI Evidence**: `PR #887 run 47617812735 completed success (12/12 checks) on prior head d07eac3. The follow-up commits d4cbe1a and 32c21f9 and this record are pushed together; the resulting PR #887 run is watched to green before the merge checkpoint.`
-- **Review Evidence**: `Pending.`
-- **Commit Evidence**: `103dbde` (initial implementation), `559651d` (initial benchmark restatement), `d07eac3` (initial record), `d4cbe1a` (coverage semantics, early-SKIP details, fixtures, workflow and spec contract, CHANGELOG), `32c21f9` (benchmark anchor d4cbe1a and 135,097 tok restatement); this record ships in the following docs commit on PR #887.`
-- **Pull Request Evidence**: [PR #887](https://github.com/lowqualityloey/promptkit-os/pull/887) on `fix/885-docs-drift-coverage`; prior head d07eac3 had 12/12 checks green in run 47617812735. Final merge is the owner's decision and has not been performed.`
-- **Release Evidence**: `Not authorized; no tag, release, or issue closure.`
+- **CI Evidence**: `PR #887 run 47617812735 completed success (12/12 checks) on prior head d07eac3. The follow-up commits d4cbe1a and 32c21f9 and this record are pushed together; the resulting PR #887 run is watched to green before the merge checkpoint. Post-merge reconciliation: final PR #887 head 02abcf8 passed CI run #1521 (47623272194) 12/12, and post-merge main push CI run #1522 (47625397901) on ae64129 passed.`
+- **Review Evidence**: `Pre-merge note: Pending. Post-merge reconciliation: owner approved and merged PR #887 at ae64129 (2026-12-06 07:57 UTC).`
+- **Commit Evidence**: `103dbde` (initial implementation), `559651d` (initial benchmark restatement), `d07eac3` (initial record), `d4cbe1a` (coverage semantics, early-SKIP details, fixtures, workflow and spec contract, CHANGELOG), `32c21f9` (benchmark anchor d4cbe1a and 135,097 tok restatement); `02abcf8` (final PR #887 Task Record commit); merged to `main` at `ae64129` (2026-12-06 07:57 UTC).
+- **Pull Request Evidence**: [PR #887](https://github.com/lowqualityloey/promptkit-os/pull/887) on `fix/885-docs-drift-coverage` (`02abcf8`, `Refs #885`) — merged to `main` via merge commit `ae64129` (2026-12-06 07:57 UTC); issue `#885` closed at `2026-12-06T10:07:42Z`.
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #887 merged to main at ae64129; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
 - **Changed-File Summary**: `Nine files across six commits: two doctor twins, two fixture suites, two contract documents, one token benchmark, one changelog entry, and this record.`
-- **Completion Decision and Timestamp**: `awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 07:25 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; DeepSeek Harness agent (lead); 2026-12-06 07:25 UTC. Post-merge completion: completed; PR #887 merged to main at ae64129 (2026-12-06T07:57:38Z), final PR CI run #1521 (47623272194) passed 12/12, main push CI run #1522 (47625397901) passed, and issue #885 closed (2026-12-06T10:07:42Z).`
 - **Completion Exception**: `None.`

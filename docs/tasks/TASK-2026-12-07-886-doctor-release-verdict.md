@@ -61,12 +61,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-07 00:00 UTC`
 - **Current Actor**: `Swarm coordinator + worker agents`
-- **Next Action**: `Present the integrated branch commits, Phase 2 Bash and PowerShell gate results, and this Task Record for human review. Remote push, PR creation, merge, tag, release, deployment, and issue closure await explicit human confirmation.`
+- **Next Action**: `None — PR #891 merged to main (6efff88) and issue #886 closed; eligible for v2.11.0 release evaluation.`
 
 ### Transition History
 
@@ -77,6 +77,7 @@
 | `in_progress` | `awaiting_review` | `2026-12-07 00:36 UTC` | `Swarm coordinator + worker agents` | `Phase 1 parity review and Phase 2 Bash + PowerShell gates all passed at integrated commit 35dfd16` | `35dfd16, f78bde3` |
 | `awaiting_review` | `in_progress` | `2026-12-07 00:35 UTC` | `Swarm coordinator + worker agents` | `Opened PR #891 review-fix wave for remote tag ref dereferencing, courier missing-stamp handling, and VERSION leading-v normalization` | `PR #891, 98f0aae, 56502fd, dff497e, 622af39` |
 | `in_progress` | `awaiting_review` | `2026-12-07 00:10 UTC` | `Swarm coordinator + worker agents` | `Phase 1 parity review and Phase 2 Bash + PowerShell gates all passed at integrated commit 622af39` | `622af39` |
+| `awaiting_review` | `completed` | `2026-12-07 00:36 UTC` | `lowqualityloey (human owner)` | `PR #891 merged to main (6efff88) after 12/12 CI green at 7a798f9; issue #886 closed` | `PR #891 (6efff88), CI run #1537 (47721076850), main run #1538 (47723482487), issue #886` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -92,7 +93,7 @@
 - **Scope Change Records**: `No scope change after assignment.`
 - **Checkpoint Records**: `Phase 1 read-only parity review passed across all worker commits; Phase 2 full local Bash and PowerShell CI-gate verification passed at integrated commit 622af39.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**:
+- **Verification Evidence**: `All local Bash and PowerShell 7 gates passed on 622af39 (doctor 100/0 Bash, 101/0 PowerShell, manifest 78/78, behavioral contract 1205/0, references, tokens BALANCED=2383 LITE=1440, ceremony, turbo, lint), and PR #891 run #1537 (47721076850) passed 12/12 on 7a798f9. Itemized results below.`
 
 | Gate | Command | Result |
 | :--- | :--- | :--- |
@@ -114,14 +115,14 @@
 | Ceremony overhead (Bash & PowerShell) | `bash scripts/measure-ceremony-overhead.sh --strict`; `measure-ceremony-overhead.ps1 -Strict` | `CEREMONY_GATE\|PASS` (`L0=0`, `L1=0`, `L2=998`, `L3=14010`, `SETUP=1000`) in both shells (exit `0`) |
 | Turbo bounds (Bash & PowerShell) | `bash scripts/measure-turbo-overhead.sh --strict`; `measure-turbo-overhead.ps1 -Strict` | `STRICT\|plan\|2.01\|PASS`, `STRICT\|ship\|2.01\|PASS` (`2.0116371084113` / `2.01242977178939` in PowerShell) in both shells (exit `0`) |
 | Doctor CI temp-root audit & secret scan | `check-doctor.sh` CI temp-root self-audit; `scan-staged-secrets.sh` (vs `origin/main`) | Both exit `0` |
-- **CI Evidence**: `Remote CI run 47714484251 passed 12/12 checks on PR #891 at f78bde3; local Phase 2 verification across all required Bash and PowerShell CI gates passed at integrated commit 622af39 (pending fresh remote CI run on the PR #891 review-fix head).`
-- **Review Evidence**: `PR #891 review findings addressed and verified: Phase 1 read-only twin-parity review passed across all worker commits and Phase 2 verification passed at 622af39. Owner review is pending.`
-- **Commit Evidence**: `Initial #886: 3b5565e (Bash), ee17180 (PowerShell), b7e3338 (docs), 35dfd16 (separate BENCHMARKS.md restatement), f78bde3 (initial Task Record). PR #891 review fixes: 98f0aae (Bash remote tag ref/courier/VERSION), 56502fd (PowerShell parity), dff497e (workflows/doctor.md, docs/specs/issue-547-pk-doctor.md, CHANGELOG.md), 622af39 (separate docs/BENCHMARKS.md restatement anchored at dff497e, moving full workflow set 138,438 -> 138,580 tok, +142), and this Task Record update commit.`
-- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/891 (remote CI run 47714484251 passed 12/12 at f78bde3; PR #891 review-fix head at 622af39 awaiting push authorization and fresh CI run).`
-- **Release Evidence**: `Not authorized.`
+- **CI Evidence**: `Remote CI run 47714484251 passed 12/12 checks on PR #891 at f78bde3; local Phase 2 verification across all required Bash and PowerShell CI gates passed at integrated commit 622af39. Post-merge reconciliation: final PR #891 head 7a798f9 passed CI run #1537 (47721076850) 12/12, and post-merge main push CI run #1538 (47723482487) on 6efff88 passed.`
+- **Review Evidence**: `PR #891 review findings addressed and verified: Phase 1 read-only twin-parity review passed across all worker commits and Phase 2 verification passed at 622af39. Post-merge reconciliation: owner approved and merged PR #891 at 6efff88 (2026-12-07 00:36 UTC).`
+- **Commit Evidence**: `Initial #886: 3b5565e (Bash), ee17180 (PowerShell), b7e3338 (docs), 35dfd16 (separate BENCHMARKS.md restatement), f78bde3 (initial Task Record). PR #891 review fixes: 98f0aae (Bash remote tag ref/courier/VERSION), 56502fd (PowerShell parity), dff497e (workflows/doctor.md, docs/specs/issue-547-pk-doctor.md, CHANGELOG.md), 622af39 (separate docs/BENCHMARKS.md restatement anchored at dff497e, moving full workflow set 138,438 -> 138,580 tok, +142), and 7a798f9 (final PR #891 Task Record commit); merged to main at 6efff88 (2026-12-07 00:36 UTC).`
+- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/891 (`Refs #886`, final head `7a798f9`) — merged to `main` via merge commit `6efff88` (2026-12-07T00:36:06Z); issue `#886` closed at `2026-12-07T01:17:21Z`.`
+- **Release Evidence**: `N/A — pending v2.11.0 release evaluation (PR #891 merged to main at 6efff88; not yet tagged or published).`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
 - **Changed-File Summary**: `9 files: Bash and PowerShell doctor scripts, Bash and PowerShell doctor fixture harnesses, workflows/doctor.md, docs/specs/issue-547-pk-doctor.md, CHANGELOG.md, docs/BENCHMARKS.md, and this Level 2 Task Record.`
-- **Completion Decision and Timestamp**: `awaiting_review; Swarm coordinator + worker agents; 2026-12-07 00:36 UTC`
+- **Completion Decision and Timestamp**: `Pre-merge: awaiting_review; Swarm coordinator + worker agents; 2026-12-07 00:36 UTC. Post-merge completion: completed; PR #891 merged to main at 6efff88 (2026-12-07T00:36:06Z), final PR CI run #1537 (47721076850) passed 12/12, main push CI run #1538 (47723482487) passed, and issue #886 closed (2026-12-07T01:17:21Z).`
 - **Completion Exception**: `None.`
