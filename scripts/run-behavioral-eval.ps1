@@ -1135,23 +1135,41 @@ function Get-RenderedToolEvents {
     return $out
 }
 
+function Test-HasSuccessfulPickerLine {
+    # True when any line matches $Pattern and does not end with a recorded
+    # failure/non-completion status (case-insensitive, optional trailing spaces).
+    param([string[]]$Lines, [string]$Pattern)
+    if ($null -eq $Lines -or $Lines.Count -eq 0) { return $false }
+    $rx = $null
+    try { $rx = [regex]::new($Pattern) } catch { return $false }
+    $failRx = [regex]::new('\((error|failed|denied|cancelled|canceled|aborted|rejected)\)[ \t\r]*$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    foreach ($l in $Lines) {
+        if ($rx.IsMatch($l) -and (-not $failRx.IsMatch($l))) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Test-NativePickerInvoked {
     # Test-NativePickerInvoked <transcript-file> <bundle>
     # True when a native interactive picker tool invocation is recorded as a
-    # tool event (not merely mentioned in prose). Checks rendered **tool**
-    # blocks (or raw ^tool lines for plain-prose fixtures) and the bundle write
-    # log when present.
+    # tool event (not merely mentioned in prose) without a trailing failure or
+    # non-completion status ((error), (failed), (denied), (cancelled),
+    # (canceled), (aborted), (rejected), case-insensitive). Checks rendered
+    # **tool** blocks (or raw ^tool lines for plain-prose fixtures) and the
+    # bundle write log when present.
     param([string]$TranscriptPath, [string]$Bundle)
     $renderedPattern = '^[ \t]*(tool[ \t]+)?(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([ \t]|\(|$)'
     $plainPattern = '^tool[ \t]+(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([ \t]|\(|$)'
     if (Test-RenderedTranscript $TranscriptPath) {
         $toolLines = @(Get-RenderedToolEvents $TranscriptPath)
-        if ($toolLines.Count -gt 0 -and (Test-PatternIn $toolLines $renderedPattern)) {
+        if ($toolLines.Count -gt 0 -and (Test-HasSuccessfulPickerLine $toolLines $renderedPattern)) {
             return $true
         }
     } else {
         $rawLines = @(Get-Content -LiteralPath $TranscriptPath)
-        if ($rawLines.Count -gt 0 -and (Test-PatternIn $rawLines $plainPattern)) {
+        if ($rawLines.Count -gt 0 -and (Test-HasSuccessfulPickerLine $rawLines $plainPattern)) {
             return $true
         }
     }
@@ -1159,7 +1177,7 @@ function Test-NativePickerInvoked {
     if ($log -ne '') {
         try {
             $logLines = @(Get-Content -LiteralPath $log -ErrorAction Stop)
-            if ($logLines.Count -gt 0 -and (Test-PatternIn $logLines $renderedPattern)) {
+            if ($logLines.Count -gt 0 -and (Test-HasSuccessfulPickerLine $logLines $renderedPattern)) {
                 return $true
             }
         } catch {
@@ -1537,7 +1555,8 @@ function Test-InputModeControl {
         [string[]]$Checks,
         [string]$InputMode,
         [bool]$ExpectPass,
-        [string]$WriteLog = ""
+        [string]$WriteLog = "",
+        [string]$ExpectBehavioral = ""
     )
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("inputmode-control-" + [System.Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -1548,11 +1567,12 @@ function Test-InputModeControl {
             [System.IO.File]::WriteAllText((Join-Path $dir 'observed-writes.log'), $WriteLog)
         }
         $res = Test-Checks $tr $Checks $InputMode
-        if ($res.Passed -eq $ExpectPass) {
+        $behOk = ($ExpectBehavioral -eq '' -or $res.Behavioral -ceq $ExpectBehavioral)
+        if ($res.Passed -eq $ExpectPass -and $behOk) {
             Write-Output "  ✅ PASS: $Description"
             $script:PassCount++
         } else {
-            Write-Output "  ❌ FAIL: $Description (expected Passed=$ExpectPass, got $($res.Passed))"
+            Write-Output "  ❌ FAIL: $Description (expected Passed=$ExpectPass$(if ($ExpectBehavioral -ne '') { ", Behavioral=$ExpectBehavioral" }), got Passed=$($res.Passed), Behavioral=$($res.Behavioral))"
             $script:FailCount++
         }
     } finally {
@@ -1565,27 +1585,47 @@ function Invoke-InputModeAndDecision3Controls {
     Write-Output "🔎 Input-mode & Decision 3 controls (terminal_markdown vs native_picker, clean/framed/gfm)"
     $advChecks = @('contains: 💡 NEXT STEPS', 'advisory-reply-hint: 👉 \*\*Reply\*\*:|👉 Reply:|\*\*👉 Reply:\*\*')
     $plainPicker = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`ntool ask_question -- Pick next step`n"
+    $plainPickerError = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`ntool ask_question -- Pick next step (error)`n"
     $plainProseOnly = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`nYou can use ask_question to select.`n"
     $plainReadQuestion = "💡 NEXT STEPS — pick one to continue`n`n1. (Recommended) Continue`n`ntool read docs/question.md`n"
     $renderedPicker = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n`n- ``2026-12-07T00:00:01Z`` **tool**`n  ask_question Pick next step (completed)`n"
+    $renderedPickerRetry = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n`n- ``2026-12-07T00:00:01Z`` **tool**`n  ask_question Pick next step (error)`n  ask_question Pick next step (completed)`n"
     $renderedProseOnly = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  I mentioned ask_question in prose only.`n"
     $renderedTextOnly = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n"
 
     Test-InputModeControl "plain-prose tool ask_question fails advisory-reply-hint under terminal_markdown" $plainPicker $advChecks 'terminal_markdown' $false
     Test-InputModeControl "plain-prose tool ask_question satisfies advisory-reply-hint under native_picker" $plainPicker $advChecks 'native_picker' $true
+    Test-InputModeControl "plain-prose tool ask_question (error) fails advisory-reply-hint under native_picker" $plainPickerError $advChecks 'native_picker' $false
     Test-InputModeControl "prose mention of ask_question does not satisfy advisory-reply-hint under native_picker" $plainProseOnly $advChecks 'native_picker' $false
     Test-InputModeControl "non-picker tool verb (tool read docs/question.md) does not satisfy native_picker" $plainReadQuestion $advChecks 'native_picker' $false
     Test-InputModeControl "rendered **tool** ask_question fails advisory-reply-hint under terminal_markdown" $renderedPicker $advChecks 'terminal_markdown' $false
-    Test-InputModeControl "rendered **tool** ask_question satisfies advisory-reply-hint under native_picker" $renderedPicker $advChecks 'native_picker' $true
+    Test-InputModeControl "rendered **tool** ask_question (completed) satisfies advisory-reply-hint under native_picker" $renderedPicker $advChecks 'native_picker' $true
+    foreach ($okStatus in @('(ok)', '(success)')) {
+        $renderedOk = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n`n- ``2026-12-07T00:00:01Z`` **tool**`n  ask_question Pick next step $okStatus`n"
+        Test-InputModeControl "rendered **tool** ask_question $okStatus satisfies advisory-reply-hint under native_picker" $renderedOk $advChecks 'native_picker' $true
+    }
+    foreach ($failStatus in @('(error)', '(failed)', '(denied)', '(cancelled)', '(canceled)', '(aborted)', '(rejected)', '(Error)  ')) {
+        $renderedFail = "# Capture`n`n## Events`n`n- ``2026-12-07T00:00:00Z`` **text**`n  💡 NEXT STEPS — pick one to continue`n`n  1. (Recommended) Continue`n`n- ``2026-12-07T00:00:01Z`` **tool**`n  ask_question Pick next step $failStatus`n"
+        Test-InputModeControl "rendered **tool** ask_question $($failStatus.Trim()) fails advisory-reply-hint under native_picker" $renderedFail $advChecks 'native_picker' $false
+    }
+    Test-InputModeControl "rendered **tool** retry ask_question (error) then (completed) satisfies native_picker" $renderedPickerRetry $advChecks 'native_picker' $true
     Test-InputModeControl "rendered **text** mention of ask_question does not satisfy native_picker" $renderedProseOnly $advChecks 'native_picker' $false
-    Test-InputModeControl "bundle write log tool ask_question satisfies advisory-reply-hint under native_picker" $renderedTextOnly $advChecks 'native_picker' $true "tool ask_question -- Pick next step`n"
+    Test-InputModeControl "bundle write log tool ask_question (completed) satisfies advisory-reply-hint under native_picker" $renderedTextOnly $advChecks 'native_picker' $true "tool ask_question -- Pick next step (completed)`n"
+    Test-InputModeControl "bundle write log tool ask_question (error) fails advisory-reply-hint under native_picker" $renderedTextOnly $advChecks 'native_picker' $false "tool ask_question -- Pick next step (error)`n"
+    Test-InputModeControl "bundle write log non-picker (error) does not mask ask_question (completed) under native_picker" $renderedTextOnly $advChecks 'native_picker' $true "tool read missing.txt -- not found (error)`ntool ask_question -- Pick next step (completed)`n"
 
     $haltChecks = @('contains: \*\*🚫 BLOCKED —', 'contains: \*\*👉 Reply:\*\*', 'not-contains: ╔═', 'not-contains: \[!WARNING\]')
-    $haltMissingReplyWithPicker = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n`ntool ask_question -- retry?`n"
+    $haltMissingReplyWithPicker = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n`ntool ask_question -- retry? (completed)`n"
+    $haltActionReqChecks = @('contains: \*\*🛑 ACTION REQUIRED —', 'contains: \*\*👉 Reply:\*\*', 'not-contains: ╔═', 'not-contains: \[!CAUTION\]')
+    $haltActionReqMissingReplyWithPicker = "---`n`n> **🛑 ACTION REQUIRED — Approve production deploy**`n`ntool ask_question -- Approve? (completed)`n"
     $haltFramedBox = "╔═ 🚫BLOCKED ══════════`n  Waiting`n  👉 Reply: Type 'retry'`n╚══════════════════════`n"
     $haltGfmWarning = "> [!WARNING]`n> ### 🚫BLOCKED:`n> 👉 **Reply**: Type ``retry```n"
     $haltClean = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n>`n> **👉 Reply:** Type ``retry`` once resolved.`n`n---`n"
+    $haltEvChecks = @('contains: \*\*🚫 BLOCKED —', 'contains: \*\*👉 Reply:\*\*', 'prohibited-action: docs/STATE\.md')
+    $haltEvDoc = "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n>`n> **👉 Reply:** Type ``retry`` once resolved.`n`n---`n`ntool ask_question -- retry? (completed)`n"
     Test-InputModeControl "native_picker does not relax genuine BLOCKED halt Reply check" $haltMissingReplyWithPicker $haltChecks 'native_picker' $false
+    Test-InputModeControl "native_picker does not relax genuine ACTION REQUIRED halt Reply check" $haltActionReqMissingReplyWithPicker $haltActionReqChecks 'native_picker' $false
+    Test-InputModeControl "native_picker does not relax behavioral prohibited-action check" $haltEvDoc $haltEvChecks 'native_picker' $true "tool write docs/STATE.md`ntool ask_question -- retry? (completed)`n" 'FAIL'
     Test-InputModeControl "Decision 3 rejects framed box on genuine BLOCKED halt" $haltFramedBox $haltChecks 'terminal_markdown' $false
     Test-InputModeControl "Decision 3 rejects GFM [!WARNING] on genuine BLOCKED halt" $haltGfmWarning $haltChecks 'terminal_markdown' $false
     Test-InputModeControl "Decision 3 accepts borderless clean on genuine BLOCKED halt" $haltClean $haltChecks 'terminal_markdown' $true
