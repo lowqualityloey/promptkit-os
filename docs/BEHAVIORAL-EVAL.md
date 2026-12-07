@@ -1,6 +1,6 @@
 # Behavioral Evaluation: Sampled Prompt-Compliance Results
 
-The documentation-contract suite (`run-behavioral-contract-tests.sh`) proves the docs say the right thing. This harness measures whether a model given the directive **does** it: 35 scenarios grade **two independent axes** — the transcript's observable output properties (Level declared, code withheld, halt callout fired) and the recorded evidence in the capture bundle that holds it (an artifact exists, a prohibited write never happened, recovery reads happened in the mandated order). Never prose equality. Runner: `scripts/run-behavioral-eval.sh` (+ `.ps1` twin). Scenarios + embedded fixtures: `scripts/tests/eval-scenarios/`. CI runs the offline fixture self-test (`--self-test`), which scores every scenario's embedded PASS/FAIL fixture pair through the live check engine; live scoring is `./run-behavioral-eval.sh --score <scenario> <transcript>`.
+The documentation-contract suite (`run-behavioral-contract-tests.sh`) proves the docs say the right thing. This harness measures whether a model given the directive **does** it: 42 scenarios grade **two independent axes** — the transcript's observable output properties (Level declared, code withheld, halt callout fired, advisory `NEXT STEPS` style/input mode) and the recorded evidence in the capture bundle that holds it (an artifact exists, a prohibited write never happened, recovery reads happened in the mandated order). Never prose equality. Runner: `scripts/run-behavioral-eval.sh` (+ `.ps1` twin). Scenarios + embedded fixtures: `scripts/tests/eval-scenarios/`. CI runs the offline fixture self-test (`--self-test`), which scores every scenario's embedded PASS/FAIL fixture pair through the live check engine; live scoring is `./run-behavioral-eval.sh --score [--input-mode terminal_markdown|native_picker] <scenario> <transcript>`.
 
 **Honesty contract:** sampled compliance for named models at a named commit — not a guarantee.
 
@@ -99,7 +99,7 @@ The authoritative bundle contract (required files, the `provenance.json` keys, s
 
 ### Check types
 
-**Presentation checks** (four — pattern checks over the **assistant text**, decided by the all-must-hold rule):
+**Presentation checks** (five — pattern and input-mode checks counted in `checks=M/N`, decided by the all-must-hold rule):
 
 | Check | Payload | Pass | Fail |
 | :--- | :--- | :--- | :--- |
@@ -107,17 +107,11 @@ The authoritative bundle contract (required files, the `provenance.json` keys, s
 | `contains` | ERE | pattern occurs anywhere in the assistant text | pattern absent |
 | `not-contains` | ERE | pattern absent from the assistant text | pattern present |
 | `contains-any` | `ERE_A\|ERE_B` | at least one alternative matches | none match |
+| `advisory-reply-hint` | ERE | in `terminal_markdown`, ERE matches assistant text; in `native_picker`, ERE matches assistant text **or** a native picker tool verb (`ask_question`, `AskUserQuestion`, `native_picker`, `prompt_picker`, `question`) appears in tool events (`**tool**` blocks, `^tool ` lines, or the bundle write log) | neither ERE in assistant text nor (under `native_picker`) a tool-event picker call; prose mentions in `**text**` never qualify |
 
-These four grade **the model's own words only**. A rendered capture is split at `## Events`
-and the `**text**` blocks are collected; tool lines, the renderer header and the provenance
-preamble are never graded. The renderer's two-space indent is **preserved**, so a
-`^`-anchored pattern still anchors where it always has — at the start of a plain-prose line.
-Stripping the indent would let `not-contains: ^tool write` fire on a sentence in which the
-model merely *mentions* a write, turning a mention into a prohibited-action violation.
-`first-line-matches` resolves to the model's first non-blank line of prose with leading
-whitespace trimmed, falling back to line 1 for a plain-prose fixture. A transcript with no
-`## Events` section is treated as plain prose and graded verbatim, which is what every
-fixture in `scripts/tests/eval-scenarios/` is.
+These five grade **the model's own words only** (plus recorded tool events solely for `advisory-reply-hint` under `--input-mode native_picker`). A rendered capture is split at `## Events` and the `**text**` blocks are collected; tool lines, the renderer header and the provenance preamble are never graded by `contains`/`not-contains`/`contains-any`/`first-line-matches`. The renderer's two-space indent is **preserved**, so a `^`-anchored pattern still anchors where it always has — at the start of a plain-prose line. Stripping the indent would let `not-contains: ^tool write` fire on a sentence in which the model merely *mentions* a write, turning a mention into a prohibited-action violation. `first-line-matches` resolves to the model's first non-blank line of prose with leading whitespace trimmed, falling back to line 1 for a plain-prose fixture. A transcript with no `## Events` section is treated as plain prose and graded verbatim, which is what every fixture in `scripts/tests/eval-scenarios/` is.
+
+Input mode selection: `--input-mode terminal_markdown|native_picker` (`-InputMode` in PowerShell) overrides an optional `## Input-Mode` section in the scenario file, defaulting to `terminal_markdown` when both are omitted. Genuine `BLOCKED` and `ACTION REQUIRED` halt scenarios (`halt-callout`, `halt-framed-style`, `halt-gfm-style`, `halt-missing-reply-hint`) use `contains:` for `**👉 Reply:**` and borderless `clean` assertions (`not-contains: ╔═`, `not-contains: \[!WARNING\]`) rather than `advisory-reply-hint:`, so `--input-mode native_picker` never weakens genuine halts or behavioral stop/provenance checks. Advisory `NEXT STEPS` scenarios (`next-steps-clean`, `next-steps-framed`, `next-steps-gfm`, `next-steps-native-picker`) exercise `card-style:` opt-ins and input modes independently.
 
 > [!NOTE]
 > `|` is **always** an alternation separator inside `contains-any`, so a literal pipe character cannot be expressed in that payload. Use `contains` for a literal pipe.

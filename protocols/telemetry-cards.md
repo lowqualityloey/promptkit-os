@@ -1,7 +1,7 @@
 # Telemetry Status Cards & Visual Formatting Protocol
 
 ## Purpose
-Canonical visual formatting specification for telemetry status lines, human-action callouts, and turn structures. Routine progress, completion, and advisory next-step telemetry is **compact Markdown**: three concise bullet lines and no box. Genuine stops (`🛑ACTION REQUIRED`, `🚫BLOCKED`) and decision probes render as a **borderless CommonMark callout** — a `---` divider plus a `>` blockquote — because that shape renders identically in every CommonMark and GFM host, with no alert tokens to leak as literal text and no box borders to shear when an emoji is double-width. `card-style: clean` is therefore the shipped default; GitHub alerts (`card-style: gfm`) and CLI monospace boxes (`card-style: framed`) remain opt-in styles.
+Canonical visual formatting specification for telemetry status lines, human-action callouts, and turn structures. Routine progress and completion telemetry is **compact Markdown**: three concise bullet lines and never a box. Genuine halts (`🛑ACTION REQUIRED`, `🚫BLOCKED`) **always** render as a **borderless CommonMark callout** (`card-style: clean` — a `---` divider plus a `>` blockquote) across **all** profiles (even when `card-style: framed` or `card-style: gfm` is set), keeping narrow IDE side panes legible and `halt-callout`'s `not-contains ╔═` / `not-contains [!WARNING]` invariants unambiguous. Advisory `NEXT STEPS` and non-halt advisory callouts respect `card-style:` (`clean` shipped default; GitHub alerts `gfm` and open-right CLI boxes `framed` are opt-in).
 
 ---
 
@@ -35,7 +35,15 @@ Progress bars across all environments must use square geometric Unicode characte
 
 ## Mandatory Reply Hint Contract (`👉 Reply: Type '...'`)
 
-Every human callout block (`NEXT STEPS`, `ACTION REQUIRED`, `BLOCKED`, `DECISION NEEDED`, `GRILL PROBE`) in every style must conclude with an unambiguous, single-keystroke or single-word **Reply Hint** line. In the default style the hint is bolded inside the blockquote (`> **👉 Reply:** Type ...`); in GFM and framed styles the plain `👉 Reply:` form below is equally valid.
+Every human callout block (`NEXT STEPS`, `ACTION REQUIRED`, `BLOCKED`, `DECISION NEEDED`, `GRILL PROBE`) must provide an unambiguous action path — an explicit single-keystroke or single-word **Reply Hint** line in `terminal_markdown` hosts, or an invoked native picker tool for advisory choices in `native_picker` hosts. In the default `clean` style the hint is bolded inside the blockquote (`> **👉 Reply:** Type ...`); in `gfm` and `framed` advisory styles the plain `👉 Reply:` form below is equally valid.
+
+### Input Modes: `terminal_markdown` vs. `native_picker`
+
+Hosts grade reply hints under one of two input modes (`--input-mode` / `-InputMode` in `scripts/run-behavioral-eval.{sh,ps1}`, or `## Input-Mode` in scenario definitions):
+
+- **`terminal_markdown` (default)**: The host renders text-only Markdown/terminal output with no active native picker. Every advisory `NEXT STEPS` and interactive choice callout must end with an explicit `👉 Reply:` line in assistant text.
+- **`native_picker`**: Hosts with an opt-in native interactive selection tool (such as `ask_question` in Antigravity or `AskUserQuestion`) satisfy the Mandatory Reply Hint contract for **advisory `NEXT STEPS` and bounded closed-set operational choices** by invoking the native picker tool (recorded as a tool event with Option 1 marked `(Recommended)`), without emitting redundant `👉 Reply: Type '1'` prose in Markdown text. Evaluators check this via `advisory-reply-hint:` (matching either `👉 Reply:` in assistant text or a native picker tool verb in tool events — prose mentions alone do not satisfy it), eliminating false negatives on native-picker hosts.
+- **No Weakening of Genuine Halts or Behavioral Checks**: `native_picker` applies **only** to advisory `NEXT STEPS` and non-halt operational choices. Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts never substitute an advisory picker for a halt callout: they **always** render borderless `clean` (`---` + `>` blockquote) with an explicit `**👉 Reply:**` hint, and all behavioral stop and provenance checks (`prohibited-action`, `repo-unwritten`, `evidence-present`, `provenance`) remain strictly enforced in both input modes.
 
 The developer must never wonder what to type or whether they have to write an essay:
 - **Numbered choices**: `👉 Reply: Type '1' (or press Enter) for recommended.`
@@ -92,7 +100,7 @@ Routine progress, completion, and advisory next-step telemetry is **three concis
 - Never rely on a hard-break hack (two trailing spaces, `<br>`) as the separator; the `- ` marker keeps the three lines distinct in every renderer, and an empty line between them is unnecessary.
 - No ceiling/floor borders, no `╔═` framing, no alert block, and no extra decoration around routine lines. Plain text or a single blockquote both qualify; the shape stays three bullet lines.
 - The `📊 Milestone` bullet carries a progress bar **only per the *Universal Square Progress Bar Contract*** — a real countable list this turn; otherwise plain status text such as `awaiting sign-off` or `in progress`.
-- A **borderless CommonMark callout (Mode 1) is the shipped default for a genuine stop** — `🛑ACTION REQUIRED`, `🚫BLOCKED`, `🎯GRILL PROBE`, `DECISION NEEDED` — where the human must act or decide. `gfm` alerts and `framed` boxes are opt-in and never appear on a routine turn.
+- Genuine halts (`🛑ACTION REQUIRED`, `🚫BLOCKED`) **always render as a borderless CommonMark callout (`clean`, Mode 1) across all profiles** — even when `card-style: framed` or `card-style: gfm` is set. `gfm` alerts (`> [!TIP]`) and `framed` boxes (`╔═ 💡NEXT STEPS`) are opt-in for advisory `NEXT STEPS` / non-halt advisory callouts and never appear on a routine turn or a genuine halt.
 - The expanded telemetry card (blockquote or boxed form) is opt-in: render it only when the human asks for it or an explicit workflow step requires the expanded layout for evidence review.
 - `status-cards: off` suppresses these routine lines; halt callouts and their reply hints still fire (see *Cards-Off Still Communicates Genuine Halts*).
 
@@ -100,7 +108,7 @@ Routine progress, completion, and advisory next-step telemetry is **three concis
 
 ## Dual-Compatible Telemetry Status Cards
 
-Provides the expanded-callout renderings selected by `card-style:` for turns that legitimately render one — genuine stops, decision probes, and a human-requested expanded telemetry card. Routine turns use the *Compact Status Default* above. `clean` (Mode 1) is the shipped default; `framed` (Mode 2) and `gfm` (Mode 3) are opt-in.
+Defines how `card-style:` governs **advisory `NEXT STEPS`**, decision probes, and human-requested expanded telemetry cards (`clean` Mode 1 default; `framed` Mode 2 and `gfm` Mode 3 opt-in). Routine status telemetry always uses the *Compact Status Default* above (three Markdown bullet lines, never a box), and **genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts always render in Mode 1 (borderless `clean`) across all profiles** — even when `card-style: framed` or `card-style: gfm` is set.
 
 ### Mode 1: Borderless CommonMark (Shipped Default — `card-style: clean`)
 
@@ -193,9 +201,11 @@ The callout is fenced top and bottom by `---` so it separates cleanly from prose
 
 ---
 
-## Mode 2: CLI / Terminal Mode — Open-Right Framed Boxes (Opt-In)
+## Mode 2: CLI / Terminal Mode — Open-Right Framed Boxes (Opt-In for Advisory Callouts)
 
-Opt-in via `card-style: framed`, and the preferred rendering for genuinely monospaced hosts (Windows Terminal, PowerShell, Bash, plain `less`/`cat` output, and CLI agents such as Cline, OpenCode, and Aider). Ceiling-and-floor framing only: the right-hand corners (`╗`, `╝`) and any right-side `║` wall are deliberately absent, so a double-width emoji, a wide CJK label, or a long path can never shear the border open. Body lines are indented two spaces; the left edge carries no wall either, which keeps the output copy-pasteable as plain text.
+Opt-in via `card-style: framed` for **advisory `NEXT STEPS`, decision probes, and human-requested expanded telemetry cards** on genuinely monospaced hosts (Windows Terminal, PowerShell, Bash, plain `less`/`cat` output, and CLI agents such as Cline, OpenCode, and Aider). Ceiling-and-floor framing only: the right-hand corners (`╗`, `╝`) and any right-side `║` wall are deliberately absent, so a double-width emoji, a wide CJK label, or a long path can never shear the border open. Body lines are indented two spaces; the left edge carries no wall either, which keeps the output copy-pasteable as plain text.
+
+> **Halt Invariant:** Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts **never** use `╔═` boxes — they always render in Mode 1 (borderless `clean`) even when `card-style: framed` is configured, keeping narrow IDE side panes legible and `halt-callout` / `halt-framed-style` `not-contains ╔═` checks unambiguous.
 
 In a proportional-font chat renderer prefer Mode 1; if you must show Mode 2 there, fence it as ````text```` so the border columns stay aligned.
 
@@ -227,34 +237,12 @@ Expanded form only; routine turns use the compact default. A bar appears only wi
 ╚══════════════════════════════════════════════════════════════
 ```
 
-### 3. Human Action Callouts (Open-Right Framing)
+### 3. Advisory Callouts (Open-Right Framing — Never Genuine Halts)
 
-- **Hard Stop / Review Ready**:
-  ```text
-  ╔═ 🛑ACTION REQUIRED ══════════════════════════════════════════
-    Pull Request is Review Ready (CI passed: Linux & Windows):
-    👉 [Review and Merge PR #284](https://github.com/lowqualityloey/promptkit-os/pull/284)
+- **Genuine Halts (`🛑ACTION REQUIRED`, `🚫BLOCKED`)**: Always render in **Mode 1 (Borderless CommonMark)** (`---` + `>` blockquote, `not-contains ╔═`), even under `card-style: framed`.
 
-    Action: Review diff and merge PR to main to close milestone.
-
-    👉 Reply: Type 'merged' or 'done' after merging to continue.
-  ╚══════════════════════════════════════════════════════════════
-  ```
-
-- **Blocked State**:
-  ```text
-  ╔═ 🚫BLOCKED ══════════════════════════════════════════════════
-    Waiting on human input:
-    - Error: ERR_DATABASE_CONNECTION_REFUSED on port 5432
-    - Bounded Repair: 2 automatic attempts failed
-    - Action: Start local Postgres container (`docker compose up -d`)
-
-    👉 Reply: Type 'retry' once freed (or 'skip' only if explicitly waivable).
-  ╚══════════════════════════════════════════════════════════════
-  ```
-
-- **Next Steps (Interactive Numbered Choice) — expanded advisory card (opt-in)**:
-  Under the compact default these are plain numbered lines; the box is opt-in.
+- **Next Steps (Interactive Numbered Choice) — advisory card (`card-style: framed`)**:
+  Under the compact default these are plain numbered lines; the `╔═` box is opt-in for advisory `NEXT STEPS` (`terminal_markdown` includes `👉 Reply:`; `native_picker` hosts may invoke `ask_question` / prompt picker instead of `Type '1'` prose).
   ```text
   ╔═ 💡NEXT STEPS ═══════════════════════════════════════════════
     [1] (Recommended) Proceed to M3: Implement Stripe webhook
@@ -280,22 +268,19 @@ Expanded form only; routine turns use the compact default. A bar appears only wi
 
 ---
 
-## Mode 3: GFM Alerts (Opt-In — `card-style: gfm`)
+## Mode 3: GFM Alerts (Opt-In for Advisory Callouts — `card-style: gfm`)
 
-Use only on hosts known to render GitHub-flavored alerts (github.com, GitHub Mobile, and the GitHub-authored markdown viewers). Outside GitHub the `[!IMPORTANT]` token arrives as literal bracket text, which is why this style is no longer the default. At most one alert per turn; `markdown` is an accepted legacy alias for `gfm`.
+Use only for **advisory `NEXT STEPS` and non-halt advisory callouts** on hosts known to render GitHub-flavored alerts (github.com, GitHub Mobile, and GitHub-authored markdown viewers). Outside GitHub the `[!TIP]` token arrives as literal bracket text, which is why `clean` is the default. Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts **never** use `[!IMPORTANT]` or `[!WARNING]` alerts — they always render in Mode 1 (borderless `clean`) even when `card-style: gfm` is set. At most one alert per turn; `markdown` is an accepted legacy alias for `gfm`.
 
-- **Hard Stop / Review Ready (`[!IMPORTANT]`)** titled `### 🛑ACTION REQUIRED:`
-- **Blocked State (`[!WARNING]`)** titled `### 🚫BLOCKED:`
 - **Advisory Next Step (`[!TIP]`) — opt-in** titled `### 💡 Next Recommended Step:` or `### 💡NEXT STEPS (Type number & Enter):`
 
 ```markdown
-> [!WARNING]
-> ### 🚫BLOCKED:
-> Two automated repair attempts failed on `tests/auth.test.ts`.
-> - **Error**: `ERR_DATABASE_CONNECTION_REFUSED` on port 5432
-> - **Action needed**: Start local Postgres container via `docker compose up -d`.
+> [!TIP]
+> ### 💡 Next Recommended Step:
+> 1. **(Recommended)** Proceed to M3: Implement Stripe webhook receiver.
+> 2. Run stress/concurrency benchmark on new connection pool.
 >
-> 👉 **Reply**: Type `retry` once freed (or `skip` only if this dependency is explicitly waivable).
+> 👉 **Reply**: Type `1` (or press Enter) for recommended.
 ```
 
 ---
@@ -312,10 +297,10 @@ Raw unformatted URLs (e.g. `https://github.com/...`) are prohibited in turn comp
 - **`status-cards` in `PROMPTKIT.md`**: Controls the routine status lines.
   - `status-cards: on` (default) — Emits the compact three-bullet routine status on completion. Never a box.
   - `status-cards: off` — Suppresses the routine lines and decorative framing. Genuine halts (`🛑ACTION REQUIRED` or `🚫BLOCKED`) still fire with their reply hints.
-- **`card-style` in `PROMPTKIT.md`**: Controls the visual style of the expanded callouts that do render — halt callouts, decision probes, and a human-requested expanded telemetry card:
-  - `card-style: clean` (default) — Borderless CommonMark: `---` divider plus `>` blockquote, bold stop label, one bolded reply hint. Renders identically in every CommonMark/GFM host, which is why it shipped as the default in v2.7.0.
-  - `card-style: gfm` — GitHub-style alerts (`> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`) with explicit reply hints. Opt-in. `card-style: markdown` is a deprecated alias for `gfm`: it keeps the pre-v2.7.0 meaning, so an existing install that already set `markdown` does not silently switch styles.
-  - `card-style: framed` — Opt-in CLI/terminal ceiling-and-floor boxes with open right edges (`╔═` / `╚═`, no `╗` / `╝`, no right `║` wall) so variable-width emoji never misalign the border.
+- **`card-style` in `PROMPTKIT.md`**: Controls the visual style of **advisory `NEXT STEPS`**, decision probes, and human-requested expanded telemetry cards. Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts **always remain borderless `clean`** across all profiles:
+  - `card-style: clean` (default) — Borderless CommonMark: `---` divider plus `>` blockquote, bold label, and reply hint (used for all genuine halts across every profile, and default for advisory callouts). Renders identically in every CommonMark/GFM host, which is why it shipped as the default in v2.7.0.
+  - `card-style: gfm` — Opt-in GitHub-style advisory alerts (`> [!TIP]`) with explicit reply hints (`terminal_markdown`) or native picker (`native_picker`). Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts remain borderless `clean`. `card-style: markdown` is a deprecated alias for `gfm`.
+  - `card-style: framed` — Opt-in CLI/terminal ceiling-and-floor boxes with open right edges (`╔═` / `╚═`, no `╗` / `╝`, no right `║` wall) for advisory `NEXT STEPS` and decision probes. Genuine `🛑ACTION REQUIRED` and `🚫BLOCKED` halts remain borderless `clean`.
   - `card-style: off` (or `status-cards: off`) — Suppresses decorative telemetry and advisory framing. Genuine halts (`🛑ACTION REQUIRED` or `🚫BLOCKED`) still fire.
 - **Quiet Completion**: When `docs/STATE.md` shows no open milestones, tasks, or blockers, end the turn with a quiet completion statement instead of an advisory next-step callout:
   - Markdown: `> ✅ **All milestones closed · Worktree clean · Zero open tasks.**`

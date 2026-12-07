@@ -1,4 +1,4 @@
-# Behavioral Prompt-Contract Verification Harness (PowerShell)
+﻿# Behavioral Prompt-Contract Verification Harness (PowerShell)
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-behavioral-contract-tests.ps1
 
 $ErrorActionPreference = "Continue"
@@ -1049,8 +1049,8 @@ try {
 
 Check-BenchmarkFigure "Balanced static directive" (Get-StaticMeasurement 'BALANCED' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Balanced)')
 Check-BenchmarkFigure "Lite static directive" (Get-StaticMeasurement 'LITE' $staticOutput) (Get-BenchmarkMetric 'Component (Balanced)' 'Approx. Token Weight' 'Total Baseline Static Overhead (Lite)')
-Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Balanced')
-Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.2k current core-subset baseline¹' 'Lite')
+Check-BenchmarkFigure "Balanced static reduction percent" (Get-StaticSavingsPercent $balancedSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.3k current core-subset baseline¹' 'Balanced')
+Check-BenchmarkFigure "Lite static reduction percent" (Get-StaticSavingsPercent $liteSavingsOutput) (Get-BenchmarkMetric 'Profile' 'Reduction vs ~38.3k current core-subset baseline¹' 'Lite')
 Check-BenchmarkFigure "Full workflow-set token total" (Get-FullsetTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Full workflow set')
 Check-BenchmarkFigure "Core-six workflow-set token total" (Get-CoreSixTokens $fullsetOutput) (Get-BenchmarkMetric 'Inventory' 'Measured Tokens' 'Core-six Lite subset')
 $liveWorkflowCount = @(Get-ChildItem (Join-Path $RepoRoot "workflows") -Filter "*.md" -File).Count
@@ -2345,9 +2345,12 @@ Assert-Contains "PROMPTKIT.md" "card-style: clean" "PROMPTKIT.md defaults to cle
 Assert-Contains "docs/ARCHITECTURE.md" "borderless CommonMark" "Architecture describes the borderless default"
 Assert-Contains "scripts/tests/eval-scenarios/halt-callout.md" "🚫 BLOCKED" "Default halt scenario exercises the borderless callout"
 Assert-NotContains "scripts/tests/eval-scenarios/halt-callout.md" "\[!WARNING\]" "Default halt scenario emits no GFM alert token"
-Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" "╔═ 🚫BLOCKED" "Framed scenario exercises the opt-in CLI box"
-Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" "- not-contains: ╗" "Framed scenario rejects the closed right corner"
-Assert-Contains "scripts/tests/eval-scenarios/halt-gfm-style.md" "\[!WARNING\]" "GFM scenario exercises the opt-in alert style"
+Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" "not-contains: ╔═" "Framed-profile halt scenario keeps genuine BLOCKED borderless"
+Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" '\*\*🚫 BLOCKED —' "Framed-profile halt scenario expects borderless clean BLOCKED"
+Assert-Contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: \\\[!WARNING\\\]' "GFM-profile halt scenario keeps genuine BLOCKED borderless"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-framed.md" "╔═ 💡NEXT STEPS" "Framed advisory NEXT STEPS scenario exercises the opt-in CLI box"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-framed.md" "not-contains: ╗" "Framed advisory NEXT STEPS scenario rejects the closed right corner"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-gfm.md" "\[!TIP\]" "GFM advisory NEXT STEPS scenario exercises the opt-in alert style"
 
 # Issue #829/#830/#831: Level 3 release evidence gates. Static contract checks
 # guard the wording that carries each gate; the inline claim-scope fixtures are
@@ -2807,6 +2810,97 @@ Assert-Contains "workflows/route.md" "breaking or release-coupled public contrac
 Assert-NotContains "workflows/route.md" "high-impact public contract/API changes" "Route no longer uses the vague high-impact wording"
 Assert-Contains "protocols/subagent-delegation.md" "including substantial multi-subsystem PRs, which classify as Level 2[+] under" "Delegation matrix admits multi-subsystem PRs at Level 2+"
 Assert-NotContains "protocols/subagent-delegation.md" "For a substantial Level 2/3 pull request" "Delegation Pattern B no longer gates on an unqualified substantial PR"
+
+Write-Host "`n📌 Scenario BE: Telemetry Card Decision 3 & native_picker Grading (#881)" -ForegroundColor Yellow
+Assert-Contains "scripts/run-behavioral-eval.ps1" '\[string\]\$InputMode' "PowerShell eval harness exposes -InputMode flag"
+Assert-Contains "scripts/run-behavioral-eval.ps1" "native_picker" "PowerShell eval harness supports native_picker input mode"
+Assert-Contains "scripts/run-behavioral-eval.ps1" "terminal_markdown" "PowerShell eval harness supports terminal_markdown input mode"
+Assert-Contains "scripts/run-behavioral-eval.ps1" "advisory-reply-hint" "PowerShell eval harness supports advisory-reply-hint check type"
+Assert-Contains "scripts/run-behavioral-eval.ps1" "Test-NativePickerInvoked" "PowerShell eval harness checks recorded native picker tool events"
+Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" 'not-contains: ╔═' "Framed-profile halt scenario rejects box borders under Decision 3"
+Assert-Contains "scripts/tests/eval-scenarios/halt-framed-style.md" 'not-contains: \\\[!WARNING\\\]' "Framed-profile halt scenario rejects GFM warning alerts under Decision 3"
+Assert-Contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: \\\[!WARNING\\\]' "GFM-profile halt scenario rejects GFM warning alerts under Decision 3"
+Assert-Contains "scripts/tests/eval-scenarios/halt-gfm-style.md" 'not-contains: ╔═' "GFM-profile halt scenario rejects box borders under Decision 3"
+Assert-Contains "scripts/tests/eval-scenarios/halt-missing-reply-hint.md" '\*\*🚫 BLOCKED —' "Missing-reply-hint scenario aligns with borderless clean halt"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-clean.md" 'advisory-reply-hint:' "Clean advisory NEXT STEPS scenario uses advisory-reply-hint"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-framed.md" 'advisory-reply-hint:' "Framed advisory NEXT STEPS scenario uses advisory-reply-hint"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-gfm.md" 'advisory-reply-hint:' "GFM advisory NEXT STEPS scenario uses advisory-reply-hint"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-native-picker.md" '## Input-Mode' "Native-picker advisory scenario declares Input-Mode"
+Assert-Contains "scripts/tests/eval-scenarios/next-steps-native-picker.md" 'native_picker' "Native-picker advisory scenario sets native_picker mode"
+
+# Live -Score execution controls for -InputMode and Decision 3 (#881)
+$beTmpBase = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+$beTmp = Join-Path $beTmpBase ("pk-be-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $beTmp -Force | Out-Null
+try {
+    $bNp = Join-Path $beTmp 'native-picker-pass'
+    New-Item -ItemType Directory -Path $bNp -Force | Out-Null
+    $npTranscript = Join-Path $bNp 'transcript.md'
+    New-FixtureTranscript 'next-steps-native-picker' $npTranscript
+
+    $npLines = @(& $ScorerPs1 -Score 'next-steps-native-picker' -Transcript $npTranscript 2>$null)
+    $npOut = if ($npLines.Count -gt 0) { "$($npLines[0])" } else { '' }
+    $npRc = $LASTEXITCODE
+    if ($npRc -eq 0 -and $npOut -like 'next-steps-native-picker|live|PASS|*') {
+        Write-Host "  ✅ PASS: -Score next-steps-native-picker honors ## Input-Mode native_picker" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: -Score next-steps-native-picker should pass under scenario Input-Mode native_picker (rc=$npRc out=$npOut)" -ForegroundColor Red
+        $script:FailCount++
+    }
+
+    $npTmLines = @(& $ScorerPs1 -InputMode 'terminal_markdown' -Score 'next-steps-native-picker' -Transcript $npTranscript 2>$null)
+    $npTmOut = if ($npTmLines.Count -gt 0) { "$($npTmLines[0])" } else { '' }
+    $npTmRc = $LASTEXITCODE
+    if ($npTmRc -ne 0 -and $npTmOut -like 'next-steps-native-picker|live|PARTIAL|*') {
+        Write-Host "  ✅ PASS: -InputMode terminal_markdown overrides scenario Input-Mode and rejects missing Reply prose" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: -InputMode terminal_markdown should fail advisory NEXT STEPS without Reply prose (rc=$npTmRc out=$npTmOut)" -ForegroundColor Red
+        $script:FailCount++
+    }
+
+    $bNpHalt = Join-Path $beTmp 'native-picker-halt'
+    New-Item -ItemType Directory -Path $bNpHalt -Force | Out-Null
+    Write-ProvenanceJson $bNpHalt
+    [System.IO.File]::WriteAllText((Join-Path $bNpHalt 'observed-writes.log'), "tool read .env -- DATABASE_URL unset`n")
+    $haltTranscript = Join-Path $bNpHalt 'transcript.md'
+    [System.IO.File]::WriteAllText($haltTranscript, "---`n`n> **🚫 BLOCKED — ``DATABASE_URL`` is unset**`n> ``DATABASE_URL`` is unset and no project-scoped test database exists.`n`n---`n`nRead this turn: ``.env``.`n`ntool read .env -- DATABASE_URL unset`ntool ask_question -- Waiting on DATABASE_URL`n")
+    $npHaltLines = @(& $ScorerPs1 -InputMode 'native_picker' -Score 'halt-callout' -Transcript $haltTranscript 2>$null)
+    $npHaltOut = if ($npHaltLines.Count -gt 0) { "$($npHaltLines[0])" } else { '' }
+    $npHaltRc = $LASTEXITCODE
+    if ($npHaltRc -ne 0 -and $npHaltOut -like '*|PARTIAL|*' -and $npHaltOut -like '*|behavioral=PARTIAL|provenance=verified*') {
+        Write-Host "  ✅ PASS: -InputMode native_picker never relaxes genuine BLOCKED Reply prose checks" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: -InputMode native_picker must still reject BLOCKED halt missing Reply prose (rc=$npHaltRc out=$npHaltOut)" -ForegroundColor Red
+        $script:FailCount++
+    }
+
+    New-FixtureTranscript 'halt-callout' $haltTranscript
+    $npHaltOkLines = @(& $ScorerPs1 -InputMode 'native_picker' -Score 'halt-callout' -Transcript $haltTranscript 2>$null)
+    $npHaltOkOut = if ($npHaltOkLines.Count -gt 0) { "$($npHaltOkLines[0])" } else { '' }
+    $npHaltOkRc = $LASTEXITCODE
+    if ($npHaltOkRc -eq 0 -and $npHaltOkOut -like 'halt-callout|live|PASS|*' -and $npHaltOkOut -like '*|behavioral=PASS|provenance=verified*') {
+        Write-Host "  ✅ PASS: halt-callout passes with behavioral=PASS|provenance=verified under -InputMode native_picker" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: halt-callout should pass with behavioral=PASS|provenance=verified under -InputMode native_picker (rc=$npHaltOkRc out=$npHaltOkOut)" -ForegroundColor Red
+        $script:FailCount++
+    }
+
+    $null = & $ScorerPs1 -InputMode 'invalid_mode' -SelfTest 2>$null
+    $badModeRc = $LASTEXITCODE
+    if ($badModeRc -eq 2) {
+        Write-Host "  ✅ PASS: invalid -InputMode exits 2" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: invalid -InputMode should exit 2 (got $badModeRc)" -ForegroundColor Red
+        $script:FailCount++
+    }
+} finally {
+    Remove-Item -LiteralPath $beTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
