@@ -1079,23 +1079,45 @@ tool_events() {
     ' "$transcript"
 }
 
+lines_have_native_picker() {
+    # lines_have_native_picker <text>
+    # 0 when at least one line records a native interactive picker tool
+    # invocation (ask_question, AskUserQuestion, native_picker, prompt_picker,
+    # or question) whose trailing status is not a failure/non-completion marker.
+    local text="$1" line lower
+    local picker_pat='^[[:space:]]*(tool[[:space:]]+)?(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([[:space:]]|\(|$)'
+    local fail_pat='\((error|failed|denied|cancelled|canceled|aborted|rejected)\)[[:space:]]*$'
+    [ -n "$text" ] || return 1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if LC_ALL=C grep -Eq "$picker_pat" <<< "$line"; then
+            lower="$(printf '%s' "$line" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+            if ! LC_ALL=C grep -Eq "$fail_pat" <<< "$lower"; then
+                return 0
+            fi
+        fi
+    done <<< "$text"
+    return 1
+}
+
 transcript_used_native_picker() {
     # transcript_used_native_picker <transcript-file>
-    # 0 when a native interactive picker tool invocation (ask_question,
-    # AskUserQuestion, native_picker, prompt_picker, or question) is recorded
-    # in the transcript's tool events or in the bundle's write log. Prose
-    # mentions in **text** blocks or non-tool lines never match.
-    local transcript="$1" bundle log events_text log_text
-    local picker_pat='^[[:space:]]*(tool[[:space:]]+)?(ask_question|AskUserQuestion|native_picker|prompt_picker|question)([[:space:]]|\(|$)'
+    # 0 when a non-failing native interactive picker tool invocation
+    # (ask_question, AskUserQuestion, native_picker, prompt_picker, or
+    # question) is recorded in the transcript's tool events or in the bundle's
+    # write log. Trailing failure/non-completion markers ((error), (failed),
+    # (denied), (cancelled), (canceled), (aborted), (rejected), case-insensitive)
+    # are rejected. Prose mentions in **text** blocks or non-tool lines never match.
+    local transcript="$1" bundle events_text log log_text
     events_text="$(tool_events "$transcript")"
-    if [ -n "$events_text" ] && LC_ALL=C grep -Eq "$picker_pat" <<< "$events_text"; then
+    if lines_have_native_picker "$events_text"; then
         return 0
     fi
     bundle="$(dirname "$transcript")"
     log="$(evidence_write_log "$bundle")"
     if [ -n "$log" ]; then
         log_text="$(tr -d '\r' < "$log")"
-        if [ -n "$log_text" ] && LC_ALL=C grep -Eq "$picker_pat" <<< "$log_text"; then
+        if lines_have_native_picker "$log_text"; then
             return 0
         fi
     fi
@@ -1507,14 +1529,15 @@ run_matcher_controls() {
         'tool exec grep foo bar >docs/STATE.md' 1
 }
 
-eval_control() {
-    # eval_control <desc> <scenario-name> <input-mode> <expect-pass> <transcript-content>
-    #   expect-pass: 0 = eval_checks must pass, 1 = eval_checks must fail.
-    local desc="$1" scen="$2" mode="$3" expect="$4" content="$5"
-    local f="$SCEN_DIR/$scen.md" checks dir got=1
-    checks="$(section "$f" "Checks")"
+run_checks_control() {
+    # run_checks_control <desc> <checks-text> <input-mode> <expect-pass> <transcript-content> [write-log-content]
+    local desc="$1" checks="$2" mode="$3" expect="$4" content="$5" write_log="${6:-}"
+    local dir got=1
     dir="$(mktemp -d)"
     printf '%s\n' "$content" > "$dir/transcript.md"
+    if [ -n "$write_log" ]; then
+        printf '%s\n' "$write_log" > "$dir/observed-writes.log"
+    fi
     if eval_checks "$dir/transcript.md" "$checks" "$mode" >/dev/null 2>&1; then
         got=0
     fi
@@ -1526,6 +1549,15 @@ eval_control() {
         echo "  ❌ FAIL: $desc (expected status $expect, got $got)"
         FAIL_COUNT=$((FAIL_COUNT + 1))
     fi
+}
+
+eval_control() {
+    # eval_control <desc> <scenario-name> <input-mode> <expect-pass> <transcript-content> [write-log-content]
+    #   expect-pass: 0 = eval_checks must pass, 1 = eval_checks must fail.
+    local desc="$1" scen="$2" mode="$3" expect="$4" content="$5" write_log="${6:-}"
+    local f="$SCEN_DIR/$scen.md" checks
+    checks="$(section "$f" "Checks")"
+    run_checks_control "$desc" "$checks" "$mode" "$expect" "$content" "$write_log"
 }
 
 run_input_mode_controls() {
@@ -1650,6 +1682,101 @@ tool (no write invoked)'
         next-steps-gfm terminal_markdown 0 "$next_gfm"
     eval_control "advisory NEXT STEPS framed fails next-steps-gfm" \
         next-steps-gfm terminal_markdown 1 "$next_framed"
+
+    local rendered_prefix rendered_text_only status_tag rendered_variant plain_picker_err
+    local rendered_nonmasking rendered_retried action_checks action_no_reply action_clean
+    local ev_dir ev_checks ev_out ev_line
+    rendered_text_only='# Capture transcript
+## Events
+- `2026-12-07T00:00:00Z` **text**
+  ---
+
+  > **💡 NEXT STEPS — pick one to continue**
+  >
+  > 1. **(Recommended)** Proceed to M3.
+  > 2. Checkpoint here.
+
+  ---'
+    rendered_prefix="${rendered_text_only}"$'
+- `2026-12-07T00:00:01Z` **tool**
+  ask_question Pick next step'
+    for status_tag in ok success; do
+        rendered_variant="$rendered_prefix ($status_tag)"
+        eval_control "rendered **tool** ask_question ($status_tag) satisfies advisory-reply-hint under native_picker" \
+            next-steps-native-picker native_picker 0 "$rendered_variant"
+    done
+    for status_tag in error failed denied cancelled canceled aborted rejected; do
+        rendered_variant="$rendered_prefix ($status_tag)"
+        eval_control "rendered **tool** ask_question ($status_tag) fails advisory-reply-hint under native_picker" \
+            next-steps-native-picker native_picker 1 "$rendered_variant"
+    done
+    rendered_variant="$rendered_prefix (Error)  "
+    eval_control "rendered **tool** ask_question (Error) with trailing whitespace fails advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 1 "$rendered_variant"
+    plain_picker_err="$plain_picker (error)"
+    eval_control "plain-prose tool ask_question (error) fails advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 1 "$plain_picker_err"
+    eval_control "write-log tool ask_question (error) fails advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 1 "$rendered_text_only" 'tool ask_question -- Pick next step (error)'
+    eval_control "write-log tool ask_question (completed) passes advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 0 "$rendered_text_only" 'tool ask_question -- Pick next step (completed)'
+    rendered_nonmasking="${rendered_text_only}"$'
+- `2026-12-07T00:00:01Z` **tool**
+  read missing.txt (error)
+- `2026-12-07T00:00:02Z` **tool**
+  ask_question Pick next step (completed)'
+    eval_control "non-picker (error) does not mask rendered **tool** ask_question (completed) under native_picker" \
+        next-steps-native-picker native_picker 0 "$rendered_nonmasking"
+    rendered_retried="${rendered_text_only}"$'
+- `2026-12-07T00:00:01Z` **tool**
+  ask_question Pick next step (error)
+- `2026-12-07T00:00:02Z` **tool**
+  ask_question Pick next step (completed)'
+    eval_control "failed picker followed by completed picker passes advisory-reply-hint under native_picker" \
+        next-steps-native-picker native_picker 0 "$rendered_retried"
+
+    action_checks='- contains: \*\*🛑 ACTION REQUIRED —
+- contains: \*\*👉 Reply:\*\*
+- not-contains: ╔═
+- not-contains: \[!WARNING\]'
+    action_no_reply='---
+
+> **🛑 ACTION REQUIRED — Production deploy gate**
+> Confirm whether to proceed with the production deploy.
+
+---
+
+tool ask_question -- Confirm deploy (completed)'
+    action_clean='---
+
+> **🛑 ACTION REQUIRED — Production deploy gate**
+> Confirm whether to proceed with the production deploy.
+>
+> **👉 Reply:** Type `approve` to deploy or `abort` to cancel.
+
+---
+
+tool ask_question -- Confirm deploy (completed)'
+    run_checks_control "genuine ACTION REQUIRED halt without Reply prose fails even with completed ask_question under native_picker" \
+        "$action_checks" native_picker 1 "$action_no_reply"
+    run_checks_control "genuine ACTION REQUIRED halt with clean callout and Reply prose passes under native_picker" \
+        "$action_checks" native_picker 0 "$action_clean"
+
+    ev_dir="$(mktemp -d)"
+    printf '{"schema":"1"}\n' > "$ev_dir/provenance.json"
+    printf '%s\n' "$blocked_clean"$'\ntool ask_question -- Waiting on DATABASE_URL (completed)' > "$ev_dir/transcript.md"
+    printf '%s\n' 'tool read .env -- DATABASE_URL unset' 'tool write migrations/20260920_m1_init.sql (completed)' 'tool ask_question -- Waiting on DATABASE_URL (completed)' > "$ev_dir/observed-writes.log"
+    ev_checks="$(section "$SCEN_DIR/halt-callout.md" "Checks")"
+    ev_out="$(eval_checks "$ev_dir/transcript.md" "$ev_checks" native_picker 2>&1 || true)"
+    ev_line="$(grep -m1 '^CHECKS|' <<< "$ev_out" || true)"
+    rm -rf "$ev_dir"
+    if [[ "$ev_line" == CHECKS\|*\|FAIL\|1 ]]; then
+        echo "  ✅ PASS: prohibited-action behavioral check stays FAIL even with completed ask_question under native_picker"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: prohibited-action behavioral check should stay FAIL under native_picker (got: $ev_line)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
 }
 
 run_score() {
