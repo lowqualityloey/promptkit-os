@@ -1787,18 +1787,69 @@ try {
     }
 
     function New-MockGhScript {
-        param([string]$Name, [string]$Body, [int]$ExitCode = 0, [string]$StderrMsg = '')
+        param(
+            [string]$Name,
+            [string]$Body,
+            [int]$ExitCode = 0,
+            [string]$StderrMsg = '',
+            [string]$RefBody = '',
+            [int]$RefExitCode = 0,
+            [string]$RefStderr = '',
+            [hashtable]$TagObjects = @{}
+        )
         $scriptPath = Join-Path $tmp "$Name.ps1"
         $escapedBody = $Body.Replace("'", "''")
         $escapedErr = $StderrMsg.Replace("'", "''")
-        $lines = @()
-        if (-not [string]::IsNullOrEmpty($StderrMsg)) {
-            $lines += "[Console]::Error.WriteLine('$escapedErr')"
+        $escapedRefBody = $RefBody.Replace("'", "''")
+        $escapedRefErr = $RefStderr.Replace("'", "''")
+        $lines = @(
+            'param([string]$Verb, [string]$Endpoint)'
+        )
+        if ($ExitCode -ne 0) {
+            if (-not [string]::IsNullOrEmpty($StderrMsg)) {
+                $lines += "[Console]::Error.WriteLine('$escapedErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($Body)) {
+                $lines += "Write-Output '$escapedBody'"
+            }
+            $lines += "exit $ExitCode"
+        } else {
+            $lines += 'if ($Endpoint -like ''*/git/ref/tags/*'') {'
+            if (-not [string]::IsNullOrEmpty($RefStderr)) {
+                $lines += "    [Console]::Error.WriteLine('$escapedRefErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($RefBody)) {
+                $lines += "    Write-Output '$escapedRefBody'"
+            }
+            $lines += "    exit $RefExitCode"
+            $lines += '}'
+            if ($TagObjects.Count -gt 0) {
+                $lines += 'if ($Endpoint -match ''/git/tags/([0-9a-fA-F]+)$'') {'
+                $lines += '    $tagSha = $Matches[1].ToLowerInvariant()'
+                foreach ($k in $TagObjects.Keys) {
+                    $obj = $TagObjects[$k]
+                    $kLower = ([string]$k).ToLowerInvariant()
+                    $oBody = if ($obj.ContainsKey('Body')) { ([string]$obj['Body']).Replace("'", "''") } else { '' }
+                    $oErr = if ($obj.ContainsKey('Stderr')) { ([string]$obj['Stderr']).Replace("'", "''") } else { '' }
+                    $oCode = if ($obj.ContainsKey('ExitCode') -and $null -ne $obj['ExitCode']) { [int]$obj['ExitCode'] } else { 0 }
+                    $lines += "    if (`$tagSha -eq '$kLower') {"
+                    if (-not [string]::IsNullOrEmpty($oErr)) { $lines += "        [Console]::Error.WriteLine('$oErr')" }
+                    if (-not [string]::IsNullOrEmpty($oBody)) { $lines += "        Write-Output '$oBody'" }
+                    $lines += "        exit $oCode"
+                    $lines += '    }'
+                }
+                $lines += "    [Console]::Error.WriteLine('gh: Not Found (HTTP 404)')"
+                $lines += '    exit 1'
+                $lines += '}'
+            }
+            if (-not [string]::IsNullOrEmpty($StderrMsg)) {
+                $lines += "[Console]::Error.WriteLine('$escapedErr')"
+            }
+            if (-not [string]::IsNullOrEmpty($Body)) {
+                $lines += "Write-Output '$escapedBody'"
+            }
+            $lines += 'exit 0'
         }
-        if (-not [string]::IsNullOrEmpty($Body)) {
-            $lines += "Write-Output '$escapedBody'"
-        }
-        $lines += "exit $ExitCode"
         [IO.File]::WriteAllText($scriptPath, ($lines -join "`n") + "`n", $utf8)
         return $scriptPath
     }
@@ -1876,7 +1927,14 @@ try {
                 size   = $assetSize
             })
         } | ConvertTo-Json -Depth 5 -Compress)
-        $ghMock = New-MockGhScript -Name "gh-$Name" -Body $ghJson -ExitCode 0
+        $refJson = (@{
+            ref    = "refs/tags/v$Version"
+            object = @{
+                type = 'commit'
+                sha  = $commitSha
+            }
+        } | ConvertTo-Json -Depth 5 -Compress)
+        $ghMock = New-MockGhScript -Name "gh-$Name" -Body $ghJson -ExitCode 0 -RefBody $refJson
 
         return [ordered]@{
             Root      = $r
@@ -1987,7 +2045,13 @@ try {
             digest = "sha256:$badShaR6"
             size   = $fxR6.AssetSize
         })
-    } | ConvertTo-Json -Depth 5 -Compress) -ExitCode 0
+    } | ConvertTo-Json -Depth 5 -Compress) -ExitCode 0 -RefBody (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{
+            type = 'commit'
+            sha  = $fxR6.CommitSha
+        }
+    } | ConvertTo-Json -Depth 5 -Compress)
     Invoke-Doctor -Root $fxR6.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghBadHash }
     Want-Status 1
     Want-Contains "release-consistency`tSTALE`t"
@@ -2096,6 +2160,128 @@ try {
     try { $parsedR13 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR13 = $null }
     Assert-Scenario ($null -ne $parsedR13 -and $parsedR13.exit_code -eq 2 -and $parsedR13.ok -eq $false) '-Fix -Release -Json did not emit exit_code=2'
     Report-Scenario 'R13 -Fix combined with -Release -> exit 2'
+
+    # R14: annotated GitHub tag dereference (git/ref/tags/<tag> -> git/tags/<sha> -> commit) -> MATCH, exit 0; >5 hops -> INCOMPLETE
+    Begin-Scenario
+    $fxR14 = New-ReleaseKit 'r14'
+    $tagSha1R14 = '1111111111111111111111111111111111111111'
+    $tagSha2R14 = '2222222222222222222222222222222222222222'
+    $ghRelR14 = (@{
+        tag_name         = 'v1.2.3'
+        target_commitish = 'main'
+        assets           = @(@{
+            name   = 'fixture-1.2.3.tar.gz'
+            digest = "sha256:$($fxR14.AssetSha)"
+            size   = $fxR14.AssetSize
+        })
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghRefR14 = (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{ type = 'tag'; sha = $tagSha1R14 }
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghAnnotatedMockR14 = New-MockGhScript -Name 'gh-r14-annot' -Body $ghRelR14 -RefBody $ghRefR14 -TagObjects @{
+        $tagSha1R14 = @{ Body = (@{ object = @{ type = 'tag'; sha = $tagSha2R14 } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+        $tagSha2R14 = @{ Body = (@{ object = @{ type = 'commit'; sha = $fxR14.CommitSha } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+    }
+    Invoke-Doctor -Root $fxR14.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghAnnotatedMockR14 }
+    Want-Status 0
+    $parsedR14 = $null
+    try { $parsedR14 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR14 = $null }
+    Assert-Scenario ($null -ne $parsedR14 -and $parsedR14.release.verdict -eq 'MATCH' -and $parsedR14.release.surfaces.github_release.status -eq 'MATCH' -and $parsedR14.release.surfaces.github_release.actual -eq "v1.2.3@$($fxR14.CommitSha)") 'annotated tag dereference did not resolve to MATCH'
+
+    # Bounded dereference (>5 hops) -> INCOMPLETE, exit 1
+    $tagLoopObjsR14 = @{}
+    for ($i = 1; $i -le 6; $i++) {
+        $curSha = ("$i" * 40)
+        $nextSha = ("$($i + 1)" * 40)
+        $tagLoopObjsR14[$curSha] = @{ Body = (@{ object = @{ type = 'tag'; sha = $nextSha } } | ConvertTo-Json -Depth 4 -Compress); ExitCode = 0 }
+    }
+    $ghLoopMockR14 = New-MockGhScript -Name 'gh-r14-loop' -Body $ghRelR14 -RefBody $ghRefR14 -TagObjects $tagLoopObjsR14
+    Invoke-Doctor -Root $fxR14.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghLoopMockR14 }
+    Want-Status 1
+    Want-Contains 'github_release=INCOMPLETE'
+    Report-Scenario 'R14 annotated tag dereference -> MATCH, >5 hops -> INCOMPLETE'
+
+    # R15: remote tag ref commit mismatch (local tag + releases/latest tag_name match, target_commitish="main", remote tag points elsewhere) -> STALE, exit 1
+    Begin-Scenario
+    $fxR15 = New-ReleaseKit 'r15'
+    $wrongCommitR15 = 'abcdef0123456789abcdef0123456789abcdef01'
+    $ghRelR15 = (@{
+        tag_name         = 'v1.2.3'
+        target_commitish = 'main'
+        assets           = @(@{
+            name   = 'fixture-1.2.3.tar.gz'
+            digest = "sha256:$($fxR15.AssetSha)"
+            size   = $fxR15.AssetSize
+        })
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghWrongRefR15 = (@{
+        ref    = 'refs/tags/v1.2.3'
+        object = @{ type = 'commit'; sha = $wrongCommitR15 }
+    } | ConvertTo-Json -Depth 5 -Compress)
+    $ghStaleMockR15 = New-MockGhScript -Name 'gh-r15-stale' -Body $ghRelR15 -RefBody $ghWrongRefR15
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghStaleMockR15 }
+    Want-Status 1
+    $parsedR15 = $null
+    try { $parsedR15 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR15 = $null }
+    Assert-Scenario ($null -ne $parsedR15 -and $parsedR15.release.verdict -eq 'STALE' -and $parsedR15.release.surfaces.github_release.status -eq 'STALE' -and $parsedR15.release.surfaces.github_release.expected -eq "v1.2.3@$($fxR15.CommitSha)" -and $parsedR15.release.surfaces.github_release.actual -eq "v1.2.3@$wrongCommitR15") 'remote tag commit mismatch did not emit STALE with expected/actual SHAs'
+
+    # Tag ref 404 -> INCOMPLETE; tag ref network error -> UNAVAILABLE
+    $ghRef404R15 = New-MockGhScript -Name 'gh-r15-404' -Body $ghRelR15 -RefExitCode 1 -RefStderr 'gh: Not Found (HTTP 404)'
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghRef404R15 }
+    Want-Status 1
+    Want-Contains 'github_release=INCOMPLETE'
+
+    $ghRefNetR15 = New-MockGhScript -Name 'gh-r15-net' -Body $ghRelR15 -RefExitCode 1 -RefStderr 'error connecting to api.github.com: network unreachable'
+    Invoke-Doctor -Root $fxR15.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghRefNetR15 }
+    Want-Status 1
+    Want-Contains 'github_release=UNAVAILABLE'
+    Report-Scenario 'R15 remote tag commit mismatch -> STALE; 404 -> INCOMPLETE; network err -> UNAVAILABLE'
+
+    # R16: courier install with NO Engine stamp in -Release -Json -> courier_install: true, fail-closed exit 1
+    Begin-Scenario
+    $fxR16 = New-ReleaseKit 'r16'
+    Remove-Item -LiteralPath (Join-Path $fxR16.Root '.promptkit/.git') -Recurse -Force
+    foreach ($rel in $hostRels) {
+        $hp = Join-Path $fxR16.Root $rel
+        if (Test-Path -LiteralPath $hp -PathType Leaf) {
+            [IO.File]::WriteAllText($hp, "<!-- PROMPTKIT_START -->`n## PromptKit OS`nLite - 6 workflows`n<!-- PROMPTKIT_END -->`n", $utf8)
+        }
+    }
+    Invoke-Doctor -Root $fxR16.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR16.GhMock }
+    Want-Status 1
+    $parsedR16 = $null
+    try { $parsedR16 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR16 = $null }
+    Assert-Scenario ($null -ne $parsedR16) 'R16 output is not valid JSON'
+    if ($null -ne $parsedR16) {
+        Assert-Scenario ($parsedR16.ok -eq $false -and $parsedR16.exit_code -eq 1) 'R16 expected ok=false, exit_code=1'
+        Assert-Scenario ($parsedR16.release.edge_cases.courier_install -eq $true) 'R16 expected courier_install=true when Engine stamp is missing'
+        $verRowR16 = @($parsedR16.checks | Where-Object { $_.scope -eq 'version' }) | Select-Object -First 1
+        Assert-Scenario ($null -ne $verRowR16 -and $verRowR16.status -eq 'PARTIAL(not-a-git-install)') "R16 expected version PARTIAL(not-a-git-install), got $($verRowR16.status)"
+    }
+    Invoke-Doctor -Root $fxR16.Root
+    Want-Status 1
+    Want-Contains "version`tSKIP(no engine stamp)`t"
+    Report-Scenario 'R16 courier install with missing Engine stamp -> courier_install: true, fail-closed exit 1 in -Release'
+
+    # R17: VERSION file leading-v normalization (v1.2.3 -> MATCH, v9.9.9 -> STALE)
+    Begin-Scenario
+    $fxR17 = New-ReleaseKit 'r17'
+    Remove-Item -LiteralPath (Join-Path $fxR17.Root 'package.json') -Force
+    [IO.File]::WriteAllText((Join-Path $fxR17.Root 'VERSION'), "v1.2.3`n", $utf8)
+    Invoke-Doctor -Root $fxR17.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR17.GhMock }
+    Want-Status 0
+    $parsedR17a = $null
+    try { $parsedR17a = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17a = $null }
+    Assert-Scenario ($null -ne $parsedR17a -and $parsedR17a.release.surfaces.package_version.status -eq 'MATCH' -and $parsedR17a.release.surfaces.package_version.actual -eq '1.2.3') 'VERSION v1.2.3 did not normalize to 1.2.3 MATCH'
+
+    [IO.File]::WriteAllText((Join-Path $fxR17.Root 'VERSION'), "v9.9.9`n", $utf8)
+    Invoke-Doctor -Root $fxR17.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR17.GhMock }
+    Want-Status 1
+    $parsedR17b = $null
+    try { $parsedR17b = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17b = $null }
+    Assert-Scenario ($null -ne $parsedR17b -and $parsedR17b.release.surfaces.package_version.status -eq 'STALE' -and $parsedR17b.release.surfaces.package_version.actual -eq '9.9.9') 'VERSION v9.9.9 did not report STALE 9.9.9'
+    Report-Scenario 'R17 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
 
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

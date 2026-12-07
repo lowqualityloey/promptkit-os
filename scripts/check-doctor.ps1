@@ -769,12 +769,19 @@ function Test-LocalManifestAssetHash {
 }
 
 function Check-Version {
+    if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
+        $script:courierInstall = $true
+    }
     if ([string]::IsNullOrEmpty($stampVer) -or [string]::IsNullOrEmpty($stampSha)) {
+        if ($script:courierInstall -and $Release) {
+            $assetCheck = Test-LocalManifestAssetHash
+            Emit 'version' 'PARTIAL(not-a-git-install)' "no .git in engine dir (courier install) and no Engine: <ver> (<sha>) stamp in any installed host directive; git drift and engine identity are unverified ($($assetCheck.Reason))" 'Re-run the installer to stamp the engine identity and use a git-backed install or provide a verified release asset'
+            return
+        }
         Emit 'version' 'SKIP(no engine stamp)' 'no Engine: <ver> (<sha>) stamp in any installed host directive' 'Re-run the installer to stamp the engine identity'
         return
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
-        $script:courierInstall = $true
+    if ($script:courierInstall) {
         if ($Release) {
             $assetCheck = Test-LocalManifestAssetHash
             if ($assetCheck.Verified) {
@@ -1860,6 +1867,8 @@ function Get-ProjectPackageVersion {
             foreach ($line in @(Get-Content -LiteralPath $verFile -ErrorAction Stop)) {
                 $t = ([string]$line).Trim()
                 if (-not [string]::IsNullOrEmpty($t)) {
+                    # Strip a single optional leading 'v' so VERSION "v1.2.3" matches manifest "1.2.3".
+                    $t = $t -replace '^v', ''
                     return [ordered]@{ Source = 'VERSION'; Version = $t }
                 }
             }
@@ -1913,6 +1922,104 @@ function Invoke-GhReadOnlyApi {
         Stdout    = ($stdoutLines -join "`n").Trim()
         Stderr    = ($stderrLines -join "`n").Trim()
     }
+}
+
+function Test-GhNotFoundError {
+    <#
+    .SYNOPSIS
+    Classify a gh stderr/stdout string as a 404 Not Found (rather than auth/network failure).
+    #>
+    param([string]$ErrText)
+    return (($ErrText -match '(?i)\b404\b' -or $ErrText -match '(?i)Not Found') -and
+        $ErrText -notmatch '(?i)(auth|login|token|network|dns|connect|timed out|offline)')
+}
+
+function Invoke-GhGitObjectQuery {
+    <#
+    .SYNOPSIS
+    Query a read-only GitHub Git Data endpoint (git/ref/tags/* or git/tags/*) and extract object.type and object.sha.
+    #>
+    param([string]$Endpoint, [string]$Expected)
+    $res = Invoke-GhReadOnlyApi $Endpoint
+    if (-not $res.Available) {
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' $res.Stderr) }
+    }
+    if ($res.ExitCode -ne 0) {
+        $errText = if (-not [string]::IsNullOrEmpty($res.Stderr)) { $res.Stderr } else { $res.Stdout }
+        $firstErr = ($errText -split "`r?`n")[0]
+        if (Test-GhNotFoundError $errText) {
+            return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub tag ref or object not found at $Endpoint ($firstErr)") }
+        }
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api failed for $Endpoint (exit $($res.ExitCode)): $firstErr") }
+    }
+    try {
+        $doc = [System.Text.Json.JsonDocument]::Parse($res.Stdout)
+        try {
+            $root = $doc.RootElement
+            $objProp = [System.Text.Json.JsonElement]::new()
+            if ($root.ValueKind -ne [System.Text.Json.JsonValueKind]::Object -or
+                -not $root.TryGetProperty('object', [ref]$objProp) -or
+                $objProp.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub response from $Endpoint missing object field") }
+            }
+            $objType = ''
+            $objSha = ''
+            $p = [System.Text.Json.JsonElement]::new()
+            if ($objProp.TryGetProperty('type', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                $objType = $p.GetString().Trim().ToLowerInvariant()
+            }
+            if ($objProp.TryGetProperty('sha', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                $objSha = $p.GetString().Trim().ToLowerInvariant()
+            }
+            if ([string]::IsNullOrEmpty($objType) -or [string]::IsNullOrEmpty($objSha)) {
+                return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'INCOMPLETE' $Expected '' "GitHub response from $Endpoint missing object.type or object.sha") }
+            }
+            return [ordered]@{ Ok = $true; Type = $objType; Sha = $objSha }
+        } finally {
+            $doc.Dispose()
+        }
+    } catch {
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api returned unparseable JSON from ${Endpoint}: $($_.Exception.Message)") }
+    }
+}
+
+function Resolve-GhTagRefCommit {
+    <#
+    .SYNOPSIS
+    Verify remote GitHub tag commit via git/ref/tags/<tag>, dereferencing annotated tags up to 5 hops.
+    #>
+    param([string]$Repo, [string]$Tag, [string]$ManifestCommit)
+    $expectedGh = if (-not [string]::IsNullOrEmpty($ManifestCommit)) { "$Tag@$ManifestCommit" } else { $Tag }
+    $refQuery = Invoke-GhGitObjectQuery -Endpoint "repos/$Repo/git/ref/tags/$Tag" -Expected $expectedGh
+    if (-not $refQuery.Ok) {
+        return $refQuery.Surface
+    }
+    $objType = $refQuery.Type
+    $objSha = $refQuery.Sha
+    $hops = 0
+    while ($objType -eq 'tag' -and $hops -lt 5) {
+        $hops++
+        if ($objSha -notmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') {
+            return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' points to invalid tag object sha '$objSha'"
+        }
+        $tagQuery = Invoke-GhGitObjectQuery -Endpoint "repos/$Repo/git/tags/$objSha" -Expected $expectedGh
+        if (-not $tagQuery.Ok) {
+            return $tagQuery.Surface
+        }
+        $objType = $tagQuery.Type
+        $objSha = $tagQuery.Sha
+    }
+    if ($objType -ne 'commit') {
+        $reason = if ($objType -eq 'tag') { 'exceeded max annotated tag dereference hops (5)' } else { "resolved object.type is '$objType' instead of 'commit'" }
+        return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' unresolvable: $reason"
+    }
+    if ($objSha -notmatch '^[0-9a-f]{40}([0-9a-f]{24})?$') {
+        return New-ReleaseSurface 'INCOMPLETE' $expectedGh $Tag "GitHub tag '$Tag' resolved to non-SHA commit '$objSha'"
+    }
+    if (-not [string]::IsNullOrEmpty($ManifestCommit) -and $objSha -ne $ManifestCommit) {
+        return New-ReleaseSurface 'STALE' $expectedGh "$Tag@$objSha" "remote GitHub tag '$Tag' points to '$objSha' instead of manifest commit_sha '$ManifestCommit'"
+    }
+    return New-ReleaseSurface 'MATCH' $expectedGh "$Tag@$objSha" "latest GitHub release and tag $Tag@$objSha match manifest"
 }
 
 function Check-ReleaseConsistency {
@@ -2059,7 +2166,7 @@ function Check-ReleaseConsistency {
         } elseif ($ghRes.ExitCode -ne 0) {
             $errText = if (-not [string]::IsNullOrEmpty($ghRes.Stderr)) { $ghRes.Stderr } else { $ghRes.Stdout }
             $firstErr = ($errText -split "`r?`n")[0]
-            if ($errText -match '(?i)\b404\b' -and $errText -notmatch '(?i)(auth|login|token|network|dns|connect|timed out|offline)') {
+            if (Test-GhNotFoundError $errText) {
                 $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' "no published GitHub release found for $mRepo ($firstErr)"
             } else {
                 $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' "gh api failed (exit $($ghRes.ExitCode)): $firstErr"
@@ -2070,13 +2177,9 @@ function Check-ReleaseConsistency {
                 try {
                     $ghRoot = $ghDoc.RootElement
                     $ghTag = ''
-                    $ghTarget = ''
                     $tmpProp = [System.Text.Json.JsonElement]::new()
                     if ($ghRoot.TryGetProperty('tag_name', [ref]$tmpProp) -and $tmpProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
                         $ghTag = $tmpProp.GetString().Trim()
-                    }
-                    if ($ghRoot.TryGetProperty('target_commitish', [ref]$tmpProp) -and $tmpProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
-                        $ghTarget = $tmpProp.GetString().Trim().ToLowerInvariant()
                     }
                     if ($ghRoot.TryGetProperty('assets', [ref]$tmpProp) -and $tmpProp.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
                         foreach ($aEl in $tmpProp.EnumerateArray()) {
@@ -2091,12 +2194,13 @@ function Check-ReleaseConsistency {
                     $ghAvailable = $true
                     if ([string]::IsNullOrEmpty($ghTag)) {
                         $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' 'GitHub release response missing tag_name'
+                    } elseif ([string]::IsNullOrEmpty($mTag)) {
+                        $surfGh = New-ReleaseSurface 'INCOMPLETE' '' $ghTag "manifest tag is empty (GitHub latest is $ghTag)"
                     } elseif ($ghTag -ne $mTag) {
                         $surfGh = New-ReleaseSurface 'STALE' $mTag $ghTag "latest GitHub release tag '$ghTag' disagrees with manifest tag '$mTag'"
-                    } elseif ($ghTarget -match '^[0-9a-f]{40}([0-9a-f]{24})?$' -and -not [string]::IsNullOrEmpty($mCommit) -and $ghTarget -ne $mCommit) {
-                        $surfGh = New-ReleaseSurface 'STALE' "$mTag@$mCommit" "$ghTag@$ghTarget" "latest GitHub release target_commitish '$ghTarget' disagrees with manifest commit_sha '$mCommit'"
                     } else {
-                        $surfGh = New-ReleaseSurface 'MATCH' $mTag $ghTag "latest GitHub release $ghTag matches manifest"
+                        # Verify actual remote tag ref commit (never rely on target_commitish alone).
+                        $surfGh = Resolve-GhTagRefCommit -Repo $mRepo -Tag $mTag -ManifestCommit $mCommit
                     }
                 } finally {
                     $ghDoc.Dispose()
