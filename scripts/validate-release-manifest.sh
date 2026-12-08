@@ -509,8 +509,11 @@ json_parse_waiver_object() {
   P_I=$((P_I + 1))
   json_skip_ws
   if [[ "${P_S:P_I:1}" == '}' ]]; then
-    json_fail "each waivers entry must record gate and evidence fields"
-    return 1
+    # An empty entry reaches the per-field diagnostics (exit 1) with an
+    # all-empty record, so both twins report the same gate+field errors.
+    P_I=$((P_I + 1))
+    JSON_WAIVER=$'\x1f\x1f\x1f\x1f\x1f\x1f'
+    return 0
   fi
   while (( P_I < P_N )); do
     json_skip_ws
@@ -659,6 +662,115 @@ json_parse_value() {
   return 0
 }
 
+# Skip a JSON value whose shape the flat schema does not model (object,
+# boolean, null, or a number the flat schema rejects). A wrong-typed
+# `waivers` value is a schema error, not a parse error, so the parser skips
+# it and lets the field diagnostic report it with exit 1 in both twins.
+json_skip_any_value() {
+  local c
+  json_skip_ws
+  c="${P_S:P_I:1}"
+  case "$c" in
+    '"')
+      json_parse_string
+      return $?
+      ;;
+    '[')
+      P_I=$((P_I + 1))
+      json_skip_ws
+      if [[ "${P_S:P_I:1}" == ']' ]]; then
+        P_I=$((P_I + 1))
+        return 0
+      fi
+      while (( P_I < P_N )); do
+        if ! json_skip_any_value; then
+          return 1
+        fi
+        json_skip_ws
+        c="${P_S:P_I:1}"
+        if [[ "$c" == ',' ]]; then
+          P_I=$((P_I + 1))
+          continue
+        fi
+        if [[ "$c" == ']' ]]; then
+          P_I=$((P_I + 1))
+          return 0
+        fi
+        json_fail "expected , or ] while skipping a value"
+        return 1
+      done
+      json_fail "unterminated array while skipping a value"
+      return 1
+      ;;
+    '{')
+      P_I=$((P_I + 1))
+      json_skip_ws
+      if [[ "${P_S:P_I:1}" == '}' ]]; then
+        P_I=$((P_I + 1))
+        return 0
+      fi
+      while (( P_I < P_N )); do
+        json_skip_ws
+        if ! json_parse_string; then
+          return 1
+        fi
+        json_skip_ws
+        if [[ "${P_S:P_I:1}" != ':' ]]; then
+          json_fail "expected : while skipping an object"
+          return 1
+        fi
+        P_I=$((P_I + 1))
+        if ! json_skip_any_value; then
+          return 1
+        fi
+        json_skip_ws
+        c="${P_S:P_I:1}"
+        if [[ "$c" == ',' ]]; then
+          P_I=$((P_I + 1))
+          continue
+        fi
+        if [[ "$c" == '}' ]]; then
+          P_I=$((P_I + 1))
+          return 0
+        fi
+        json_fail "expected , or } while skipping an object"
+        return 1
+      done
+      json_fail "unterminated object while skipping a value"
+      return 1
+      ;;
+    [0-9]|-)
+      while (( P_I < P_N )); do
+        case "${P_S:P_I:1}" in
+          [0-9]|.|e|E|+|-) P_I=$((P_I + 1)) ;;
+          *) break ;;
+        esac
+      done
+      return 0
+      ;;
+    t|f|n)
+      if [[ "${P_S:P_I:4}" == 'true' ]]; then
+        P_I=$((P_I + 4))
+        return 0
+      fi
+      if [[ "${P_S:P_I:5}" == 'false' ]]; then
+        P_I=$((P_I + 5))
+        return 0
+      fi
+      if [[ "${P_S:P_I:4}" == 'null' ]]; then
+        P_I=$((P_I + 4))
+        return 0
+      fi
+      json_fail "invalid JSON literal"
+      return 1
+      ;;
+    *)
+      json_fail "expected a JSON value"
+      return 1
+      ;;
+  esac
+}
+
 json_parse_object() {
   local key type value c
   json_skip_ws
@@ -699,12 +811,18 @@ json_parse_object() {
     P_I=$((P_I + 1))
     if is_waivers_key "$key"; then
       json_skip_ws
-      if [[ "${P_S:P_I:1}" != '[' ]]; then
-        json_fail "waivers must be a JSON array of objects"
-        return 1
-      fi
-      if ! json_parse_waivers_array; then
-        return 1
+      if [[ "${P_S:P_I:1}" == '[' ]]; then
+        if ! json_parse_waivers_array; then
+          return 1
+        fi
+      else
+        # Wrong-typed waivers is a schema error (exit 1), not a parse error
+        # (exit 2): skip the value and let the field diagnostic report it.
+        if ! json_skip_any_value; then
+          return 1
+        fi
+        JSON_TYPE="other"
+        JSON_STR=""
       fi
     else
       if ! json_parse_value; then

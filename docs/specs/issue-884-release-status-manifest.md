@@ -79,7 +79,7 @@ Timestamps must be real calendar instants. For example, `2026-02-30T00:00:00Z` f
 
 ### 3.1 Schema Version 2 Evidence Groups (issue #898)
 
-Version 2 opens exactly four additional keys. They are optional at earlier statuses and conditionally required at publication. A v1 manifest carrying any of them fails with `unknown field`, which keeps historical records valid without rewriting them and makes the version boundary explicit.
+Version 2 opens exactly four additional keys. They are optional except where the rules below require one: the two surface timestamps at `published`, and `approval_recorded_at` when `approved_at == tagged_at`; `waivers` is never required. A v1 manifest carrying any of them fails with `unknown field`, which keeps historical records valid without rewriting them and makes the version boundary explicit.
 
 | Key | Type | Rule |
 | :--- | :--- | :--- |

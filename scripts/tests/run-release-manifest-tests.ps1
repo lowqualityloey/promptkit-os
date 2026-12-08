@@ -774,6 +774,28 @@ $r = Invoke-Validator @('--root', $tree)
 Check "case-distinct waiver gates validate" 0 $r.ExitCode $r.Output
 CheckContains "case-distinct gates are both reported" 'WAIVED_GATES=W1,w1' $r.Output
 
+# 69. A non-array waivers value is a schema error in both twins: exit 1
+# with the field diagnostic, not a JSON parse error (exit 2).
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-not-array'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$d = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
+$d.waivers = @{}
+[IO.File]::WriteAllText($m, (($d | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+$r = Invoke-Validator @('--root', $tree)
+Check "non-array waivers is a schema error" 1 $r.ExitCode $r.Output
+CheckContains "non-array waivers names the field" '|waivers|must be a JSON array of waiver objects|' $r.Output
+
+# 70. An empty waiver entry reaches the per-field diagnostics in both twins.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-empty-entry'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$d = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
+$d.waivers = @([ordered]@{})
+[IO.File]::WriteAllText($m, (($d | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+$r = Invoke-Validator @('--root', $tree)
+Check "empty waiver entry is a schema error" 1 $r.ExitCode $r.Output
+CheckContains "empty waiver entry names the gate field" 'waivers[#1].gate|waiver 1 is missing required field gate' $r.Output
+CheckContains "empty waiver entry names the status field" 'waivers[#1].status|missing required field status' $r.Output
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""

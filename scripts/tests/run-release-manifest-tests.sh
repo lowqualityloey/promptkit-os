@@ -698,6 +698,40 @@ out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "case-distinct waiver gates validate" 0 "$rc" "$out"
 check_contains "case-distinct gates are both reported" "WAIVED_GATES=W1,w1" "$out"
 
+# 69. A non-array `waivers` value is a schema error in both twins: exit 1
+# with the field diagnostic, not a JSON parse error (exit 2).
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-not-array)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = {}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "non-array waivers is a schema error" 1 "$rc" "$out"
+check_contains "non-array waivers names the field" '|waivers|must be a JSON array of waiver objects|' "$out"
+
+# 70. An empty waiver entry reaches the per-field diagnostics in both twins.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-empty-entry)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = [{}]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "empty waiver entry is a schema error" 1 "$rc" "$out"
+check_contains "empty waiver entry names the gate field" 'waivers[#1].gate|waiver 1 is missing required field gate' "$out"
+check_contains "empty waiver entry names the status field" 'waivers[#1].status|missing required field status' "$out"
+
 # 43. Non-canonical label case is ignored identically in both twins (#897).
 # Only canonical `Current release:` / `Shipped:` / `Status:` labels project
 # status; lowercase or uppercase variants are prose, not labels.
