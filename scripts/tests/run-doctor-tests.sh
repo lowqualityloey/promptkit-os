@@ -2303,6 +2303,76 @@ r16() {
     want_contains 'package_version=STALE'
 }
 
+# R17 (#897): a stale visible README Shipped line behind a fresh managed block
+# fails --release and names README.md plus the old value; read-only.
+r17() {
+    local root mock_gh before after
+    root="$(make_release_kit r17)"
+    mock_gh="$TMP/r17-mock-gh"
+    printf '\nShipped: 1.2.2\n' >> "$root/README.md"
+    before="$(snapshot_tree "$root")"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    after="$(snapshot_tree "$root")"
+    want_status 1
+    want_contains $'release-consistency\tSTALE\t'
+    want_contains 'manifest=STALE'
+    want_contains 'README.md'
+    want_contains '1.2.2'
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" '--release mutated the project tree'
+}
+
+# R18 (#897): an existing mandatory surface (README.md) omitted from
+# status_owners fails --release with OWNER_MISSING.
+r18() {
+    local root mock_gh
+    root="$(make_release_kit r18)"
+    mock_gh="$TMP/r18-mock-gh"
+    grep -v '"README.md",' "$root/docs/releases/1.2.3.json" > "$root/docs/releases/1.2.3.json.tmp"
+    mv "$root/docs/releases/1.2.3.json.tmp" "$root/docs/releases/1.2.3.json"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tSTALE\t'
+    want_contains 'OWNER_MISSING|README.md'
+}
+
+# R19 (#897): a registered CHECKLIST with a stale visible line fails; a
+# historical release note and docs/STATE-ARCHIVE with old text stay MATCH.
+r19() {
+    local root mock_gh commit_sha asset_size asset_sha
+    root="$(make_release_kit r19)"
+    mock_gh="$TMP/r19-mock-gh"
+    commit_sha="$(git -C "$root" rev-parse HEAD)"
+    asset_size="$(wc -c < "$root/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+    {
+        printf '# Checklist\n\n'
+        write_release_status_block '1.2.3' 'v1.2.3' "$commit_sha" 'published' "$asset_size" "$asset_sha"
+        printf '\nStatus: SHIPPED 1.2.2\n'
+    } > "$root/CHECKLIST.md"
+    python3 - "$root/docs/releases/1.2.3.json" <<'EOF'
+import json,sys
+p = sys.argv[1]
+d = json.load(open(p))
+if 'CHECKLIST.md' not in d['status_owners']:
+    d['status_owners'].append('CHECKLIST.md')
+json.dump(d, open(p, 'w'), indent=2)
+open(p, 'a').write('\n')
+EOF
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tSTALE\t'
+    want_contains 'CHECKLIST.md'
+
+    # Historical mentions must not fail: old note + archive with stale text stay MATCH.
+    root="$(make_release_kit r19b)"
+    mock_gh="$TMP/r19b-mock-gh"
+    printf '# Release 1.2.2\n\nCurrent release: 1.2.2\nShipped: 1.2.2\n' > "$root/docs/releases/1.2.2.md"
+    printf '# Archive\n\nStatus: PUBLISHED 1.2.2\n' > "$root/docs/STATE-ARCHIVE.md"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+}
+
 run_cases=(
     's1|S1 healthy Balanced install -> all OK, exit 0'
     's2|S2 stale engine + ignored path + diverged projection -> exit 1'
@@ -2404,6 +2474,9 @@ run_cases=(
     'r14|R14 remote tag commit mismatch with target_commitish=main -> STALE, exit 1'
     'r15|R15 courier install missing Engine stamp -> courier_install=true, fail-closed exit 1'
     'r16|R16 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
+    'r17|R17 stale visible README Shipped line behind a fresh block -> STALE naming README + old value'
+    'r18|R18 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
+    'r19|R19 stale CHECKLIST visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

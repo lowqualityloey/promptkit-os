@@ -7,6 +7,18 @@ Reads exactly one consumer manifest (default docs/releases/*.json), validates
 the fixed schema and lifecycle, then verifies that every status_owners Markdown
 file carries a RELEASE-STATUS block whose six fields match the manifest.
 
+Issue #897: README.md, docs/STATE.md, and the active release note
+(docs/releases/<version>.md or v<version>.md) must be registered in
+status_owners when they exist; CHECKLIST/docs-index/PROMPTKIT.md only when
+present and status-projecting. Registered owners are also checked for
+stale visible Current release:/Shipped:/Status: lines outside the managed
+block (plain or bold/italic labels: **Status**:, **Status:**, __X__).
+Visible lines are only enforced once the manifest status is published: a
+candidate/approved/tagged manifest projects an in-flight version while
+owners still name the last published release. The version-agreement and
+unpublished-wording signals are evaluated independently. Historical notes
+and docs/STATE-ARCHIVE.md are never scanned.
+
 Read-only: never writes a file.
 
 .PARAMETER Root
@@ -684,6 +696,94 @@ function Invoke-OwnerAudit {
             Add-Diag "OWNER_FIELD" $Owner $key ("stale value: expected '{0}', found '{1}'" -f $expected, [string]$block[$key]) "regenerate the block with -PrintBlock"
         }
     }
+
+    Invoke-VisibleStatusAudit -Owner $Owner -OwnerPath $ownerPath
+}
+
+function ConvertTo-StatusLabel {
+    param([string]$Text)
+    $s = $Text -replace '^[\s#>\*-]*', ''
+    $s = $s -replace '^(\*\*|__|\*|_)', ''
+    return $s
+}
+function Test-StatusLabelMatch {
+    param([string]$Stripped)
+    return ($Stripped -cmatch '^(Current release|Shipped|Status)(\*\*|__|\*|_)?\s*:')
+}
+function Test-StatusProjectingFile {
+    param([string]$Rel)
+    $path = Join-Path $Root $Rel
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item -or $item.PSIsContainer -or $item.LinkType) { return $false }
+    try {
+        foreach ($line in [System.IO.File]::ReadLines($path)) {
+            $t = ([string]$line).Trim()
+            if ($t.Contains('RELEASE-STATUS:START')) { return $true }
+            $stripped = ConvertTo-StatusLabel $t
+            if (Test-StatusLabelMatch $stripped) { return $true }
+        }
+    } catch { return $false }
+    return $false
+}
+
+function Invoke-VisibleStatusAudit {
+    param([string]$Owner, [string]$OwnerPath)
+    if ([string]::IsNullOrEmpty($versionValue)) { return }
+    # Release-lifecycle gate: a candidate/approved/tagged manifest projects an
+    # in-flight version while owners still name the last published release, so
+    # visible lines are only enforced once the manifest is published.
+    if ($statusValue -ne 'published') { return }
+    try {
+        $lines = @([System.IO.File]::ReadAllLines($OwnerPath))
+    } catch { return }
+    $inBlock = $false
+    foreach ($rawLine in $lines) {
+        $t = ([string]$rawLine).Trim()
+        if ($t -eq '<!-- RELEASE-STATUS:START -->') { $inBlock = $true; continue }
+        if ($t -eq '<!-- RELEASE-STATUS:END -->') { $inBlock = $false; continue }
+        if ($inBlock) { continue }
+        $stripped = ConvertTo-StatusLabel $t
+        if (-not (Test-StatusLabelMatch $stripped)) { continue }
+        $m = [regex]::Matches($stripped, '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?')
+        if ($m.Count -gt 0) {
+            foreach ($hit in $m) {
+                if ($hit.Value -ne $versionValue) {
+                    Add-Diag "OWNER_FIELD" $Owner "visible-status" ("stale visible status line: '{0}' names {1}, manifest version is {2}" -f $t, $hit.Value, $versionValue) "update the visible Current release/Shipped/Status line to $versionValue"
+                    break
+                }
+            }
+        }
+        $lower = $stripped.ToLowerInvariant()
+        if ($lower.Contains('not yet published') -or $lower.Contains('not published') -or $lower.Contains('unpublished')) {
+            Add-Diag "OWNER_FIELD" $Owner "visible-status" ("stale visible status line: '{0}' claims unpublished, manifest status is published" -f $t) "update the visible status line to the published release"
+        }
+    }
+}
+
+function Invoke-MandatorySurfaceAudit {
+    $registeredSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($o in $owners) { [void]$registeredSet.Add([string]$o) }
+    $coreCandidates = @('README.md', 'docs/STATE.md')
+    if (-not [string]::IsNullOrEmpty($versionValue)) {
+        $coreCandidates += ('docs/releases/{0}.md' -f $versionValue)
+        $coreCandidates += ('docs/releases/v{0}.md' -f $versionValue)
+    }
+    foreach ($cand in $coreCandidates) {
+        $p = Join-Path $Root $cand
+        $item = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or $item.PSIsContainer -or $item.LinkType) { continue }
+        if ($registeredSet.Contains($cand)) { continue }
+        Add-Diag "OWNER_MISSING" $cand "-" "mandatory current-status surface exists but is not listed in status_owners" ("add {0} to status_owners with a matching RELEASE-STATUS block" -f $cand)
+    }
+    foreach ($cand in @('CHECKLIST.md', 'docs/CHECKLIST.md', 'docs/README.md', 'docs/index.md', 'PROMPTKIT.md')) {
+        if ($registeredSet.Contains($cand)) { continue }
+        $p = Join-Path $Root $cand
+        $item = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or $item.PSIsContainer -or $item.LinkType) { continue }
+        if (Test-StatusProjectingFile -Rel $cand) {
+            Add-Diag "OWNER_MISSING" $cand "-" "status-projecting surface exists but is not listed in status_owners" ("add {0} to status_owners with a matching RELEASE-STATUS block" -f $cand)
+        }
+    }
 }
 
 function Invoke-UnregisteredOwnerScan {
@@ -759,6 +859,8 @@ function Invoke-UnregisteredOwnerScan {
         Add-Diag "OWNER_UNREGISTERED" $relPath "-" "file contains RELEASE-STATUS:START block but is not listed in status_owners" ("add {0} to status_owners or remove the managed block" -f $relPath)
     }
 }
+
+Invoke-MandatorySurfaceAudit
 
 foreach ($owner in $owners) {
     Invoke-OwnerAudit -Owner $owner
