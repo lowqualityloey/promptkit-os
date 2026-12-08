@@ -2434,6 +2434,23 @@ assert "all gates passed" not in json.dumps(d).lower()
 ' && json_ok=1
     fi
     scenario_check "$json_ok" "waiver --release --json missing WAIVED evidence: $OUT"
+
+    # A non-waived entry is invalid evidence and must not be advertised as
+    # WAIVED by the doctor.
+    python3 - "$root/docs/releases/1.2.3.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["waivers"][0]["status"] = "passed"
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+open(sys.argv[1], "a").write("\n")
+EOF
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    if grep -Fq 'release-waivers' <<< "$OUT"; then
+        scenario_check 0 'doctor advertised a non-waived entry as WAIVED'
+    else
+        scenario_check 1 'non-waived entry is not advertised as WAIVED'
+    fi
 }
 
 run_cases=(

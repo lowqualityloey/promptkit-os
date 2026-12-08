@@ -2464,6 +2464,13 @@ try {
         Assert-Scenario ($parsedR20.release.surfaces.waivers.detail -match 'waived=1') 'waiver detail missing waived=1'
         Assert-Scenario (-not (($script:OUT) -match '(?i)all gates passed')) 'JSON claimed all gates passed despite a waiver'
     }
+    # R21b: a non-waived entry is invalid evidence and must not be advertised
+    # as WAIVED by the doctor.
+    $manifestObjR20['waivers'][0]['status'] = 'passed'
+    [IO.File]::WriteAllText($manifestR20, (($manifestObjR20 | ConvertTo-Json -Depth 8) + "`n"), $utf8)
+    Invoke-Doctor -Root $fxR20.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20.GhMock }
+    Want-Status 1
+    Want-NotContains "release-waivers`tWAIVED`t"
     Report-Scenario 'R21 waived gate -> distinct WAIVED row, never a pass'
 
     # R20 (#897): registered CHECKLIST with stale visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH.

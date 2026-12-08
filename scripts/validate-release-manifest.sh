@@ -493,6 +493,12 @@ json_parse_array() {
 # bounded path. Records are serialized with a unit separator (0x1f), which is
 # rejected inside waiver strings, so the top-level flat model keeps working.
 JSON_WAIVER=""
+# JSON keys are case-sensitive. A case variant is still parsed with the waiver
+# shape so it is rejected later as an unknown top-level key (exit 1) rather
+# than surfacing as a structural parse error (exit 2).
+is_waivers_key() {
+  [[ "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" == "waivers" ]]
+}
 json_parse_waiver_object() {
   local key value c seen="|" w_gate="" w_status="" w_reason="" w_approved_by="" w_approved_at="" w_defer_to="" w_evidence_ref=""
   json_skip_ws
@@ -691,7 +697,7 @@ json_parse_object() {
       return 1
     fi
     P_I=$((P_I + 1))
-    if [[ "$key" == 'waivers' ]]; then
+    if is_waivers_key "$key"; then
       json_skip_ws
       if [[ "${P_S:P_I:1}" != '[' ]]; then
         json_fail "waivers must be a JSON array of objects"

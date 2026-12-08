@@ -628,6 +628,76 @@ out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
 check "published_at before the latest surface fails" 1 "$rc" "$out"
 check_contains "published_at names the completion rule" "published_at|must equal the latest declared publication surface" "$out"
 
+# 65. The waiver list is bounded at 50 gates in both twins.
+for waiver_total in 50 51; do
+  tree="$(copy_tree "$FIXTURES/v2-waiver" "waiver-cap-$waiver_total")"
+  python3 - "$tree/docs/releases/2.0.0.json" "$waiver_total" <<'EOF'
+import json, sys
+path, total = sys.argv[1], int(sys.argv[2])
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = [{
+    "gate": "W%d" % i,
+    "status": "waived",
+    "reason": "deferred verification",
+    "approved_by": "owner",
+    "approved_at": "2026-02-01T01:00:00Z",
+    "defer_to": "2.0.1",
+    "evidence_ref": "docs/plan.md",
+} for i in range(1, total + 1)]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+  out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+  if [ "$waiver_total" -eq 50 ]; then
+    check "50 waivers validate" 0 "$rc" "$out"
+  else
+    check "51 waivers fail" 2 "$rc" "$out"
+    check_contains "waiver cap is named" "waivers may list at most 50 gates" "$out"
+  fi
+done
+
+# 66. Waiver literals are case-sensitive in both twins: "Waived" is not
+# "waived", and HTTPS:// is not the required lowercase https:// scheme.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-case)"
+sed_i 's/"status": "waived"/"status": "Waived"/; s#"evidence_ref": "[^"]*"#"evidence_ref": "HTTPS://example.com/evidence"#' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "case-variant waiver status fails" 1 "$rc" "$out"
+check_contains "case-variant status names the field" 'waivers[W1].status|must be "waived"' "$out"
+check_contains "uppercase evidence scheme fails" 'waivers[W1].evidence_ref|must reference waiver evidence' "$out"
+
+# 67. Top-level JSON keys and waiver field names are case-sensitive.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-top-key-case)"
+sed_i 's/"waivers": \[/"Waivers": [/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "uppercase top-level Waivers fails" 1 "$rc" "$out"
+check_contains "uppercase top-level key is unknown" '|Waivers|unknown field|' "$out"
+
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-field-name-case)"
+sed_i 's/"gate": "W1"/"Gate": "W1"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "uppercase waiver field name fails" 2 "$rc" "$out"
+check_contains "uppercase waiver field is unknown" 'unknown waiver field: Gate' "$out"
+
+# 68. Gate identity is case-sensitive: W1 and w1 are two distinct gates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-gate-case)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import copy, json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+second = copy.deepcopy(d["waivers"][0])
+second["gate"] = "w1"
+d["waivers"].append(second)
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "case-distinct waiver gates validate" 0 "$rc" "$out"
+check_contains "case-distinct gates are both reported" "WAIVED_GATES=W1,w1" "$out"
+
 # 43. Non-canonical label case is ignored identically in both twins (#897).
 # Only canonical `Current release:` / `Shipped:` / `Status:` labels project
 # status; lowercase or uppercase variants are prose, not labels.

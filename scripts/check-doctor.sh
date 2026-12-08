@@ -775,7 +775,7 @@ json_get_waivers() {
     local file="$1"
     case "$JSON_PARSER" in
         jq)
-            jq -r '(.waivers // []) | if type == "array" then .[] | select(type == "object") | [(.gate // ""), (.defer_to // ""), (.reason // ""), (.evidence_ref // "")] | @tsv else empty end' "$file" 2>/dev/null || true
+            jq -r '(.waivers // []) | if type == "array" then .[] | select(type == "object" and ((.status // "") == "waived")) | [(.gate // ""), (.defer_to // ""), (.reason // ""), (.evidence_ref // "")] | @tsv else empty end' "$file" 2>/dev/null || true
             ;;
         python3)
             python3 -c 'import json,sys
@@ -790,6 +790,8 @@ if not isinstance(w,list):
 for item in w:
     if not isinstance(item,dict):
         continue
+    if item.get("status") != "waived":
+        continue
     print("\t".join(str(item.get(k,"") or "").replace("\t"," ").replace("\n"," ") for k in ("gate","defer_to","reason","evidence_ref")))' "$file" 2>/dev/null || true
             ;;
         node)
@@ -798,7 +800,7 @@ try {
   const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
   const w=d && typeof d==="object" && Array.isArray(d.waivers) ? d.waivers : [];
   for (const item of w) {
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== "object" || item.status !== "waived") continue;
     const c=k => String(item[k]===undefined||item[k]===null?"":item[k]).replace(/[\t\r\n]/g," ");
     console.log([c("gate"),c("defer_to"),c("reason"),c("evidence_ref")].join("\t"));
   }

@@ -184,8 +184,10 @@ if ([string]::IsNullOrWhiteSpace($jsonText)) {
     exit 2
 }
 
-$M = @{}
-$MTypes = @{}
+# JSON keys and values are case-sensitive; ordinal dictionaries keep the
+# PowerShell twin exact where a default hashtable is case-insensitive.
+$M = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+$MTypes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 $MWaivers = New-Object System.Collections.Generic.List[object]
 try {
     $doc = [System.Text.Json.JsonDocument]::Parse($jsonText)
@@ -227,12 +229,15 @@ try {
                     # Parse strictly here so the flat type model stays intact.
                     $waiverItems = New-Object System.Collections.Generic.List[object]
                     foreach ($el in $prop.Value.EnumerateArray()) {
+                        if ($waiverItems.Count -ge 50) {
+                            throw "waivers may list at most 50 gates"
+                        }
                         if ($el.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
                             throw "each waivers entry must be a JSON object"
                         }
                         $waiver = [ordered]@{}
                         foreach ($wp in $el.EnumerateObject()) {
-                            if ($wp.Name -notin @('gate', 'status', 'reason', 'approved_by', 'approved_at', 'defer_to', 'evidence_ref')) {
+                            if ($wp.Name -cnotin @('gate', 'status', 'reason', 'approved_by', 'approved_at', 'defer_to', 'evidence_ref')) {
                                 throw "unknown waiver field: $($wp.Name)"
                             }
                             if ($waiver.Contains($wp.Name)) {
@@ -294,7 +299,7 @@ $requiredKeys = @(
     "ci_run_url", "asset_path", "asset_size_bytes", "asset_sha256", "source_url",
     "mirror_url", "status_owners"
 )
-$allowedKeys = @{}
+$allowedKeys = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::Ordinal)
 foreach ($k in $requiredKeys) { $allowedKeys[$k] = $true }
 $schemaVersion = ""
 if ($MTypes.ContainsKey("schema_version") -and $MTypes["schema_version"] -eq "string") {
@@ -435,10 +440,10 @@ function ConvertTo-Utc {
 function Test-EvidenceRef {
     param([string]$Value)
     if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
-    if ($Value -match '^https://[^\s|]+$') { return $true }
-    if ($Value -match '^#[0-9]+$') { return $true }
-    if ($Value -match '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$') { return $true }
-    if ($Value -match '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.md(#[A-Za-z0-9_.:-]+)?$') { return $true }
+    if ($Value -cmatch '^https://[^\s|]+$') { return $true }
+    if ($Value -cmatch '^#[0-9]+$') { return $true }
+    if ($Value -cmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$') { return $true }
+    if ($Value -cmatch '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.md(#[A-Za-z0-9_.:-]+)?$') { return $true }
     return $false
 }
 function Test-CleanWaiverText {
@@ -524,7 +529,7 @@ if ((Get-MType "commit_sha") -eq "string" -and $commitValue -notmatch '^[0-9a-f]
 $statusValue = Get-MString "status"
 $statusValid = $false
 if ((Get-MType "status") -eq "string") {
-    if ($statusValue -in @("candidate", "approved", "tagged", "published")) {
+    if ($statusValue -cin @("candidate", "approved", "tagged", "published")) {
         $statusValid = $true
     } else {
         Add-Diag "MANIFEST_FIELD" $manifestRel "status" "must be candidate, approved, tagged, or published" "use one lifecycle status"
@@ -601,7 +606,7 @@ if ($statusValid) {
         Add-Diag "MANIFEST_FIELD" $manifestRel "created_at" "required for every lifecycle status" "record when the candidate was created"
     }
 
-    switch ($statusValue) {
+    switch -CaseSensitive ($statusValue) {
         "candidate" {
             if ($approvedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "approved_at" "must be empty at candidate" "clear approved_at until approval" }
             if ($taggedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "tagged_at" "must be empty at candidate" "clear tagged_at until tagging" }
@@ -686,13 +691,13 @@ if ($schemaVersion -eq "2" -and $statusValid) {
     $waiverItems = @()
     if ($waiversType -eq "waivers") { $waiverItems = $MWaivers }
 
-    if ($statusValue -eq "candidate") {
+    if ($statusValue -ceq "candidate") {
         if ($approvalRecordedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "approval_recorded_at" "must be empty at candidate" "clear approval_recorded_at until approval" }
         if ($sourcePublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must be empty at candidate" "clear source_published_at until publication" }
         if ($mirrorPublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must be empty at candidate" "clear mirror_published_at until publication" }
         if ($waiverItems.Count -gt 0) { Add-Diag "MANIFEST_FIELD" $manifestRel "waivers" "must be empty at candidate" "record waivers only after the release is approved" }
     }
-    if ($statusValue -in @("approved", "tagged")) {
+    if ($statusValue -cin @("approved", "tagged")) {
         if ($sourcePublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must be empty before publication" "clear source_published_at until publication" }
         if ($mirrorPublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must be empty before publication" "clear mirror_published_at until publication" }
     }
@@ -721,7 +726,7 @@ if ($schemaVersion -eq "2" -and $statusValid) {
 
     # Publication surfaces. mirror_url is a downstream replica of source_url,
     # so a mirror timestamp may follow the source timestamp but never precede it.
-    if ($statusValue -eq "published") {
+    if ($statusValue -ceq "published") {
         if ($sourceUrl -ne "" -and $sourcePublishedAt -eq "") {
             Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "required at published when source_url is recorded" "record when the source surface went live"
         }
@@ -765,7 +770,7 @@ if ($schemaVersion -eq "2" -and $statusValid) {
     # Structured waivers. Every field is required; status must be exactly
     # waived; gates are unique; defer_to must be a later semantic version.
     $waiverIndex = 0
-    $seenWaivers = @{}
+    $seenWaivers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($w in $waiverItems) {
         $waiverIndex++
         $wGate = if ($w.Contains("gate")) { [string]$w["gate"] } else { "" }
@@ -783,15 +788,13 @@ if ($schemaVersion -eq "2" -and $statusValid) {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.gate" "invalid gate name: $wGate" "use letters, digits, dot, colon, underscore, or hyphen (max 64)"
         }
         if ($wGate -ne "") {
-            if ($seenWaivers.ContainsKey($wGate)) {
+            if (-not $seenWaivers.Add($wGate)) {
                 Add-Diag "MANIFEST_FIELD" $manifestRel "$label.gate" "duplicate waiver gate: $wGate" "list each waived gate once"
-            } else {
-                $seenWaivers[$wGate] = $true
             }
         }
         if ($wStatus -eq "") {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.status" "missing required field status" 'set status to "waived"'
-        } elseif ($wStatus -ne "waived") {
+        } elseif ($wStatus -cne "waived") {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.status" ('must be "waived", not "' + $wStatus + '" (a waiver is not a passed gate)') 'set status to "waived" or remove the gate from waivers'
         }
         if ($wReason -eq "") {

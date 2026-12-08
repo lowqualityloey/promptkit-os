@@ -751,7 +751,10 @@ function Read-ReleaseWaivers {
                 if ($el.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { continue }
                 $gate = ''
                 $deferTo = ''
+                $wStatus = ''
                 $p = [System.Text.Json.JsonElement]::new()
+                if ($el.TryGetProperty('status', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $wStatus = $p.GetString() }
+                if ($wStatus -cne 'waived') { continue }
                 if ($el.TryGetProperty('gate', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $gate = $p.GetString() }
                 if ($el.TryGetProperty('defer_to', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $deferTo = $p.GetString() }
                 if ([string]::IsNullOrWhiteSpace($gate)) { continue }

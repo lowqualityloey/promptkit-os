@@ -78,6 +78,7 @@ function Remove-FixtureLine([string]$Path, [string]$Pattern) {
 }
 
 $TmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('pk-release-manifest-' + [guid]::NewGuid().ToString('N'))
+$utf8 = New-Object System.Text.UTF8Encoding($false)
 New-Item -ItemType Directory -Path $TmpRoot -Force | Out-Null
 
 function New-Tree([string]$Fixture, [string]$Name) {
@@ -710,6 +711,68 @@ Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"published_at"
 $r = Invoke-Validator @('--root', $tree, '-PrintBlock')
 Check "published_at before the latest surface fails" 1 $r.ExitCode $r.Output
 CheckContains "published_at names the completion rule" 'published_at|must equal the latest declared publication surface' $r.Output
+
+# 65. The waiver list is bounded at 50 gates in both twins.
+foreach ($total in 50, 51) {
+    $tree = New-Tree (Join-Path $Fixtures 'v2-waiver') "waiver-cap-$total"
+    $m = Join-Path $tree 'docs/releases/2.0.0.json'
+    $d = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
+    $d.waivers = @(1..$total | ForEach-Object {
+            [ordered]@{
+                gate         = "W$_"
+                status       = 'waived'
+                reason       = 'deferred verification'
+                approved_by  = 'owner'
+                approved_at  = '2026-02-01T01:00:00Z'
+                defer_to     = '2.0.1'
+                evidence_ref = 'docs/plan.md'
+            }
+        })
+    [IO.File]::WriteAllText($m, (($d | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+    $r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+    if ($total -eq 50) {
+        Check "50 waivers validate" 0 $r.ExitCode $r.Output
+    } else {
+        Check "51 waivers fail" 2 $r.ExitCode $r.Output
+        CheckContains "waiver cap is named" 'waivers may list at most 50 gates' $r.Output
+    }
+}
+
+# 66. Waiver literals are case-sensitive in both twins: "Waived" is not
+# "waived", and HTTPS:// is not the required lowercase https:// scheme.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-case'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"status": "waived"' '"status": "Waived"'
+Replace-FixtureText $m '"evidence_ref": "docs/releases/2.0.0-publication-plan.md#4-gate-1"' '"evidence_ref": "HTTPS://example.com/evidence"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "case-variant waiver status fails" 1 $r.ExitCode $r.Output
+CheckContains "case-variant status names the field" 'waivers[W1].status|must be "waived"' $r.Output
+CheckContains "uppercase evidence scheme fails" 'waivers[W1].evidence_ref|must reference waiver evidence' $r.Output
+
+# 67. Top-level JSON keys and waiver field names are case-sensitive.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-top-key-case'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"waivers": [' '"Waivers": ['
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "uppercase top-level Waivers fails" 1 $r.ExitCode $r.Output
+CheckContains "uppercase top-level key is unknown" '|Waivers|unknown field|' $r.Output
+
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-field-name-case'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"gate": "W1"' '"Gate": "W1"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "uppercase waiver field name fails" 2 $r.ExitCode $r.Output
+CheckContains "uppercase waiver field is unknown" 'unknown waiver field: Gate' $r.Output
+
+# 68. Gate identity is case-sensitive: W1 and w1 are two distinct gates.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-gate-case'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$d = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
+$second = $d.waivers[0] | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+$second.gate = 'w1'
+$d.waivers = @($d.waivers + $second)
+[IO.File]::WriteAllText($m, (($d | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+$r = Invoke-Validator @('--root', $tree)
+Check "case-distinct waiver gates validate" 0 $r.ExitCode $r.Output
+CheckContains "case-distinct gates are both reported" 'WAIVED_GATES=W1,w1' $r.Output
 
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
