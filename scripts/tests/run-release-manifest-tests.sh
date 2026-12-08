@@ -765,6 +765,19 @@ out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "waivers at candidate fail" 1 "$rc" "$out"
 check_contains "candidate waiver names the field" '|waivers|must be empty at candidate|' "$out"
 
+# 73. A waiver approved at the release approval instant validates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-at-approval)"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "waiver at approval instant validates" 0 "$rc" "$out"
+check_contains "waiver at approval instant is counted" "WAIVERS=1" "$out"
+
+# 74. A waiver approved after release approval is rejected as retrospective.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-after-approval)"
+sed_i 's/^      "approved_at": "2026-02-01T01:00:00Z"/      "approved_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver after approval fails" 1 "$rc" "$out"
+check_contains "retrospective waiver names gate and field" 'waivers[W1].approved_at|must not be later than manifest approved_at' "$out"
+
 # 43. Non-canonical label case is ignored identically in both twins (#897).
 # Only canonical `Current release:` / `Shipped:` / `Status:` labels project
 # status; lowercase or uppercase variants are prose, not labels.

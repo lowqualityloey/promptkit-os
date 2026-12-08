@@ -821,6 +821,19 @@ $r = Invoke-Validator @('--root', $tree)
 Check "waivers at candidate fail" 1 $r.ExitCode $r.Output
 CheckContains "candidate waiver names the field" '|waivers|must be empty at candidate|' $r.Output
 
+# 73. A waiver approved at the release approval instant validates.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-at-approval'
+$r = Invoke-Validator @('--root', $tree)
+Check "waiver at approval instant validates" 0 $r.ExitCode $r.Output
+CheckContains "waiver at approval instant is counted" 'WAIVERS=1' $r.Output
+
+# 74. A waiver approved after release approval is rejected as retrospective.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-after-approval'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '      "approved_at": "2026-02-01T01:00:00Z"' '      "approved_at": "2026-02-01T02:00:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "waiver after approval fails" 1 $r.ExitCode $r.Output
+CheckContains "retrospective waiver names gate and field" 'waivers[W1].approved_at|must not be later than manifest approved_at' $r.Output
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""

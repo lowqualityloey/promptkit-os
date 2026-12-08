@@ -768,7 +768,8 @@ if ($schemaVersion -eq "2" -and $statusValid) {
     }
 
     # Structured waivers. Every field is required; status must be exactly
-    # waived; gates are unique; defer_to must be a later semantic version.
+    # waived; gates are unique; defer_to must be a later semantic version;
+    # waiver approved_at must not be later than manifest approved_at.
     $waiverIndex = 0
     $seenWaivers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($w in $waiverItems) {
@@ -809,6 +810,9 @@ if ($schemaVersion -eq "2" -and $statusValid) {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
         } elseif ($createdAt -ne "" -and (Test-UtcTimestamp $createdAt) -and (ConvertTo-Utc $wApprovedAt) -lt (ConvertTo-Utc $createdAt)) {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" "must not precede created_at" "correct the waiver approval timestamp"
+        }
+        if ($wApprovedAt -ne "" -and (Test-UtcTimestamp $wApprovedAt) -and $approvedAt -ne "" -and (Test-UtcTimestamp $approvedAt) -and (ConvertTo-Utc $wApprovedAt) -gt (ConvertTo-Utc $approvedAt)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" ("must not be later than manifest approved_at $approvedAt (a waiver approved after release approval cannot pass as a release-time waiver)") "approve the waiver at or before release approval, or record it against a later release"
         }
         if ($wDeferTo -eq "") {
             Add-Diag "MANIFEST_FIELD" $manifestRel "$label.defer_to" "missing required field defer_to" "name the later version that will verify the waived gate"

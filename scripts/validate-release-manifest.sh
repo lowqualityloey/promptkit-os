@@ -18,7 +18,8 @@
 # `approval_recorded_at`, `source_published_at`, and `mirror_published_at`.
 #   - waivers: structured WAIVED gates (never converted to passed), each with
 #     gate/status=waived/reason/approved_by/approved_at/defer_to/evidence_ref;
-#     defer_to must be strictly greater than version.
+#     defer_to must be strictly greater than version, and waiver approved_at
+#     must not be later than manifest approved_at once the release is approved.
 #   - approval_recorded_at: when approved_at == tagged_at, v2 requires this
 #     field to equal approved_at, so the same recorded event is explicit and a
 #     backfilled approved_at cannot masquerade as an observed approval time.
@@ -1357,7 +1358,8 @@ if [[ "$SCHEMA_VERSION" == "2" && "$STATUS_VALID" == "1" ]]; then
   fi
 
   # Structured waivers. Every field is required; status must be exactly
-  # waived; gates are unique; defer_to must be a later semantic version.
+  # waived; gates are unique; defer_to must be a later semantic version;
+  # waiver approved_at must not be later than manifest approved_at.
   SEEN_WAIVERS="|"
   if [[ -n "$MV_waivers" ]]; then
     WAIVER_INDEX=0
@@ -1395,6 +1397,9 @@ if [[ "$SCHEMA_VERSION" == "2" && "$STATUS_VALID" == "1" ]]; then
         add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$local_gate_label.approved_at" "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
       elif [[ -n "$MV_created_at" ]] && is_utc_timestamp "$MV_created_at" && [[ "$w_approved_at" < "$MV_created_at" ]]; then
         add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$local_gate_label.approved_at" "must not precede created_at" "correct the waiver approval timestamp"
+      fi
+      if [[ -n "$w_approved_at" ]] && is_utc_timestamp "$w_approved_at" && [[ -n "$MV_approved_at" ]] && is_utc_timestamp "$MV_approved_at" && [[ "$w_approved_at" > "$MV_approved_at" ]]; then
+        add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$local_gate_label.approved_at" "must not be later than manifest approved_at $MV_approved_at (a waiver approved after release approval cannot pass as a release-time waiver)" "approve the waiver at or before release approval, or record it against a later release"
       fi
       if [[ -z "$w_defer_to" ]]; then
         add_diag "MANIFEST_FIELD" "$MANIFEST_REL" "$local_gate_label.defer_to" "missing required field defer_to" "name the later version that will verify the waived gate"
