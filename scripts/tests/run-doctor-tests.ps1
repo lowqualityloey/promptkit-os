@@ -2381,6 +2381,55 @@ try {
     try { $parsedR17b = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR17b = $null }
     Assert-Scenario ($null -ne $parsedR17b -and $parsedR17b.release.surfaces.package_version.status -eq 'STALE' -and $parsedR17b.release.surfaces.package_version.actual -eq '9.9.9') 'VERSION v9.9.9 did not report STALE 9.9.9'
     Report-Scenario 'R17 VERSION leading-v normalization -> v1.2.3 MATCH, v9.9.9 STALE'
+
+    # R18 (#897): stale visible README Shipped line behind a fresh block -> STALE naming README + old value.
+    Begin-Scenario
+    $fxR18 = New-ReleaseKit 'r18'
+    [IO.File]::AppendAllText((Join-Path $fxR18.Root 'README.md'), "`nShipped: 1.2.2`n", $utf8)
+    Invoke-Doctor -Root $fxR18.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR18.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'manifest=STALE'
+    Want-Contains 'README.md'
+    Want-Contains '1.2.2'
+    Report-Scenario 'R18 stale visible README Shipped line behind a fresh block -> STALE naming README + old value'
+
+    # R19 (#897): mandatory README.md omitted from status_owners -> STALE with OWNER_MISSING.
+    Begin-Scenario
+    $fxR19 = New-ReleaseKit 'r19'
+    $manifestR19 = Join-Path $fxR19.Root 'docs/releases/1.2.3.json'
+    $manifestTextR19 = [System.IO.File]::ReadAllText($manifestR19)
+    $manifestTextR19 = [regex]::Replace($manifestTextR19, '(?m)^\s*"README\.md",\r?$', '')
+    [IO.File]::WriteAllText($manifestR19, $manifestTextR19, $utf8)
+    Invoke-Doctor -Root $fxR19.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR19.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'OWNER_MISSING|README.md'
+    Report-Scenario 'R19 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
+
+    # R20 (#897): registered CHECKLIST with stale visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH.
+    Begin-Scenario
+    $fxR20 = New-ReleaseKit 'r20'
+    $blockR20 = Write-ReleaseStatusBlock -Version '1.2.3' -Tag 'v1.2.3' -Commit $fxR20.CommitSha -Status 'published' -AssetSize $fxR20.AssetSize -AssetSha $fxR20.AssetSha
+    [IO.File]::WriteAllText((Join-Path $fxR20.Root 'CHECKLIST.md'), "# Checklist`n`n$blockR20`nStatus: SHIPPED 1.2.2`n", $utf8)
+    $manifestR20 = Join-Path $fxR20.Root 'docs/releases/1.2.3.json'
+    $parsedManifestR20 = [System.IO.File]::ReadAllText($manifestR20) | ConvertFrom-Json
+    $parsedManifestR20.status_owners += @('CHECKLIST.md')
+    [IO.File]::WriteAllText($manifestR20, ($parsedManifestR20 | ConvertTo-Json -Depth 5) + "`n", $utf8)
+    Invoke-Doctor -Root $fxR20.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20.GhMock }
+    Want-Status 1
+    Want-Contains "release-consistency`tSTALE`t"
+    Want-Contains 'CHECKLIST.md'
+    Report-Scenario 'R20 stale CHECKLIST visible line -> STALE naming CHECKLIST'
+
+    Begin-Scenario
+    $fxR20b = New-ReleaseKit 'r20b'
+    [IO.File]::WriteAllText((Join-Path $fxR20b.Root 'docs/releases/1.2.2.md'), "# Release 1.2.2`n`nCurrent release: 1.2.2`nShipped: 1.2.2`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $fxR20b.Root 'docs/STATE-ARCHIVE.md'), "# Archive`n`nStatus: PUBLISHED 1.2.2`n", $utf8)
+    Invoke-Doctor -Root $fxR20b.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20b.GhMock }
+    Want-Status 0
+    Want-Contains "release-consistency`tMATCH`t"
+    Report-Scenario 'R20b historical note + STATE-ARCHIVE with old text stay MATCH'
     }
 
 } finally {

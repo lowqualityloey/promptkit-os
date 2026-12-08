@@ -349,6 +349,77 @@ out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
 check "skipped dirs, symlinks, and inline mentions validate cleanly" 0 "$rc" "$out"
 check_not_contains "no OWNER_UNREGISTERED on skipped/symlink/inline" "OWNER_UNREGISTERED|" "$out"
 
+# 33. A stale visible Shipped:/Current release: line behind a fresh block fails (#897).
+tree="$(copy_tree "$FIXTURES/valid" visible-readme-stale)"
+printf '\nCurrent release: 1.2.2\nShipped: 1.2.2\n' >> "$tree/README.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "stale visible README line fails" 1 "$rc" "$out"
+check_contains "stale visible line names README and old value" "OWNER_FIELD|README.md|visible-status|" "$out"
+check_contains "stale visible line names the old version" "names 1.2.2, manifest version is 1.2.3" "$out"
+
+# 34. A stale STATE Status line outside the block fails (#897).
+tree="$(copy_tree "$FIXTURES/valid" visible-state-stale)"
+state_body="$(cat "$tree/docs/STATE.md")"
+printf 'Status: PUBLISHED 1.2.2\n\n%s\n' "$state_body" > "$tree/docs/STATE.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "stale visible STATE Status line fails" 1 "$rc" "$out"
+check_contains "stale STATE line names file and value" "OWNER_FIELD|docs/STATE.md|visible-status|" "$out"
+
+# 35. A stale release-note visible status fails (#897).
+tree="$(copy_tree "$FIXTURES/valid" visible-note-stale)"
+printf '\nStatus: SHIPPED 1.2.2\n' >> "$tree/docs/releases/v1.2.3.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "stale visible release-note line fails" 1 "$rc" "$out"
+check_contains "stale note line names file" "OWNER_FIELD|docs/releases/v1.2.3.md|visible-status|" "$out"
+
+# 36. An existing mandatory surface omitted from status_owners fails (#897).
+tree="$(copy_tree "$FIXTURES/valid" mandatory-omitted)"
+sed_i 's/"README.md", //' "$tree/docs/releases/1.2.3.json"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "omitted mandatory README fails" 1 "$rc" "$out"
+check_contains "omitted README emits OWNER_MISSING" "OWNER_MISSING|README.md|-|mandatory current-status surface exists but is not listed in status_owners|" "$out"
+
+# 37a. A status-projecting CHECKLIST/docs-index/PROMPTKIT surface must be registered (#897).
+tree="$(copy_tree "$FIXTURES/valid" conditional-missing)"
+printf '# Checklist\n\nStatus: 1.2.2\n' > "$tree/CHECKLIST.md"
+printf '# Docs index\n\nCurrent release: 1.2.2\n' > "$tree/docs/index.md"
+printf 'profile: balanced\n\nShipped: 1.2.2\n' > "$tree/PROMPTKIT.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "unregistered status-projecting surfaces fail" 1 "$rc" "$out"
+check_contains "CHECKLIST omission is named" "OWNER_MISSING|CHECKLIST.md|-|status-projecting surface exists" "$out"
+check_contains "docs index omission is named" "OWNER_MISSING|docs/index.md|-|status-projecting surface exists" "$out"
+check_contains "PROMPTKIT omission is named" "OWNER_MISSING|PROMPTKIT.md|-|status-projecting surface exists" "$out"
+
+# 37b. Conditional surfaces without status content do not force registration (#897).
+tree="$(copy_tree "$FIXTURES/valid" conditional-quiet)"
+printf '# Checklist\n\nNo release status here.\n' > "$tree/CHECKLIST.md"
+printf 'profile: balanced\n' > "$tree/PROMPTKIT.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "quiet conditional surfaces validate cleanly" 0 "$rc" "$out"
+
+# 38. Historical mentions stay green: old release note + STATE-ARCHIVE are unscanned (#897).
+tree="$(copy_tree "$FIXTURES/valid" historical-negative)"
+printf '# Release 1.2.2\n\nCurrent release: 1.2.2\nShipped: 1.2.2\nStatus: PUBLISHED 1.2.2\n' > "$tree/docs/releases/1.2.2.md"
+printf '# Archive\n\nStatus: PUBLISHED 1.2.2\nShipped: 1.2.2\n' > "$tree/docs/STATE-ARCHIVE.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "historical mentions validate cleanly" 0 "$rc" "$out"
+check_not_contains "no visible-status diagnostic on historical files" "visible-status" "$out"
+
+# 39. Visible lines agreeing with the manifest pass; validation stays read-only (#897).
+tree="$(copy_tree "$FIXTURES/valid" visible-clean)"
+printf '\nCurrent release: 1.2.3\nShipped: 1.2.3\n' >> "$tree/README.md"
+state_clean="$(cat "$tree/docs/STATE.md")"
+printf 'Status: PUBLISHED 1.2.3\n\n%s\n' "$state_clean" > "$tree/docs/STATE.md"
+before="$(tree_checksum "$tree")"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "matching visible lines validate" 0 "$rc" "$out"
+after="$(tree_checksum "$tree")"
+if [ "$before" = "$after" ]; then
+  pass "visible-line validation leaves the fixture byte-identical"
+else
+  fail "visible-line validation modified the fixture"
+fi
+
 echo ""
 echo "Passed: $PASS | Failed: $FAIL | Skipped: $SKIP"
 if [ "$FAIL" -gt 0 ]; then

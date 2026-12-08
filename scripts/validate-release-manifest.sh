@@ -2,6 +2,13 @@
 # validate-release-manifest.sh - validate a consumer release-status manifest
 # and every current-status owner block that projects it.
 #
+# Issue #897: README.md, docs/STATE.md, and the active release note
+# (docs/releases/<version>.md or v<version>.md) must be registered in
+# status_owners when they exist; CHECKLIST/docs-index/PROMPTKIT.md only when
+# present and status-projecting. Registered owners are also checked for
+# stale visible Current release:/Shipped:/Status: lines outside the managed
+# block. Historical notes and docs/STATE-ARCHIVE.md are never scanned.
+#
 # Usage:
 #   bash scripts/validate-release-manifest.sh [--root PATH] [--manifest PATH]
 #   bash scripts/validate-release-manifest.sh [--root PATH] --print-block
@@ -860,6 +867,113 @@ trim_space() {
   printf '%s' "$s"
 }
 
+# --- Issue #897: visible current-status lines outside the managed block -----
+# A fresh RELEASE-STATUS block must not hide a stale visible line. Only three
+# bounded labels are checked (Current release: / Shipped: / Status:) after
+# stripping leading Markdown markers (#, >, -, *, bold). Any semantic-version
+# token disagreeing with the manifest version fails; a Status line claiming
+# unpublished while the manifest is published fails. Historical mentions in
+# non-owner files (older release notes, docs/STATE-ARCHIVE.md) are never
+# scanned: only registered status_owners are read.
+audit_visible_status_lines() {
+  local owner="$1" owner_path="$2"
+  local expected_version="$VERSION_VALUE" expected_status="$STATUS_VALUE"
+  local line t stripped versions tok lower
+  local in_b=0
+  [[ -n "$expected_version" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    t="$(trim_space "$line")"
+    if [[ "$t" == '<!-- RELEASE-STATUS:START -->' ]]; then in_b=1; continue; fi
+    if [[ "$t" == '<!-- RELEASE-STATUS:END -->' ]]; then in_b=0; continue; fi
+    (( in_b == 1 )) && continue
+    stripped="$(printf '%s' "$t" | sed -e 's/^[[:space:]#>*-]*//' -e 's/^\*\*//' -e 's/^__//')"
+    case "$stripped" in
+      'Current release:'*|'Shipped:'*|'Status:'*) ;;
+      *) continue ;;
+    esac
+    versions="$(printf '%s' "$stripped" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' || true)"
+    if [[ -n "$versions" ]]; then
+      while IFS= read -r tok; do
+        [[ -z "$tok" ]] && continue
+        if [[ "$tok" != "$expected_version" ]]; then
+          add_diag "OWNER_FIELD" "$owner" "visible-status" "stale visible status line: '$t' names $tok, manifest version is $expected_version" "update the visible Current release/Shipped/Status line to $expected_version"
+          break
+        fi
+      done <<< "$versions"
+    else
+      lower="$(printf '%s' "$stripped" | tr '[:upper:]' '[:lower:]')"
+      case "$lower" in
+        *'not published'*|*'unpublished'*|*'not yet published'*)
+          if [[ "$expected_status" == "published" ]]; then
+            add_diag "OWNER_FIELD" "$owner" "visible-status" "stale visible status line: '$t' claims unpublished, manifest status is published" "update the visible status line to the published release"
+          fi
+          ;;
+      esac
+    fi
+  done < "$owner_path"
+}
+
+# --- Issue #897: mandatory core current-status surfaces ----------------------
+# README.md, docs/STATE.md, and the active release note
+# (docs/releases/<version>.md or docs/releases/v<version>.md) must be
+# registered in status_owners when the file exists. CHECKLIST.md,
+# docs/CHECKLIST.md, docs/README.md, docs/index.md, and PROMPTKIT.md are
+# required only when present AND projecting status (carrying a
+# RELEASE-STATUS block or a visible current-status line). Consumer-specific
+# docs (e.g. AUTOFISH.md) are never hardcoded: list them in status_owners.
+# Historical notes and docs/STATE-ARCHIVE.md are never mandatory.
+owner_is_registered() {
+  local want="$1"
+  case "$seen_owners" in
+    *"|$want|"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+file_projects_status() {
+  local rel="$1"
+  local path="$ROOT/$rel" line t stripped
+  [[ -f "$path" && ! -L "$path" && -r "$path" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    t="$(trim_space "$line")"
+    case "$t" in
+      *'RELEASE-STATUS:START'*) return 0 ;;
+    esac
+    stripped="$(printf '%s' "$t" | sed -e 's/^[[:space:]#>*-]*//' -e 's/^\*\*//' -e 's/^__//')"
+    case "$stripped" in
+      'Current release:'*|'Shipped:'*|'Status:'*) return 0 ;;
+    esac
+  done < "$path"
+  return 1
+}
+
+check_mandatory_surfaces() {
+  local ver="$VERSION_VALUE" cand
+  local core_candidates=("README.md" "docs/STATE.md")
+  if [[ -n "$ver" ]]; then
+    core_candidates+=("docs/releases/$ver.md" "docs/releases/v$ver.md")
+  fi
+  for cand in "${core_candidates[@]}"; do
+    if [[ -f "$ROOT/$cand" && ! -L "$ROOT/$cand" ]]; then
+      if ! owner_is_registered "$cand"; then
+        add_diag "OWNER_MISSING" "$cand" "-" "mandatory current-status surface exists but is not listed in status_owners" "add $cand to status_owners with a matching RELEASE-STATUS block"
+      fi
+    fi
+  done
+  local cond_candidates=("CHECKLIST.md" "docs/CHECKLIST.md" "docs/README.md" "docs/index.md" "PROMPTKIT.md")
+  for cand in "${cond_candidates[@]}"; do
+    if [[ -f "$ROOT/$cand" && ! -L "$ROOT/$cand" ]]; then
+      if ! owner_is_registered "$cand"; then
+        if file_projects_status "$cand"; then
+          add_diag "OWNER_MISSING" "$cand" "-" "status-projecting surface exists but is not listed in status_owners" "add $cand to status_owners with a matching RELEASE-STATUS block"
+        fi
+      fi
+    fi
+  done
+}
+
 audit_owner() {
   local owner="$1" owner_path dir resolved_dir line t key value in_block blocks start_seen end_seen
   local blk_version="" blk_tag="" blk_commit="" blk_status="" blk_asset_size_bytes="" blk_asset_sha256=""
@@ -1006,6 +1120,8 @@ audit_owner() {
       add_diag "OWNER_FIELD" "$owner" "$key" "stale value: expected '$expected', found '$found_val'" "regenerate the block with --print-block"
     fi
   done
+
+  audit_visible_status_lines "$owner" "$owner_path"
 }
 
 file_has_release_status_start() {
@@ -1072,6 +1188,8 @@ scan_unregistered_owners() {
     done
   fi
 }
+
+check_mandatory_surfaces
 
 if (( ${#OWNERS[@]} > 0 )); then
   for owner in "${OWNERS[@]}"; do

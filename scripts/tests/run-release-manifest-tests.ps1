@@ -400,6 +400,84 @@ $r = Invoke-Validator @('--root', $tree)
 Check "ignored directories and symlinks pass" 0 $r.ExitCode $r.Output
 CheckNotContains "ignored directories emit no OWNER_UNREGISTERED" "OWNER_UNREGISTERED|" $r.Output
 
+# 33. A stale visible Shipped:/Current release: line behind a fresh block fails (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'visible-readme-stale'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`nCurrent release: 1.2.2`nShipped: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "stale visible README line fails" 1 $r.ExitCode $r.Output
+CheckContains "stale visible line names README and old value" "OWNER_FIELD|README.md|visible-status|" $r.Output
+CheckContains "stale visible line names the old version" "names 1.2.2, manifest version is 1.2.3" $r.Output
+
+# 34. A stale STATE Status line outside the block fails (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'visible-state-stale'
+$stateFile = Join-Path $tree 'docs/STATE.md'
+$stateBody = [System.IO.File]::ReadAllText($stateFile)
+Set-FixtureText $stateFile (("Status: PUBLISHED 1.2.2`n`n") + $stateBody)
+$r = Invoke-Validator @('--root', $tree)
+Check "stale visible STATE Status line fails" 1 $r.ExitCode $r.Output
+CheckContains "stale STATE line names file and value" "OWNER_FIELD|docs/STATE.md|visible-status|" $r.Output
+
+# 35. A stale release-note visible status fails (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'visible-note-stale'
+Add-Content -LiteralPath (Join-Path $tree 'docs/releases/v1.2.3.md') ("`nStatus: SHIPPED 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "stale visible release-note line fails" 1 $r.ExitCode $r.Output
+CheckContains "stale note line names file" "OWNER_FIELD|docs/releases/v1.2.3.md|visible-status|" $r.Output
+
+# 36. An existing mandatory surface omitted from status_owners fails (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'mandatory-omitted'
+$manifestFile = Join-Path $tree 'docs/releases/1.2.3.json'
+$manifestText = [System.IO.File]::ReadAllText($manifestFile)
+$manifestText = $manifestText -replace '"README\.md", ?', ''
+Set-FixtureText $manifestFile $manifestText
+$r = Invoke-Validator @('--root', $tree)
+Check "omitted mandatory README fails" 1 $r.ExitCode $r.Output
+CheckContains "omitted README emits OWNER_MISSING" "OWNER_MISSING|README.md|-|mandatory current-status surface exists but is not listed in status_owners|" $r.Output
+
+# 37a. Status-projecting CHECKLIST/docs-index/PROMPTKIT surfaces must be registered (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'conditional-missing'
+Set-FixtureText (Join-Path $tree 'CHECKLIST.md') ("# Checklist`n`nStatus: 1.2.2`n")
+Set-FixtureText (Join-Path $tree 'docs/index.md') ("# Docs index`n`nCurrent release: 1.2.2`n")
+Set-FixtureText (Join-Path $tree 'PROMPTKIT.md') ("profile: balanced`n`nShipped: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "unregistered status-projecting surfaces fail" 1 $r.ExitCode $r.Output
+CheckContains "CHECKLIST omission is named" "OWNER_MISSING|CHECKLIST.md|-|status-projecting surface exists" $r.Output
+CheckContains "docs index omission is named" "OWNER_MISSING|docs/index.md|-|status-projecting surface exists" $r.Output
+CheckContains "PROMPTKIT omission is named" "OWNER_MISSING|PROMPTKIT.md|-|status-projecting surface exists" $r.Output
+
+# 37b. Conditional surfaces without status content do not force registration (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'conditional-quiet'
+Set-FixtureText (Join-Path $tree 'CHECKLIST.md') ("# Checklist`n`nNo release status here.`n")
+Set-FixtureText (Join-Path $tree 'PROMPTKIT.md') ("profile: balanced`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "quiet conditional surfaces validate cleanly" 0 $r.ExitCode $r.Output
+
+# 38. Historical mentions stay green: old release note + STATE-ARCHIVE are unscanned (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'historical-negative'
+Set-FixtureText (Join-Path $tree 'docs/releases/1.2.2.md') ("# Release 1.2.2`n`nCurrent release: 1.2.2`nShipped: 1.2.2`nStatus: PUBLISHED 1.2.2`n")
+Set-FixtureText (Join-Path $tree 'docs/STATE-ARCHIVE.md') ("# Archive`n`nStatus: PUBLISHED 1.2.2`nShipped: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "historical mentions validate cleanly" 0 $r.ExitCode $r.Output
+CheckNotContains "no visible-status diagnostic on historical files" "visible-status" $r.Output
+
+# 39. Visible lines agreeing with the manifest pass (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'visible-clean'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`nCurrent release: 1.2.3`nShipped: 1.2.3`n")
+$cleanState = Join-Path $tree 'docs/STATE.md'
+$cleanBody = [System.IO.File]::ReadAllText($cleanState)
+Set-FixtureText $cleanState (("Status: PUBLISHED 1.2.3`n`n") + $cleanBody)
+$beforeReadme = [System.IO.File]::ReadAllText((Join-Path $tree 'README.md'))
+$beforeState = [System.IO.File]::ReadAllText($cleanState)
+$r = Invoke-Validator @('--root', $tree)
+Check "matching visible lines validate" 0 $r.ExitCode $r.Output
+if (([System.IO.File]::ReadAllText((Join-Path $tree 'README.md')) -ceq $beforeReadme) -and ([System.IO.File]::ReadAllText($cleanState) -ceq $beforeState)) {
+    Write-Host "  ✅ PASS: visible-line validation leaves the fixture byte-identical"
+    $script:Pass++
+} else {
+    Write-Host "  ❌ FAIL: visible-line validation modified the fixture"
+    $script:Fail++
+}
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
