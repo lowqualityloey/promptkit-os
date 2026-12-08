@@ -528,6 +528,21 @@ foreach ($candidateState in @('candidate', 'approved', 'tagged')) {
     CheckNotContains "no visible-status diagnostic under $candidateState" "visible-status" $r.Output
 }
 
+# 43. Non-canonical label case is ignored identically in both twins (#897).
+# Only canonical `Current release:` / `Shipped:` / `Status:` labels project
+# status; lowercase or uppercase variants are prose, not labels.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'label-case'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`nstatus: 1.2.2`nSTATUS: SHIPPED 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "non-canonical label case validates" 0 $r.ExitCode $r.Output
+CheckNotContains "no visible-status diagnostic for label case" "visible-status" $r.Output
+
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'label-case-conditional'
+Set-FixtureText (Join-Path $tree 'CHECKLIST.md') ("# Checklist`n`nstatus: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "lowercase-only CHECKLIST is not status-projecting" 0 $r.ExitCode $r.Output
+CheckNotContains "no OWNER_MISSING for lowercase CHECKLIST" "OWNER_MISSING|CHECKLIST.md" $r.Output
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""

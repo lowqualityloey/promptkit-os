@@ -470,6 +470,21 @@ for candidate_state in candidate approved tagged; do
   check_not_contains "no visible-status diagnostic under $candidate_state" "visible-status" "$out"
 done
 
+# 43. Non-canonical label case is ignored identically in both twins (#897).
+# Only canonical `Current release:` / `Shipped:` / `Status:` labels project
+# status; lowercase or uppercase variants are prose, not labels.
+tree="$(copy_tree "$FIXTURES/valid" label-case)"
+printf '\nstatus: 1.2.2\nSTATUS: SHIPPED 1.2.2\n' >> "$tree/README.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "non-canonical label case validates" 0 "$rc" "$out"
+check_not_contains "no visible-status diagnostic for label case" "visible-status" "$out"
+
+tree="$(copy_tree "$FIXTURES/valid" label-case-conditional)"
+printf '# Checklist\n\nstatus: 1.2.2\n' > "$tree/CHECKLIST.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "lowercase-only CHECKLIST is not status-projecting" 0 "$rc" "$out"
+check_not_contains "no OWNER_MISSING for lowercase CHECKLIST" "OWNER_MISSING|CHECKLIST.md" "$out"
+
 echo ""
 echo "Passed: $PASS | Failed: $FAIL | Skipped: $SKIP"
 if [ "$FAIL" -gt 0 ]; then

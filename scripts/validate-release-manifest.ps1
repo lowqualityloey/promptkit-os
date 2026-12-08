@@ -708,7 +708,7 @@ function ConvertTo-StatusLabel {
 }
 function Test-StatusLabelMatch {
     param([string]$Stripped)
-    return ($Stripped -match '^(Current release|Shipped|Status)(\*\*|__|\*|_)?\s*:')
+    return ($Stripped -cmatch '^(Current release|Shipped|Status)(\*\*|__|\*|_)?\s*:')
 }
 function Test-StatusProjectingFile {
     param([string]$Rel)
