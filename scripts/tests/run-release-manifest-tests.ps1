@@ -478,6 +478,56 @@ if (([System.IO.File]::ReadAllText((Join-Path $tree 'README.md')) -ceq $beforeRe
     $script:Fail++
 }
 
+# 40. An unpublished-status claim fails even when the version agrees (#897).
+# Regression: a Status line naming the manifest version but claiming it is
+# not yet published must fail a published manifest; version agreement and
+# unpublished wording are independent signals.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'unpublished-wording'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`nStatus: 1.2.3 - not yet published`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "unpublished wording with agreeing version fails" 1 $r.ExitCode $r.Output
+CheckContains "unpublished claim is named" "OWNER_FIELD|README.md|visible-status|" $r.Output
+CheckContains "unpublished claim states the reason" "claims unpublished, manifest status is published" $r.Output
+
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'unpublished-word'
+Add-Content -LiteralPath (Join-Path $tree 'docs/STATE.md') ("`nStatus: SHIPPED 1.2.3 but unpublished`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "bare unpublished wording fails" 1 $r.ExitCode $r.Output
+CheckContains "bare unpublished claim is named" "OWNER_FIELD|docs/STATE.md|visible-status|" $r.Output
+
+# 41. Bold/italic visible labels are checked exactly like plain labels (#897).
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'bold-label-stale'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`n**Shipped**: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "bold stale visible line fails" 1 $r.ExitCode $r.Output
+CheckContains "bold stale line names the old version" "names 1.2.2, manifest version is 1.2.3" $r.Output
+
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'bold-label-clean'
+Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`n**Status**: PUBLISHED 1.2.3`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "bold agreeing visible line validates" 0 $r.ExitCode $r.Output
+
+# Bold labels also count as status-projecting for conditional surfaces.
+$tree = New-Tree (Join-Path $Fixtures 'valid') 'bold-conditional'
+Set-FixtureText (Join-Path $tree 'CHECKLIST.md') ("# Checklist`n`n**Status**: 1.2.2`n")
+$r = Invoke-Validator @('--root', $tree)
+Check "unregistered bold status-projecting surface fails" 1 $r.ExitCode $r.Output
+CheckContains "bold CHECKLIST omission is named" "OWNER_MISSING|CHECKLIST.md|-|status-projecting surface exists" $r.Output
+
+# 42. Pre-publication lifecycle: last-published visible lines stay green (#897).
+# While the manifest is candidate/approved/tagged, visible lines are not
+# version-checked: owners still project the last published release, so an
+# older version is not stale merely because a newer candidate exists, and
+# not-published wording is expected. The published-manifest stale-version
+# regression (test 4) still fails as before.
+foreach ($candidateState in @('candidate', 'approved', 'tagged')) {
+    $tree = New-Tree (Join-Path $Fixtures $candidateState) ('lifecycle-' + $candidateState)
+    Add-Content -LiteralPath (Join-Path $tree 'README.md') ("`nCurrent release: 1.2.3`nShipped: 1.2.3`nStatus: PUBLISHED 1.2.3`n")
+    $r = Invoke-Validator @('--root', $tree)
+    Check "$candidateState manifest keeps last-published visible lines green" 0 $r.ExitCode $r.Output
+    CheckNotContains "no visible-status diagnostic under $candidateState" "visible-status" $r.Output
+}
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""

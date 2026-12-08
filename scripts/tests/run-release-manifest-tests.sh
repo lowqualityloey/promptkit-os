@@ -420,6 +420,56 @@ else
   fail "visible-line validation modified the fixture"
 fi
 
+# 40. An unpublished-status claim fails even when the version agrees (#897).
+# Regression: a Status line naming the manifest version but claiming it is
+# not yet published must fail a published manifest; version agreement and
+# unpublished wording are independent signals.
+tree="$(copy_tree "$FIXTURES/valid" unpublished-wording)"
+printf '\nStatus: 1.2.3 - not yet published\n' >> "$tree/README.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "unpublished wording with agreeing version fails" 1 "$rc" "$out"
+check_contains "unpublished claim is named" "OWNER_FIELD|README.md|visible-status|" "$out"
+check_contains "unpublished claim states the reason" "claims unpublished, manifest status is published" "$out"
+
+tree="$(copy_tree "$FIXTURES/valid" unpublished-word)"
+printf '\nStatus: SHIPPED 1.2.3 but unpublished\n' >> "$tree/docs/STATE.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "bare unpublished wording fails" 1 "$rc" "$out"
+check_contains "bare unpublished claim is named" "OWNER_FIELD|docs/STATE.md|visible-status|" "$out"
+
+# 41. Bold/italic visible labels are checked exactly like plain labels (#897).
+tree="$(copy_tree "$FIXTURES/valid" bold-label-stale)"
+printf '\n**Shipped**: 1.2.2\n' >> "$tree/README.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "bold stale visible line fails" 1 "$rc" "$out"
+check_contains "bold stale line names the old version" "names 1.2.2, manifest version is 1.2.3" "$out"
+
+tree="$(copy_tree "$FIXTURES/valid" bold-label-clean)"
+printf '\n**Status**: PUBLISHED 1.2.3\n' >> "$tree/README.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "bold agreeing visible line validates" 0 "$rc" "$out"
+
+# Bold labels also count as status-projecting for conditional surfaces.
+tree="$(copy_tree "$FIXTURES/valid" bold-conditional)"
+printf '# Checklist\n\n**Status**: 1.2.2\n' > "$tree/CHECKLIST.md"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "unregistered bold status-projecting surface fails" 1 "$rc" "$out"
+check_contains "bold CHECKLIST omission is named" "OWNER_MISSING|CHECKLIST.md|-|status-projecting surface exists" "$out"
+
+# 42. Pre-publication lifecycle: last-published visible lines stay green (#897).
+# While the manifest is candidate/approved/tagged, visible lines are not
+# version-checked: owners still project the last published release, so an
+# older version is not stale merely because a newer candidate exists, and
+# not-published wording is expected. The published-manifest stale-version
+# regression (test 4) still fails as before.
+for candidate_state in candidate approved tagged; do
+  tree="$(copy_tree "$FIXTURES/$candidate_state" "lifecycle-$candidate_state")"
+  printf '\nCurrent release: 1.2.3\nShipped: 1.2.3\nStatus: PUBLISHED 1.2.3\n' >> "$tree/README.md"
+  out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+  check "$candidate_state manifest keeps last-published visible lines green" 0 "$rc" "$out"
+  check_not_contains "no visible-status diagnostic under $candidate_state" "visible-status" "$out"
+done
+
 echo ""
 echo "Passed: $PASS | Failed: $FAIL | Skipped: $SKIP"
 if [ "$FAIL" -gt 0 ]; then

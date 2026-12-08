@@ -12,7 +12,12 @@ Issue #897: README.md, docs/STATE.md, and the active release note
 status_owners when they exist; CHECKLIST/docs-index/PROMPTKIT.md only when
 present and status-projecting. Registered owners are also checked for
 stale visible Current release:/Shipped:/Status: lines outside the managed
-block. Historical notes and docs/STATE-ARCHIVE.md are never scanned.
+block (plain or bold/italic labels: **Status**:, **Status:**, __X__).
+Visible lines are only enforced once the manifest status is published: a
+candidate/approved/tagged manifest projects an in-flight version while
+owners still name the last published release. The version-agreement and
+unpublished-wording signals are evaluated independently. Historical notes
+and docs/STATE-ARCHIVE.md are never scanned.
 
 Read-only: never writes a file.
 
@@ -695,6 +700,16 @@ function Invoke-OwnerAudit {
     Invoke-VisibleStatusAudit -Owner $Owner -OwnerPath $ownerPath
 }
 
+function ConvertTo-StatusLabel {
+    param([string]$Text)
+    $s = $Text -replace '^[\s#>\*-]*', ''
+    $s = $s -replace '^(\*\*|__|\*|_)', ''
+    return $s
+}
+function Test-StatusLabelMatch {
+    param([string]$Stripped)
+    return ($Stripped -match '^(Current release|Shipped|Status)(\*\*|__|\*|_)?\s*:')
+}
 function Test-StatusProjectingFile {
     param([string]$Rel)
     $path = Join-Path $Root $Rel
@@ -704,8 +719,8 @@ function Test-StatusProjectingFile {
         foreach ($line in [System.IO.File]::ReadLines($path)) {
             $t = ([string]$line).Trim()
             if ($t.Contains('RELEASE-STATUS:START')) { return $true }
-            $stripped = $t -replace '^[\s#>\*-]*', '' -replace '^\*\*', '' -replace '^__', ''
-            if ($stripped.StartsWith('Current release:') -or $stripped.StartsWith('Shipped:') -or $stripped.StartsWith('Status:')) { return $true }
+            $stripped = ConvertTo-StatusLabel $t
+            if (Test-StatusLabelMatch $stripped) { return $true }
         }
     } catch { return $false }
     return $false
@@ -714,6 +729,10 @@ function Test-StatusProjectingFile {
 function Invoke-VisibleStatusAudit {
     param([string]$Owner, [string]$OwnerPath)
     if ([string]::IsNullOrEmpty($versionValue)) { return }
+    # Release-lifecycle gate: a candidate/approved/tagged manifest projects an
+    # in-flight version while owners still name the last published release, so
+    # visible lines are only enforced once the manifest is published.
+    if ($statusValue -ne 'published') { return }
     try {
         $lines = @([System.IO.File]::ReadAllLines($OwnerPath))
     } catch { return }
@@ -723,8 +742,8 @@ function Invoke-VisibleStatusAudit {
         if ($t -eq '<!-- RELEASE-STATUS:START -->') { $inBlock = $true; continue }
         if ($t -eq '<!-- RELEASE-STATUS:END -->') { $inBlock = $false; continue }
         if ($inBlock) { continue }
-        $stripped = $t -replace '^[\s#>\*-]*', '' -replace '^\*\*', '' -replace '^__', ''
-        if (-not ($stripped.StartsWith('Current release:') -or $stripped.StartsWith('Shipped:') -or $stripped.StartsWith('Status:'))) { continue }
+        $stripped = ConvertTo-StatusLabel $t
+        if (-not (Test-StatusLabelMatch $stripped)) { continue }
         $m = [regex]::Matches($stripped, '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?')
         if ($m.Count -gt 0) {
             foreach ($hit in $m) {
@@ -733,11 +752,10 @@ function Invoke-VisibleStatusAudit {
                     break
                 }
             }
-        } else {
-            $lower = $stripped.ToLowerInvariant()
-            if (($lower.Contains('not published') -or $lower.Contains('unpublished')) -and $statusValue -eq 'published') {
-                Add-Diag "OWNER_FIELD" $Owner "visible-status" ("stale visible status line: '{0}' claims unpublished, manifest status is published" -f $t) "update the visible status line to the published release"
-            }
+        }
+        $lower = $stripped.ToLowerInvariant()
+        if ($lower.Contains('not yet published') -or $lower.Contains('not published') -or $lower.Contains('unpublished')) {
+            Add-Diag "OWNER_FIELD" $Owner "visible-status" ("stale visible status line: '{0}' claims unpublished, manifest status is published" -f $t) "update the visible status line to the published release"
         }
     }
 }

@@ -7,7 +7,10 @@
 # status_owners when they exist; CHECKLIST/docs-index/PROMPTKIT.md only when
 # present and status-projecting. Registered owners are also checked for
 # stale visible Current release:/Shipped:/Status: lines outside the managed
-# block. Historical notes and docs/STATE-ARCHIVE.md are never scanned.
+# block (plain or bold/italic labels). Visible lines are only enforced once
+# the manifest status is published; a candidate/approved/tagged manifest
+# projects an in-flight version while owners still name the last published
+# release. Historical notes and docs/STATE-ARCHIVE.md are never scanned.
 #
 # Usage:
 #   bash scripts/validate-release-manifest.sh [--root PATH] [--manifest PATH]
@@ -869,29 +872,53 @@ trim_space() {
 
 # --- Issue #897: visible current-status lines outside the managed block -----
 # A fresh RELEASE-STATUS block must not hide a stale visible line. Only three
-# bounded labels are checked (Current release: / Shipped: / Status:) after
-# stripping leading Markdown markers (#, >, -, *, bold). Any semantic-version
-# token disagreeing with the manifest version fails; a Status line claiming
-# unpublished while the manifest is published fails. Historical mentions in
-# non-owner files (older release notes, docs/STATE-ARCHIVE.md) are never
+# bounded labels are checked (Current release: / Shipped: / Status:), matched
+# with optional bold/italic label markers (**Status**:, **Status:**, __X__),
+# after stripping leading Markdown markers (#, >, -, *). Historical mentions
+# in non-owner files (older release notes, docs/STATE-ARCHIVE.md) are never
 # scanned: only registered status_owners are read.
+#
+# Release-lifecycle semantics: visible lines are only checked when the
+# manifest status is published. While the manifest is candidate, approved, or
+# tagged, visible lines are not version-checked: owners typically still
+# project the last published release until the new version ships, so an older
+# version is not stale merely because a newer candidate exists, and
+# not-published wording is expected. Once the manifest is published, every
+# visible version token must equal the manifest version. The two signals are
+# evaluated independently: a Status line naming the manifest version but
+# claiming it is not yet published still fails a published manifest.
+#
+# Strip leading Markdown list/quote markers and one layer of bold/italic
+# label markers so **Status**:, **Status:**, - **Shipped**:, and
+# > __Current release__: all normalize to a plain Label: prefix.
+normalize_status_label() {
+  printf '%s' "$1" | sed -e 's/^[[:space:]#>*-]*//' -e 's/^\*\*//' -e 's/^__//' -e 's/^\*//' -e 's/^_//'
+}
+
+match_status_label() {
+  [[ "$1" =~ ^(Current\ release|Shipped|Status)(\*\*|__|\*|_)?[[:space:]]*: ]]
+}
+
 audit_visible_status_lines() {
   local owner="$1" owner_path="$2"
-  local expected_version="$VERSION_VALUE" expected_status="$STATUS_VALUE"
+  local expected_version="$VERSION_VALUE"
   local line t stripped versions tok lower
   local in_b=0
   [[ -n "$expected_version" ]] || return 0
+  # Release-lifecycle gate: a candidate/approved/tagged manifest projects an
+  # in-flight version while owners still name the last published release, so
+  # visible lines are only enforced once the manifest is published.
+  [[ "$STATUS_VALUE" == "published" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
     t="$(trim_space "$line")"
     if [[ "$t" == '<!-- RELEASE-STATUS:START -->' ]]; then in_b=1; continue; fi
     if [[ "$t" == '<!-- RELEASE-STATUS:END -->' ]]; then in_b=0; continue; fi
     (( in_b == 1 )) && continue
-    stripped="$(printf '%s' "$t" | sed -e 's/^[[:space:]#>*-]*//' -e 's/^\*\*//' -e 's/^__//')"
-    case "$stripped" in
-      'Current release:'*|'Shipped:'*|'Status:'*) ;;
-      *) continue ;;
-    esac
+    stripped="$(normalize_status_label "$t")"
+    if ! match_status_label "$stripped"; then
+      continue
+    fi
     versions="$(printf '%s' "$stripped" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' || true)"
     if [[ -n "$versions" ]]; then
       while IFS= read -r tok; do
@@ -901,16 +928,13 @@ audit_visible_status_lines() {
           break
         fi
       done <<< "$versions"
-    else
-      lower="$(printf '%s' "$stripped" | tr '[:upper:]' '[:lower:]')"
-      case "$lower" in
-        *'not published'*|*'unpublished'*|*'not yet published'*)
-          if [[ "$expected_status" == "published" ]]; then
-            add_diag "OWNER_FIELD" "$owner" "visible-status" "stale visible status line: '$t' claims unpublished, manifest status is published" "update the visible status line to the published release"
-          fi
-          ;;
-      esac
     fi
+    lower="$(printf '%s' "$stripped" | tr '[:upper:]' '[:lower:]')"
+    case "$lower" in
+      *'not yet published'*|*'not published'*|*'unpublished'*)
+        add_diag "OWNER_FIELD" "$owner" "visible-status" "stale visible status line: '$t' claims unpublished, manifest status is published" "update the visible status line to the published release"
+        ;;
+    esac
   done < "$owner_path"
 }
 
@@ -941,10 +965,8 @@ file_projects_status() {
     case "$t" in
       *'RELEASE-STATUS:START'*) return 0 ;;
     esac
-    stripped="$(printf '%s' "$t" | sed -e 's/^[[:space:]#>*-]*//' -e 's/^\*\*//' -e 's/^__//')"
-    case "$stripped" in
-      'Current release:'*|'Shipped:'*|'Status:'*) return 0 ;;
-    esac
+    stripped="$(normalize_status_label "$t")"
+    if match_status_label "$stripped"; then return 0; fi
   done < "$path"
   return 1
 }
