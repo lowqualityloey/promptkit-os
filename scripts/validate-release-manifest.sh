@@ -740,12 +740,50 @@ json_skip_any_value() {
       return 1
       ;;
     [0-9]|-)
-      while (( P_I < P_N )); do
+      # Strict JSON number grammar: -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?
+      # so a malformed number stays a parse error (exit 2) in both twins.
+      if [[ "$c" == '-' ]]; then
+        P_I=$((P_I + 1))
         case "${P_S:P_I:1}" in
-          [0-9]|.|e|E|+|-) P_I=$((P_I + 1)) ;;
-          *) break ;;
+          [0-9]) ;;
+          *) json_fail "invalid JSON number"; return 1 ;;
         esac
-      done
+        c="${P_S:P_I:1}"
+      fi
+      if [[ "$c" == '0' ]]; then
+        P_I=$((P_I + 1))
+        case "${P_S:P_I:1}" in
+          [0-9]) json_fail "leading zeros are not valid JSON numbers"; return 1 ;;
+        esac
+      else
+        while [[ "${P_S:P_I:1}" =~ [0-9] ]]; do
+          P_I=$((P_I + 1))
+        done
+      fi
+      if [[ "${P_S:P_I:1}" == '.' ]]; then
+        P_I=$((P_I + 1))
+        case "${P_S:P_I:1}" in
+          [0-9]) ;;
+          *) json_fail "invalid JSON number fraction"; return 1 ;;
+        esac
+        while [[ "${P_S:P_I:1}" =~ [0-9] ]]; do
+          P_I=$((P_I + 1))
+        done
+      fi
+      c="${P_S:P_I:1}"
+      if [[ "$c" == 'e' || "$c" == 'E' ]]; then
+        P_I=$((P_I + 1))
+        case "${P_S:P_I:1}" in
+          +|-) P_I=$((P_I + 1)) ;;
+        esac
+        case "${P_S:P_I:1}" in
+          [0-9]) ;;
+          *) json_fail "invalid JSON number exponent"; return 1 ;;
+        esac
+        while [[ "${P_S:P_I:1}" =~ [0-9] ]]; do
+          P_I=$((P_I + 1))
+        done
+      fi
       return 0
       ;;
     t|f|n)

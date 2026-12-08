@@ -796,6 +796,31 @@ Check "empty waiver entry is a schema error" 1 $r.ExitCode $r.Output
 CheckContains "empty waiver entry names the gate field" 'waivers[#1].gate|waiver 1 is missing required field gate' $r.Output
 CheckContains "empty waiver entry names the status field" 'waivers[#1].status|missing required field status' $r.Output
 
+# 71. A malformed number under waivers stays a JSON parse error (exit 2) in
+# both twins; the schema layer never sees a partially consumed number.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-malformed-number'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$text = [IO.File]::ReadAllText($m)
+$updated = [regex]::Replace($text, '"waivers"\s*:\s*\[.*?\n\s*\]', '"waivers": 1.2.3', 'Singleline')
+if ($updated -eq $text) { throw 'waiver block not found' }
+[IO.File]::WriteAllText($m, $updated, $utf8)
+$r = Invoke-Validator @('--root', $tree)
+Check "malformed waivers number is a parse error" 2 $r.ExitCode $r.Output
+CheckContains "malformed waivers number reports a parse failure" 'MANIFEST_PARSE' $r.Output
+
+# 72. Waivers are rejected at candidate in both twins.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-candidate'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$d = Get-Content -LiteralPath $m -Raw | ConvertFrom-Json
+$d.status = 'candidate'
+foreach ($key in 'approved_at', 'tagged_at', 'published_at', 'approval_recorded_at', 'source_published_at', 'mirror_published_at') {
+    $d.$key = ''
+}
+[IO.File]::WriteAllText($m, (($d | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+$r = Invoke-Validator @('--root', $tree)
+Check "waivers at candidate fail" 1 $r.ExitCode $r.Output
+CheckContains "candidate waiver names the field" '|waivers|must be empty at candidate|' $r.Output
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""

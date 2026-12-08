@@ -732,6 +732,39 @@ check "empty waiver entry is a schema error" 1 "$rc" "$out"
 check_contains "empty waiver entry names the gate field" 'waivers[#1].gate|waiver 1 is missing required field gate' "$out"
 check_contains "empty waiver entry names the status field" 'waivers[#1].status|missing required field status' "$out"
 
+# 71. A malformed number under `waivers` stays a JSON parse error (exit 2) in
+# both twins; the schema layer never sees a partially consumed number.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-malformed-number)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+updated = re.sub(r'"waivers"\s*:\s*\[.*?\n\s*\]', '"waivers": 1.2.3', text, count=1, flags=re.S)
+assert updated != text, "waiver block not found"
+open(path, "w", encoding="utf-8").write(updated)
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "malformed waivers number is a parse error" 2 "$rc" "$out"
+check_contains "malformed waivers number reports a parse failure" 'MANIFEST_PARSE' "$out"
+
+# 72. Waivers are rejected at candidate in both twins.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-candidate)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["status"] = "candidate"
+for key in ("approved_at", "tagged_at", "published_at", "approval_recorded_at", "source_published_at", "mirror_published_at"):
+    d[key] = ""
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "waivers at candidate fail" 1 "$rc" "$out"
+check_contains "candidate waiver names the field" '|waivers|must be empty at candidate|' "$out"
+
 # 43. Non-canonical label case is ignored identically in both twins (#897).
 # Only canonical `Current release:` / `Shipped:` / `Status:` labels project
 # status; lowercase or uppercase variants are prose, not labels.
