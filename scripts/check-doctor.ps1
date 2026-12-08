@@ -728,6 +728,42 @@ function Read-ReleaseManifestFields {
     }
 }
 
+# Issue #898: read structured waivers for a distinct WAIVED signal. Waived
+# gates are never counted as passed gates.
+function Read-ReleaseWaivers {
+    param([string]$ManifestFullPath)
+    $result = New-Object System.Collections.Generic.List[object]
+    if ([string]::IsNullOrWhiteSpace($ManifestFullPath)) { return $result }
+    if (-not (Test-Path -LiteralPath $ManifestFullPath -PathType Leaf)) { return $result }
+    try {
+        $item = Get-Item -LiteralPath $ManifestFullPath -Force -ErrorAction Stop
+        if ($item.LinkType -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { return $result }
+        $raw = Get-Content -LiteralPath $ManifestFullPath -Raw -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $result }
+        $doc = [System.Text.Json.JsonDocument]::Parse($raw)
+        try {
+            $rootEl = $doc.RootElement
+            if ($rootEl.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { return $result }
+            $waiverProp = [System.Text.Json.JsonElement]::new()
+            if (-not $rootEl.TryGetProperty('waivers', [ref]$waiverProp)) { return $result }
+            if ($waiverProp.ValueKind -ne [System.Text.Json.JsonValueKind]::Array) { return $result }
+            foreach ($el in $waiverProp.EnumerateArray()) {
+                if ($el.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { continue }
+                $gate = ''
+                $deferTo = ''
+                $p = [System.Text.Json.JsonElement]::new()
+                if ($el.TryGetProperty('gate', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $gate = $p.GetString() }
+                if ($el.TryGetProperty('defer_to', [ref]$p) -and $p.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { $deferTo = $p.GetString() }
+                if ([string]::IsNullOrWhiteSpace($gate)) { continue }
+                $result.Add([ordered]@{ gate = $gate; defer_to = $deferTo })
+            }
+        } finally {
+            $doc.Dispose()
+        }
+    } catch { }
+    return $result
+}
+
 function Test-LocalManifestAssetHash {
     if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
         return [ordered]@{ Verified = $false; AssetPath = ''; Reason = 'JSON parser unavailable' }
@@ -2025,6 +2061,10 @@ function Resolve-GhTagRefCommit {
 function Check-ReleaseConsistency {
     $resolved = Resolve-ReleaseManifestPath
     $manifestRel = [string]$resolved.Rel
+    $surfWaivers = New-ReleaseSurface 'NONE' '' '' 'no waived gates'
+    $script:waivedCount = 0
+    $script:waivedGates = ''
+    $script:waivedDefers = ''
 
     if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
         $naSurf = New-ReleaseSurface 'INCOMPLETE' '' '' 'JSON parser unavailable (PK_DOCTOR_JSON_PARSER=none)'
@@ -2114,6 +2154,23 @@ function Check-ReleaseConsistency {
     $mAssetPath = [string]$mf['asset_path']
     $mAssetSize = [int64]$mf['asset_size_bytes']
     $mAssetSha = ([string]$mf['asset_sha256']).ToLowerInvariant()
+
+    # Issue #898: report waived gates distinctly. A waiver is never a passing
+    # gate and never contributes to a passed-gate count.
+    $waivers = @(Read-ReleaseWaivers $resolved.Full)
+    if ($waivers.Count -gt 0) {
+        $gateList = @()
+        $deferList = @()
+        foreach ($w in $waivers) {
+            $gateList += [string]$w.gate
+            $deferList += [string]$w.defer_to
+        }
+        $script:waivedCount = $waivers.Count
+        $script:waivedGates = $gateList -join ','
+        $script:waivedDefers = $deferList -join ','
+        $surfWaivers = New-ReleaseSurface 'WAIVED' $script:waivedGates $script:waivedDefers ("waived=$($script:waivedCount) gates=$($script:waivedGates) deferred_to=$($script:waivedDefers) (waived gates are not passed)")
+        Emit 'release-waivers' 'WAIVED' "waived=$($script:waivedCount) gates=$($script:waivedGates) deferred_to=$($script:waivedDefers) (waived gates are not passed)" 'Record the deferred verification evidence before the defer target; never report waived gates as passed'
+    }
 
     # Surface 2: package_version
     $pkg = Get-ProjectPackageVersion
@@ -2295,16 +2352,20 @@ function Check-ReleaseConsistency {
         $verdict = 'INCOMPLETE'
     }
 
+    $surfaces = [ordered]@{
+        manifest        = $surfManifest
+        package_version = $surfPkg
+        git_tag         = $surfTag
+        github_release  = $surfGh
+        asset_hash      = $surfAsset
+    }
+    # Issue #898: a v1 manifest keeps the five-surface JSON shape; the waivers
+    # surface appears only when the manifest records waived gates.
+    if ($script:waivedCount -gt 0) { $surfaces['waivers'] = $surfWaivers }
     $script:releaseData = [ordered]@{
         verdict       = $verdict
         manifest_path = $manifestRel
-        surfaces      = [ordered]@{
-            manifest        = $surfManifest
-            package_version = $surfPkg
-            git_tag         = $surfTag
-            github_release  = $surfGh
-            asset_hash      = $surfAsset
-        }
+        surfaces      = $surfaces
         edge_cases    = [ordered]@{
             branch_freshness = $script:branchFreshnessStatus
             courier_install  = $script:courierInstall
@@ -2331,6 +2392,9 @@ function Check-ReleaseConsistency {
         }
     }
     $detail = $summaryParts -join ' '
+    if ($script:waivedCount -gt 0) {
+        $detail = "$detail waived=$($script:waivedCount) not_passed=$($script:waivedGates)"
+    }
     if ($reasons.Count -gt 0) { $detail = "$detail; $($reasons -join '; ')" }
     $remediation = switch ($verdict) {
         'MATCH' { '-' }

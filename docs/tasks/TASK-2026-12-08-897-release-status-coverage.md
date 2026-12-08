@@ -81,12 +81,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-08-897-release-status-coverage`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-08 22:40 UTC`
 - **Current Actor**: `Field Engineer`
-- **Next Action**: `Push fix/897-release-status-coverage (review-fix commit 3e1c80e plus this restatement commit) and watch all 12 CI checks on the PR #903 head to green; human review and merge remain separate approval steps.`
+- **Next Action**: `None. PR #903 merged; the next issue (#898) is tracked by TASK-2026-12-08-898-manifest-waivers-timestamps.`
 
 ### Transition History
 
@@ -94,6 +94,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `N/A` | `planned` | `2026-12-08 22:40 UTC` | `Field Engineer` | `Created from issue #897 and its acceptance-criteria clarification comment` | `origin/main 517d96e` |
 | `planned` | `in_progress` | `2026-12-08 22:45 UTC` | `Field Engineer` | `OWNER_MISSING and visible-status audits plus tests 33-39 and R17-R20 started in worktree 897` | `branch fix/897-release-status-coverage` |
+| `in_progress` | `completed` | `2026-12-08 14:26 UTC` | `Field Engineer` | `PR #903 merged into main after 12/12 CI checks passed on head f667910` | `merge commit 0e43ff8; PR #903` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -129,14 +130,14 @@
 | PowerShell lint | `pwsh -NoProfile -File ./scripts/lint-powershell.ps1 -Root .` | `PSScriptAnalyzer 1.23.0: 0 findings` (exit 0) |
 | Shell lint | `shellcheck -S warning` on changed shell scripts | no new findings (exit 0) |
 | Whitespace / secrets / changelog | `git diff --check`; staged secret scan; `bash scripts/check-changelog-entry.sh` | all exit 0; `CHANGELOG_GATE|PASS` |
-- **CI Evidence**: `PR #903 (fix/897-release-status-coverage into main) carries the review-fix commit 3e1c80e plus this restatement commit; all 12 GitHub Actions checks are watched to green on the final PR head before any work on issues #898, #899, #900, #901, or #902.`
-- **Review Evidence**: `PR #903 review findings (4 items) addressed in commit 3e1c80e: (1) independent unpublished-status detection incl. not-yet-published in PowerShell with regression fixtures, (2) pre-publication lifecycle semantics with candidate/approved/tagged fixtures and the published stale-version regression preserved, (3) BENCHMARKS.md section-8 stale 20,113 corrected to the measured current figure, (4) bold/italic labels supported identically in both twins; awaiting owner review and merge as separate approval steps.`
+- **CI Evidence**: `PR #903 merged into main at 0e43ff8 (2026-12-08T14:26:23Z); all 12 GitHub Actions checks concluded SUCCESS on head f667910: Change Classification, Linux Docs & Contracts, Windows Docs & Contracts, Staged Secret Scan (PR Diff), Linux Code Shard - Installer & Runtime, Linux Code Shard - Fixtures & Benchmarks, Windows Code Shard - Doctor & Profiles, Windows Code Shard - Command Surface, Windows Code Shard - Harnesses, Windows Code Shard - Syntax Gates & Init Safety, Lint & Validate (Linux), Lint & Validate (Windows).`
+- **Review Evidence**: `PR #903 review findings (4 items) addressed in commit 3e1c80e: (1) independent unpublished-status detection incl. not-yet-published in PowerShell with regression fixtures, (2) pre-publication lifecycle semantics with candidate/approved/tagged fixtures and the published stale-version regression preserved, (3) BENCHMARKS.md section-8 stale 20,113 corrected to the measured current figure, (4) bold/italic labels supported identically in both twins; owner-approved and merged as PR #903.`
 - **Commit Evidence**: `Scoped commits on fix/897-release-status-coverage with explicit file paths: de796f6 (ten implementation, test, doc, and changelog paths plus this record), the benchmark-restatement follow-up (docs/BENCHMARKS.md, both ceremony twins, record update), 3e1c80e (PR #903 review fixes: both validators, both manifest harnesses tests 40-42, ship.md, release checklist, BENCHMARKS.md section-8 fix), this benchmark-restatement follow-up (docs/BENCHMARKS.md current figures at anchor 3e1c80e, both ceremony baselines, record update), and this case-parity follow-up (PowerShell `-match` to `-cmatch` in Test-StatusLabelMatch, test 43 in both manifest harnesses, record update); no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #903 from fix/897-release-status-coverage into main referencing issue #897; merge, tag, release, and issue closure remain unauthorized without explicit human confirmation.`
+- **Pull Request Evidence**: `PR #903 from fix/897-release-status-coverage into main referencing issue #897; human-approved and merged at 0e43ff8. No tag or release was cut from this branch.`
 - **Release Evidence**: `N/A - no release is cut from this branch; the change ships whenever the normal release process next runs.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete; AC-9 Complete; AC-10 Complete.`
 - **Changed-File Summary**: `14 files: two validators, two manifest fixture harnesses, two doctor harnesses, ship/doctor/checklist documentation, the changelog, the benchmark restatement (docs/BENCHMARKS.md plus both ceremony twins), the PR #903 review fixes (unpublished independence, lifecycle semantics, bold labels, tests 40-42, ship/checklist lifecycle docs, section-8 figure fix), the second benchmark restatement at anchor 3e1c80e, the `-cmatch` case-parity fix with test 43 in both manifest harnesses, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-08 13:30 UTC. Delivery completes when PR #903 shows 12/12 green CI checks on the final head (review-fix commit 3e1c80e plus restatement); merge remains a separate owner approval.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-08 14:26 UTC. PR #903 merged into main at 0e43ff8 with 12/12 green checks on head f667910; no tag, release, or deployment was cut from this branch.`

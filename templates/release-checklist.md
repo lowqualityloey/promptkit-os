@@ -18,6 +18,8 @@
 - **Resume Condition [Required]**: `[Condition for the next release state or N/A]`
 - **Consumer Release Status Manifest [Required for consumer repositories; N/A for PromptKit OS kit releases]**: `docs/releases/<version>.json` or `N/A - PromptKit OS kit release uses its Markdown release record`
 - **Manifest Validation [Required when a manifest is present]**: `VALID|MANIFEST=<path>|STATUS=<status>|OWNERS=<n>` from the read-only validator, or `N/A - no consumer manifest`
+- **Waived Gates [Required when the manifest records waivers]**: one `WAIVED — deferred to <version>` line per gate with the reason and evidence reference, or `N/A - no waived gates`
+- **Approval and Publication Provenance [Required when the manifest records split timestamps or a same-instant approval/tag]**: `approval_ref=<evidence>`, `approval_recorded_at=<UTC>`, `source_published_at=<UTC>`, `mirror_published_at=<UTC>`, `published_at=<UTC>` as recorded, or `N/A - single published_at`
 
 - **Release Version / Tag**: `v[X.Y.Z]`
 - **Deploy Lead**: [Your Name / Team]
@@ -35,6 +37,7 @@
 - [ ] Release tag proposal drafted for the Release Coordinator: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z` (Do not execute without explicit human authorization).
 - [ ] Published benchmark figures re-validated where payloads moved: `bash scripts/measure-tokenizer-delta.sh` re-run and `docs/BENCHMARKS.md` §9 provenance current when directive/workflow content drifted since the last measurement (`bytes/4` stays the gated convention; §9 is validation only).
 - [ ] Consumer release status manifest validated where the repository uses one: every `status_owners` block agrees with `docs/releases/<version>.json`, mandatory surfaces (`README.md`, `docs/STATE.md`, active release note when present) are registered, visible `Current release:` / `Shipped:` / `Status:` lines agree with the manifest version once the manifest is `published` (pre-publication visible lines are exempt), and the `VALID` line is recorded (`N/A - PromptKit OS kit release` uses the Markdown release records instead).
+- [ ] Waived gates recorded as `WAIVED — deferred to <version>` with reason and evidence reference (never `passed`); `doctor --release` reports the distinct `WAIVED` row and no "all gates passed" claim; `approval_ref` points at human authorization evidence, and a same-instant `approved_at`/`tagged_at` is backed by `approval_recorded_at` rather than a backfilled timestamp.
 - [ ] Courier integrity pin verified: the publish workflow resolves the tag commit, downloads that immutable commit archive twice, checks `gzip -t` and matching SHA-256 digests, then injects the pin before smoke testing the tag archive. Confirm the tag still targets the resolved commit immediately before publish and release evidence records the commit, digest, and intentional one-entry source/package difference. A pre-existing pin must match CI's digest. Use `workflow_dispatch` with `dry_run: true` for a non-publishing verification run; missing, matching, mismatched, and markerless-pin cases are covered by the offline fixture harness.
 
 ## Execution-Control Evidence (Required for L2/L3 Controlled Work)

@@ -3,7 +3,7 @@
 - **Issue:** [#884](https://github.com/lowqualityloey/promptkit-os/issues/884)
 - **Priority:** P1
 - **Work Classification:** Level 2
-- **Status:** Implemented
+- **Status:** Implemented (schema v2 release-evidence groups added by issue #898)
 - **Owner:** Release Engineering
 - **Scope:** Consumer repositories only
 
@@ -50,11 +50,11 @@ When they disagree, the validator fails and names the field. It does not decide 
 
 ## 3. Manifest Schema
 
-The root must be a JSON object with exactly these 18 keys. Missing, unknown, or duplicate keys fail validation.
+Under `schema_version` `"1"` the root must be a JSON object with exactly these 18 keys. Missing, unknown, or duplicate keys fail validation. A v1 record is never rewritten and keeps this exact key set and behavior. `schema_version` `"2"` (issue #898) adds the optional evidence groups in §3.1; the 18 base keys below are unchanged.
 
 | Key | Type | Rule |
 | :--- | :--- | :--- |
-| `schema_version` | string | Exactly `"1"`. |
+| `schema_version` | string | `"1"` (historical fixed key set) or `"2"` (adds §3.1 evidence groups). |
 | `repository` | string | `owner/name` using letters, digits, `_`, `.`, or `-`. |
 | `version` | string | Semantic version `MAJOR.MINOR.PATCH` with optional prerelease/build. |
 | `tag` | string | Empty before tagging, otherwise exactly `v` plus `version`. |
@@ -76,6 +76,23 @@ The root must be a JSON object with exactly these 18 keys. Missing, unknown, or 
 Timestamps must be real calendar instants. For example, `2026-02-30T00:00:00Z` fails. The order is monotonic: `created_at <= approved_at <= tagged_at <= published_at`, comparing only fields that are present.
 
 `repository` is recorded for provenance. The validator does not contact GitHub or compare it with a remote.
+
+### 3.1 Schema Version 2 Evidence Groups (issue #898)
+
+Version 2 opens exactly four additional optional keys. A v1 manifest carrying any of them fails with `unknown field`, which keeps historical records valid without rewriting them and makes the version boundary explicit.
+
+| Key | Type | Rule |
+| :--- | :--- | :--- |
+| `approval_recorded_at` | string | Empty or a real UTC timestamp at or after `approved_at`. Required (and equal to `approved_at`) when `approved_at == tagged_at`; that equality is only allowed as an explicitly recorded same event, never as a backfilled default repair. |
+| `source_published_at` | string | Empty before publication; at `published` required when `source_url` is recorded. Must be at or after `tagged_at` and `approved_at`. |
+| `mirror_published_at` | string | Empty before publication; at `published` required when `mirror_url` is recorded. Must be at or after `tagged_at` and `approved_at`. |
+| `waivers` | array of objects | Empty at `candidate`; each entry requires `gate`, `status: "waived"`, `reason`, `approved_by`, `approved_at`, `defer_to`, `evidence_ref`. See below. |
+
+**Waivers.** A waiver records a gate that was explicitly waived, not passed. Every field is required and each entry rejects unknown or duplicate fields. `gate` is a bounded identifier (letters, digits, `.`, `:`, `_`, `-`; at most 64 characters) and must be unique across the array. `status` must be exactly `"waived"`; `"passed"` or any other value fails. `approved_at` is a real UTC timestamp not before `created_at`. `defer_to` is a semantic version strictly greater than the manifest `version` (`2.0.0` with `defer_to: "2.0.0"` fails). `evidence_ref` and the v2 `approval_ref` must point at human authorization evidence: an `https` URL, `#123`, `owner/repo#123`, or a relative `.md` path with an optional `#anchor`. A bare label such as `owner` fails. The validator reports waivers in its success line (`WAIVERS=n|WAIVED_GATES=...|DEFERRED_TO=...`) and `pk:doctor --release` reports a distinct `WAIVED` row; a waiver never counts as a passed gate and never produces an "all gates passed" claim.
+
+**Publication surfaces.** `mirror_url` is a downstream replica of `source_url`. When both are recorded, `mirror_published_at` must be at or after `source_published_at`; a mirror that precedes its source fails. Neither surface may precede `tagged_at` or `approved_at` (publication before approval fails). `published_at` remains the publication completion instant: when one or both explicit surface timestamps are present it must equal the latest of them, so a manifest cannot record a source at `03:00` and a mirror at `03:05` while claiming `published_at: 03:00`. When no surface timestamps are present, `published_at` keeps its v1 meaning.
+
+Both validators stay strictly read-only. Recording an approval or a publication surface remains a human/authoring action; a dedicated approval-recording write helper is deferred to a follow-up issue rather than overloading the validators.
 
 ## 4. Lifecycle Rules
 
@@ -178,7 +195,10 @@ Success summary:
 
 ```text
 VALID|MANIFEST=docs/releases/1.2.3.json|STATUS=published|OWNERS=3
+VALID|MANIFEST=docs/releases/2.0.0.json|STATUS=published|OWNERS=2|WAIVERS=1|WAIVED_GATES=W1|DEFERRED_TO=2.0.1
 ```
+
+The `WAIVERS`/`WAIVED_GATES`/`DEFERRED_TO` tokens are appended only when a v2 manifest records waivers, so a manifest without waivers keeps the original line byte-for-byte.
 
 Failure summary:
 
@@ -218,6 +238,8 @@ The fixtures live under `scripts/tests/fixtures/release-manifest/`:
 - `tagged/` — `2.2.0` (`docs/releases/2.2.0.json`) with one owner.
 - `filename-mismatch/` — manifest filename stem (`v1.2.3`) disagrees with `version` (`1.2.3`).
 - `unregistered-owner/` — an extra Markdown file (`docs/STALE.md`) carries a `<!-- RELEASE-STATUS:START -->` block while omitted from `status_owners`.
+- `v2-waiver/` — published `2.0.0` under `schema_version` `"2"` with one structured waiver and split source/mirror publication timestamps; exercises the §3.1 rules and the `WAIVERS` success tokens.
+- `v2-waiver-duplicate/` — the same `2.0.0` record with the waiver gate listed twice, pinning the duplicate-gate rejection.
 
 Any single stale owner must fail the suite in both shells. The suites run the production validator; they do not duplicate its parsing logic.
 

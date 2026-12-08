@@ -543,6 +543,174 @@ $r = Invoke-Validator @('--root', $tree)
 Check "lowercase-only CHECKLIST is not status-projecting" 0 $r.ExitCode $r.Output
 CheckNotContains "no OWNER_MISSING for lowercase CHECKLIST" "OWNER_MISSING|CHECKLIST.md" $r.Output
 
+# 44-64. Issue #898: schema v2 waivers, approval provenance, and split
+# publication surfaces. Negative cases run with -PrintBlock so the manifest
+# rules are exercised without owner noise; the valid case audits owners too.
+
+# 44. A valid v2 waiver manifest validates and reports its waived gates.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'v2-waiver'
+$r = Invoke-Validator @('--root', $tree)
+Check "schema_version 2 waiver manifest validates" 0 $r.ExitCode $r.Output
+CheckContains "waiver count is reported" "WAIVERS=1" $r.Output
+CheckContains "waived gate is named" "WAIVED_GATES=W1" $r.Output
+CheckContains "defer target is reported" "DEFERRED_TO=2.0.1" $r.Output
+
+# 45. v1 keeps its fixed key set: v2 evidence keys are unknown fields.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'v2-as-v1'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"schema_version": "2"' '"schema_version": "1"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "schema_version 1 rejects v2 evidence keys" 1 $r.ExitCode $r.Output
+CheckContains "v1 names waivers as unknown" '|waivers|unknown field|' $r.Output
+CheckContains "v1 names source_published_at as unknown" '|source_published_at|unknown field|' $r.Output
+CheckContains "v1 names approval_recorded_at as unknown" '|approval_recorded_at|unknown field|' $r.Output
+
+# 46. Waiver missing defer_to fails naming the gate and field.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-no-defer'
+Remove-FixtureLine (Join-Path $tree 'docs/releases/2.0.0.json') '"defer_to"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "waiver without defer_to fails" 1 $r.ExitCode $r.Output
+CheckContains "missing defer_to names gate and field" 'waivers[W1].defer_to|missing required field defer_to' $r.Output
+
+# 47. Waiver missing approved_by fails.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-no-approved-by'
+Remove-FixtureLine (Join-Path $tree 'docs/releases/2.0.0.json') '"approved_by"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "waiver without approved_by fails" 1 $r.ExitCode $r.Output
+CheckContains "missing approved_by names gate and field" 'waivers[W1].approved_by|missing required field approved_by' $r.Output
+
+# 48. status passed is rejected: a waiver is never converted to a pass.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-status-passed'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"status": "waived"' '"status": "passed"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "waiver with status passed fails" 1 $r.ExitCode $r.Output
+CheckContains "status passed names gate and field" 'waivers[W1].status|must be' $r.Output
+CheckContains "status passed explains it is not a pass" 'a waiver is not a passed gate' $r.Output
+
+# 49. defer_to equal to version is not a later release.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-defer-equal'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"defer_to": "2.0.1"' '"defer_to": "2.0.0"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "defer_to equal to version fails" 1 $r.ExitCode $r.Output
+CheckContains "defer direction names gate and field" 'waivers[W1].defer_to|must be greater than version 2.0.0' $r.Output
+
+# 50. defer_to older than version is rejected.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-defer-older'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"defer_to": "2.0.1"' '"defer_to": "1.9.9"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "defer_to older than version fails" 1 $r.ExitCode $r.Output
+CheckContains "older defer names gate and field" 'waivers[W1].defer_to|must be greater than version 2.0.0' $r.Output
+
+# 51. Duplicate waiver gate fails.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver-duplicate') 'v2-waiver-duplicate'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "duplicate waiver gate fails" 1 $r.ExitCode $r.Output
+CheckContains "duplicate gate is named" 'waivers[W1].gate|duplicate waiver gate: W1' $r.Output
+
+# 52. Source-only publication surface validates.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-source-only'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"mirror_url": "https://example.com/consumer-app-2.0.0.tar.gz"' '"mirror_url": ""'
+Remove-FixtureLine $m '"mirror_published_at"'
+Replace-FixtureText $m '"published_at": "2026-02-01T03:05:00Z"' '"published_at": "2026-02-01T03:00:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "source-only publication surface validates" 0 $r.ExitCode $r.Output
+
+# 53. Mirror-only surface timestamp fails when the source URL is recorded.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-mirror-only'
+Remove-FixtureLine (Join-Path $tree 'docs/releases/2.0.0.json') '"source_published_at"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "mirror-only surface timestamp fails" 1 $r.ExitCode $r.Output
+CheckContains "mirror-only names source_published_at" 'source_published_at|required at published when source_url is recorded' $r.Output
+
+# 54. Equal source and mirror times are allowed (mirror at or after source).
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-equal'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"mirror_published_at": "2026-02-01T03:05:00Z"' '"mirror_published_at": "2026-02-01T03:00:00Z"'
+Replace-FixtureText $m '"published_at": "2026-02-01T03:05:00Z"' '"published_at": "2026-02-01T03:00:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "equal publication surface times validate" 0 $r.ExitCode $r.Output
+
+# 55. A mirror before its source is out of order.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-out-of-order'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"mirror_published_at": "2026-02-01T03:05:00Z"' '"mirror_published_at": "2026-02-01T02:59:59Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "mirror before source fails" 1 $r.ExitCode $r.Output
+CheckContains "out-of-order mirror names the field" 'mirror_published_at|must not precede source_published_at' $r.Output
+
+# 56. A source before the tag is rejected.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-before-tag'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"source_published_at": "2026-02-01T03:00:00Z"' '"source_published_at": "2026-02-01T01:59:59Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "source before tag fails" 1 $r.ExitCode $r.Output
+CheckContains "source before tag names the field" 'source_published_at|must not precede tagged_at' $r.Output
+
+# 57. Publication before approval is rejected.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'surface-before-approval'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"approved_at": "2026-02-01T01:00:00Z"' '"approved_at": "2026-02-01T02:00:00Z"'
+Replace-FixtureText $m '"approval_recorded_at": "2026-02-01T01:00:00Z"' '"approval_recorded_at": "2026-02-01T02:00:00Z"'
+Replace-FixtureText $m '"source_published_at": "2026-02-01T03:00:00Z"' '"source_published_at": "2026-02-01T01:30:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "publication before approval fails" 1 $r.ExitCode $r.Output
+CheckContains "pre-approval publication names the field" 'source_published_at|must not precede approved_at' $r.Output
+
+# 58. Missing approval time at published fails.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'missing-approval'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"approved_at": "2026-02-01T01:00:00Z"' '"approved_at": ""'
+Replace-FixtureText $m '"approval_recorded_at": "2026-02-01T01:00:00Z"' '"approval_recorded_at": ""'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "missing approval time fails" 1 $r.ExitCode $r.Output
+CheckContains "missing approval names approved_at" 'approved_at|required at published' $r.Output
+
+# 59. Same-instant approval and tag need explicit approval_recorded_at.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'same-instant-no-record'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"approved_at": "2026-02-01T01:00:00Z"' '"approved_at": "2026-02-01T02:00:00Z"'
+Remove-FixtureLine $m '"approval_recorded_at"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "same-instant approval without provenance fails" 1 $r.ExitCode $r.Output
+CheckContains "same-instant names approval_recorded_at" 'approval_recorded_at|required when approved_at equals tagged_at' $r.Output
+
+# 60. Same-instant approval and tag with matching provenance validates.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'same-instant-recorded'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+Replace-FixtureText $m '"approved_at": "2026-02-01T01:00:00Z"' '"approved_at": "2026-02-01T02:00:00Z"'
+Replace-FixtureText $m '"approval_recorded_at": "2026-02-01T01:00:00Z"' '"approval_recorded_at": "2026-02-01T02:00:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "same-instant approval with provenance validates" 0 $r.ExitCode $r.Output
+
+# 61. approval_ref must point at evidence, not a bare owner label.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'bare-approval-ref'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"approval_ref": "docs/releases/2.0.0-approval.md#approval"' '"approval_ref": "owner"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "bare approval_ref fails" 1 $r.ExitCode $r.Output
+CheckContains "bare approval_ref names the field" 'approval_ref|must reference human authorization evidence' $r.Output
+
+# 62. Unknown waiver fields are a parse error naming the field.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-unknown-field'
+$m = Join-Path $tree 'docs/releases/2.0.0.json'
+$oldGate = '      "gate": "W1",'
+$newGate = $oldGate + "`n" + '      "extra": "x",'
+Replace-FixtureText $m $oldGate $newGate
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "unknown waiver field fails" 2 $r.ExitCode $r.Output
+CheckContains "unknown waiver field names the field" 'unknown waiver field: extra' $r.Output
+
+# 63. Missing waiver evidence_ref fails.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'waiver-no-evidence'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"evidence_ref": "docs/releases/2.0.0-publication-plan.md#4-gate-1"' '"evidence_ref": ""'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "waiver without evidence_ref fails" 1 $r.ExitCode $r.Output
+CheckContains "missing evidence_ref names gate and field" 'waivers[W1].evidence_ref|missing required field evidence_ref' $r.Output
+
+# 64. published_at must equal the latest declared surface.
+$tree = New-Tree (Join-Path $Fixtures 'v2-waiver') 'published-at-mismatch'
+Replace-FixtureText (Join-Path $tree 'docs/releases/2.0.0.json') '"published_at": "2026-02-01T03:05:00Z"' '"published_at": "2026-02-01T03:00:00Z"'
+$r = Invoke-Validator @('--root', $tree, '-PrintBlock')
+Check "published_at before the latest surface fails" 1 $r.ExitCode $r.Output
+CheckContains "published_at names the completion rule" 'published_at|must equal the latest declared publication surface' $r.Output
+
 Remove-Item -LiteralPath $TmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
