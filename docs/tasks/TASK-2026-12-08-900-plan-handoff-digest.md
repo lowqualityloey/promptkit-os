@@ -79,7 +79,6 @@
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Scoped issue #900 with clarifying comment` | `feat/900-plan-handoff-digest` |
 | `planned` | `in_progress` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Validator twins, test twins, and workflow edits complete; both suites green` | `run-plan-handoff-tests.sh/ps1` |
-| `in_progress` | `in_progress` | `2026-12-09 00:00 UTC` | `Field Engineer` | `Phase 2 gates green in clean 15f7135 worktree; committed 12 scoped files` | `84a5770` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -106,7 +105,7 @@
 - **Verification Evidence**: `All Phase 2 gates listed above pass in the clean 15f7135 worktree; ceremony --strict passes directly with no restatement (no measured template touched).`
 - **CI Evidence**: `N/A — branch not yet pushed; no PR CI run exists. Local Phase 2 gates are the evidence until a PR run is recorded.`
 - **Review Evidence**: `N/A — no reviewer findings yet; pre-PR author verification only.`
-- **Commit Evidence**: `84a5770 (12 scoped paths) + c2c321b (record-evidence refresh, digest case wording) on feat/900-plan-handoff-digest, explicit paths, no AI attribution trailer; this record names both commits.`
+- **Commit Evidence**: `84a5770 (12 scoped implementation paths) + c2c321b (record-evidence refresh, digest case wording) on feat/900-plan-handoff-digest, explicit paths, no AI attribution trailer; HEAD SHA reported in handoff, never cited by the record itself.`
 - **Pull Request Evidence**: `N/A — PR not opened (per remote-action boundary, opening the PR requires explicit human authorization).`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
@@ -114,4 +113,4 @@
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete (all Phase 2 gates green in the clean worktree).`
 - **Changed-File Summary**: `12 files: Bash and PowerShell plan-handoff validators, Bash and PowerShell plan-handoff test suites, workflows/plan.md, workflows/tasks.md, workflows/auto.md, workflows/ship.md, .github/workflows/ci.yml, CHANGELOG.md, the merged #898 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Phase 2 gates green and implementation committed at 84a5770; delivery completes at human review (push/PR/merge only on explicit authorization).`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Phase 2 gates green and implementation committed (commits cited in Commit Evidence); delivery completes at human review (push/PR/merge only on explicit authorization).`
