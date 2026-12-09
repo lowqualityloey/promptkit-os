@@ -56,9 +56,9 @@
 - [x] **AC-7**: `Documentation states the expected runtime and minimum timeout for CI.`
   - **Result**: `Complete`
   - **Evidence**: `workflows/doctor.md documents --release --offline, PK_DOCTOR_GH_TIMEOUT (default 30, range 1-600), 2-3 calls (up to 7), under 10 seconds online, and a 120-second CI step minimum.`
-- [x] **AC-8**: `Required repo gates pass with zero failures.`
-  - **Result**: `Complete`
-  - **Evidence**: `Both doctor suites and both behavioral suites pass; references, execution-control, secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer, tokens, per-task, turbo, and ceremony pass; PR CI 12/12.`
+- [ ] **AC-8**: `Required repo gates pass with zero failures.`
+  - **Result**: `Pending CI`
+  - **Evidence**: `Local gates pass: Bash doctor 108/0/0; PowerShell doctor 110/0/0; both behavioral suites 1231/0; references, execution-control (117 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (0 findings), tokens, per-task, turbo, and ceremony. PR CI is pending.`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -75,7 +75,7 @@
 - **Active Task Pointer**: `TASK-2026-12-09-899-release-observable-bounded`
 - **Start Time**: `2026-12-09 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Complete the local gate sweep, commit, push, and open PR #4 for #899; merge only on explicit human authorization.`
+- **Next Action**: `Push perf/899-release-observable-bounded, open PR #4 for #899, confirm 12/12 CI, then hand to human review; merge only on explicit human authorization.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -100,18 +100,18 @@
 
 ## Phase 2 Verification
 - **Planned gates**: `doctor suites (both shells); behavioral contract suites (both shells); validate-references --strict; validate-execution-control --strict; scan-staged-secrets; check-changelog-entry; git diff --check; shellcheck -S warning; lint-powershell; measure-tokens/per-task/turbo/ceremony --strict; YAML syntax check.`
-- **Results**: `Pending local sweep.`
+- **Results**: `Bash doctor suite: Passed 108 | Failed 0 | Skipped 0. PowerShell doctor suite: Passed 110 | Failed 0 | Skipped 0. Bash behavioral: Passed 1231 | Failed 0. PowerShell behavioral: Passed 1231 | Failed 0. validate-references --strict: all references valid. validate-execution-control --strict --authorization-baseline origin/main: VALID|AUTHORIZATION_EVIDENCE=COMPLETE, VALID|RECORDS=117. scan-staged-secrets: exit 0. check-changelog-entry: CHANGELOG_GATE|PASS. git diff --check: clean. shellcheck -S warning: clean. lint-powershell: 0 findings across 91 scripts. measure-tokens --strict, measure-per-task-tokens --strict, measure-turbo-overhead --strict, measure-ceremony-overhead --strict: all PASS.`
 
 ## Execution-Control Evidence
-- **Verification Evidence**: `Pending local sweep.`
-- **CI Evidence**: `N/A — branch not yet pushed; no PR CI run exists.`
-- **Review Evidence**: `N/A — no reviewer findings yet; pre-PR author verification only.`
-- **Commit Evidence**: `Pending commit.`
-- **Pull Request Evidence**: `N/A — PR not opened (per the remote-action boundary).`
+- **Verification Evidence**: `Local gates pass on the three-commit tree: Bash doctor 108/0/0, PowerShell doctor 110/0/0, both behavioral suites 1231/0, references valid, execution-control VALID|RECORDS=117, secrets clean, changelog PASS, diff-check clean, shellcheck clean, PSScriptAnalyzer 0 findings, and all four measurement gates PASS. docs/BENCHMARKS.md is restated at fb64b4d: full set 140,810 → 141,490 tok (+680); §3/§8/§9 unchanged because only workflows/doctor.md moved.`
+- **CI Evidence**: `Pending — PR not yet opened.`
+- **Review Evidence**: `Pending — pre-PR author verification only; no reviewer findings yet.`
+- **Commit Evidence**: `fb64b4d (implementation and tests) + 47de839 (BENCHMARKS restatement at fb64b4d) + f87c1db (CHANGELOG heading merge) on perf/899-release-observable-bounded, explicit paths, no AI attribution trailer.`
+- **Pull Request Evidence**: `Pending — PR #4 not yet opened.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete (pending local gate sweep confirmation).`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Pending CI.`
 - **Changed-File Summary**: `9 files: both doctor twins, both doctor suites, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #900 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Delivery completes at human review (merge only on explicit authorization).`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification is complete; delivery completes after PR #4 CI is green and the human owner reviews and merges.`
