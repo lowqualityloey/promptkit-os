@@ -19,6 +19,16 @@ owners still name the last published release. The version-agreement and
 unpublished-wording signals are evaluated independently. Historical notes
 and docs/STATE-ARCHIVE.md are never scanned.
 
+Issue #898: schema_version "2" adds release-evidence groups without
+changing schema_version "1" behavior. A v1 manifest keeps the original
+fixed key set and is never rewritten; v2 adds optional `waivers`,
+`approval_recorded_at`, `source_published_at`, and `mirror_published_at`.
+Waivers record WAIVED gates (never passed), approval_recorded_at makes a
+same-instant approval/tag claim explicit, and the publication surfaces are
+ordered source-then-mirror (mirror_url is a downstream replica). The
+validator stays read-only; an approval-recording write helper is deferred
+to a follow-up issue.
+
 Read-only: never writes a file.
 
 .PARAMETER Root
@@ -174,8 +184,11 @@ if ([string]::IsNullOrWhiteSpace($jsonText)) {
     exit 2
 }
 
-$M = @{}
-$MTypes = @{}
+# JSON keys and values are case-sensitive; ordinal dictionaries keep the
+# PowerShell twin exact where a default hashtable is case-insensitive.
+$M = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+$MTypes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+$MWaivers = New-Object System.Collections.Generic.List[object]
 try {
     $doc = [System.Text.Json.JsonDocument]::Parse($jsonText)
 } catch {
@@ -211,17 +224,48 @@ try {
                 }
             }
             ([System.Text.Json.JsonValueKind]::Array) {
-                $items = @()
-                $allStrings = $true
-                foreach ($el in $prop.Value.EnumerateArray()) {
-                    if ($el.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
-                        $items += $el.GetString()
-                    } else {
-                        $allStrings = $false
+                if ($name -eq "waivers") {
+                    # Issue #898: the only nested object array in the schema.
+                    # Parse strictly here so the flat type model stays intact.
+                    $waiverItems = New-Object System.Collections.Generic.List[object]
+                    foreach ($el in $prop.Value.EnumerateArray()) {
+                        if ($waiverItems.Count -ge 50) {
+                            throw "waivers may list at most 50 gates"
+                        }
+                        if ($el.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                            throw "each waivers entry must be a JSON object"
+                        }
+                        $waiver = [ordered]@{}
+                        foreach ($wp in $el.EnumerateObject()) {
+                            if ($wp.Name -cnotin @('gate', 'status', 'reason', 'approved_by', 'approved_at', 'defer_to', 'evidence_ref')) {
+                                throw "unknown waiver field: $($wp.Name)"
+                            }
+                            if ($waiver.Contains($wp.Name)) {
+                                throw "duplicate waiver field: $($wp.Name)"
+                            }
+                            if ($wp.Value.ValueKind -ne [System.Text.Json.JsonValueKind]::String) {
+                                throw "waiver field $($wp.Name) must be a JSON string"
+                            }
+                            $waiver[$wp.Name] = $wp.Value.GetString()
+                        }
+                        $waiverItems.Add($waiver)
                     }
+                    $M[$name] = $waiverItems
+                    $MWaivers = $waiverItems
+                    $MTypes[$name] = "waivers"
+                } else {
+                    $items = @()
+                    $allStrings = $true
+                    foreach ($el in $prop.Value.EnumerateArray()) {
+                        if ($el.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                            $items += $el.GetString()
+                        } else {
+                            $allStrings = $false
+                        }
+                    }
+                    $M[$name] = @($items)
+                    if ($allStrings) { $MTypes[$name] = "array" } else { $MTypes[$name] = "array_other" }
                 }
-                $M[$name] = @($items)
-                if ($allStrings) { $MTypes[$name] = "array" } else { $MTypes[$name] = "array_other" }
             }
             ([System.Text.Json.JsonValueKind]::True) {
                 $M[$name] = $true
@@ -255,12 +299,22 @@ $requiredKeys = @(
     "ci_run_url", "asset_path", "asset_size_bytes", "asset_sha256", "source_url",
     "mirror_url", "status_owners"
 )
-$allowedKeys = @{}
+$allowedKeys = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::Ordinal)
 foreach ($k in $requiredKeys) { $allowedKeys[$k] = $true }
+$schemaVersion = ""
+if ($MTypes.ContainsKey("schema_version") -and $MTypes["schema_version"] -eq "string") {
+    $schemaVersion = [string]$M["schema_version"]
+}
+if ($schemaVersion -eq "2") {
+    foreach ($k in @("approval_recorded_at", "source_published_at", "mirror_published_at", "waivers")) {
+        $allowedKeys[$k] = $true
+    }
+}
 $stringKeys = @(
     "schema_version", "repository", "version", "tag", "commit_sha", "status",
     "created_at", "approved_at", "tagged_at", "published_at", "approval_ref",
-    "ci_run_url", "asset_path", "asset_sha256", "source_url", "mirror_url"
+    "ci_run_url", "asset_path", "asset_sha256", "source_url", "mirror_url",
+    "approval_recorded_at", "source_published_at", "mirror_published_at"
 )
 
 $script:diagList = New-Object System.Collections.Generic.List[string]
@@ -295,7 +349,7 @@ foreach ($k in $requiredKeys) {
 }
 foreach ($k in @($M.Keys)) {
     if (-not $allowedKeys.ContainsKey([string]$k)) {
-        Add-Diag "MANIFEST_FIELD" $manifestRel ([string]$k) "unknown field" "remove unknown fields; schema_version 1 has a fixed key set"
+        Add-Diag "MANIFEST_FIELD" $manifestRel ([string]$k) "unknown field" "remove unknown fields; schema_version 1 has a fixed key set and schema_version 2 adds only approval_recorded_at, source_published_at, mirror_published_at, and waivers"
     }
 }
 foreach ($k in $stringKeys) {
@@ -311,6 +365,10 @@ if ($sizeType -ne "" -and $sizeType -ne "number") {
 $ownersType = Get-MType "status_owners"
 if ($ownersType -ne "" -and $ownersType -ne "array") {
     Add-Diag "MANIFEST_FIELD" $manifestRel "status_owners" "must be a JSON array of strings" 'use ["README.md", "docs/STATE.md"]'
+}
+$waiversType = Get-MType "waivers"
+if ($waiversType -ne "" -and $waiversType -ne "waivers") {
+    Add-Diag "MANIFEST_FIELD" $manifestRel "waivers" "must be a JSON array of waiver objects" 'use [{ "gate": "W1", "status": "waived", ... }]'
 }
 
 function Test-ControlOrPipe {
@@ -374,10 +432,81 @@ function ConvertTo-Utc {
     )
     return $dt
 }
+# Issue #898: approval_ref and waiver evidence_ref must point at a human
+# authorization record, not a bare word such as "owner". Accepted forms are
+# an https URL, a #123 issue/PR reference, owner/repo#123, or a repository-
+# relative .md path with an optional #anchor. Existence is not checked: the
+# validator is offline and treats recorded evidence as a declaration.
+function Test-EvidenceRef {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    if ($Value -cmatch '^https://[^\s|]+$') { return $true }
+    if ($Value -cmatch '^#[0-9]+$') { return $true }
+    if ($Value -cmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$') { return $true }
+    if ($Value -cmatch '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.md(#[A-Za-z0-9_.:-]+)?$') { return $true }
+    return $false
+}
+function Test-CleanWaiverText {
+    param([string]$Value)
+    return ($Value -notmatch "[\x00-\x1f\x7f]")
+}
+# SemVer precedence comparison (build metadata ignored). Returns -1, 0, or 1
+# for A < B, equal, or greater.
+function Compare-Semver {
+    param([string]$A, [string]$B)
+    $aCore = ($A -split '-', 2)[0]
+    $bCore = ($B -split '-', 2)[0]
+    $aCore = ($aCore -split '\+', 2)[0]
+    $bCore = ($bCore -split '\+', 2)[0]
+    $aPre = ''
+    $bPre = ''
+    if ($A.Contains('-')) { $aPre = ($A.Substring($A.IndexOf('-') + 1) -split '\+', 2)[0] }
+    if ($B.Contains('-')) { $bPre = ($B.Substring($B.IndexOf('-') + 1) -split '\+', 2)[0] }
+    $aParts = $aCore.Split('.')
+    $bParts = $bCore.Split('.')
+    for ($i = 0; $i -lt 3; $i++) {
+        $av = [int64]0; $bv = [int64]0
+        if ($i -lt $aParts.Length) { [void][int64]::TryParse($aParts[$i], [ref]$av) }
+        if ($i -lt $bParts.Length) { [void][int64]::TryParse($bParts[$i], [ref]$bv) }
+        if ($av -lt $bv) { return -1 }
+        if ($av -gt $bv) { return 1 }
+    }
+    if ($aPre -eq '' -and $bPre -eq '') { return 0 }
+    if ($aPre -eq '') { return 1 }
+    if ($bPre -eq '') { return -1 }
+    $aIds = $aPre.Split('.')
+    $bIds = $bPre.Split('.')
+    $max = [Math]::Max($aIds.Length, $bIds.Length)
+    for ($i = 0; $i -lt $max; $i++) {
+        if ($i -ge $aIds.Length) { return -1 }
+        if ($i -ge $bIds.Length) { return 1 }
+        $ai = $aIds[$i]; $bi = $bIds[$i]
+        $aNum = $ai -match '^[0-9]+$'
+        $bNum = $bi -match '^[0-9]+$'
+        if ($aNum -and $bNum) {
+            $an = [int64]$ai; $bn = [int64]$bi
+            if ($an -lt $bn) { return -1 }
+            if ($an -gt $bn) { return 1 }
+        } elseif ($aNum) {
+            return -1
+        } elseif ($bNum) {
+            return 1
+        } else {
+            $cmp = [string]::CompareOrdinal($ai, $bi)
+            if ($cmp -lt 0) { return -1 }
+            if ($cmp -gt 0) { return 1 }
+        }
+    }
+    return 0
+}
+function Test-WaiverGate {
+    param([string]$Value)
+    return ($Value -match '^[A-Za-z0-9_.:-]{1,64}$')
+}
 
 if ((Get-MType "schema_version") -eq "string") {
-    if ((Get-MString "schema_version") -ne "1") {
-        Add-Diag "MANIFEST_FIELD" $manifestRel "schema_version" "must be 1" 'set schema_version to "1"'
+    if ($schemaVersion -notin @("1", "2")) {
+        Add-Diag "MANIFEST_FIELD" $manifestRel "schema_version" "must be 1 or 2" 'keep historical manifests at "1"; use "2" only for waivers or split publication timestamps'
     }
 }
 if ((Get-MType "repository") -eq "string") {
@@ -400,7 +529,7 @@ if ((Get-MType "commit_sha") -eq "string" -and $commitValue -notmatch '^[0-9a-f]
 $statusValue = Get-MString "status"
 $statusValid = $false
 if ((Get-MType "status") -eq "string") {
-    if ($statusValue -in @("candidate", "approved", "tagged", "published")) {
+    if ($statusValue -cin @("candidate", "approved", "tagged", "published")) {
         $statusValid = $true
     } else {
         Add-Diag "MANIFEST_FIELD" $manifestRel "status" "must be candidate, approved, tagged, or published" "use one lifecycle status"
@@ -410,7 +539,7 @@ $tagValue = Get-MString "tag"
 if ((Get-MType "tag") -eq "string" -and $tagValue -ne "" -and $tagValue -ne ("v" + $versionValue)) {
     Add-Diag "MANIFEST_FIELD" $manifestRel "tag" "must equal v followed by version" "set tag to v plus the version"
 }
-foreach ($k in @("created_at", "approved_at", "tagged_at", "published_at")) {
+foreach ($k in @("created_at", "approved_at", "tagged_at", "published_at", "approval_recorded_at", "source_published_at", "mirror_published_at")) {
     $v = Get-MString $k
     if ((Get-MType $k) -eq "string" -and $v -ne "" -and -not (Test-UtcTimestamp $v)) {
         Add-Diag "MANIFEST_FIELD" $manifestRel $k "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
@@ -477,7 +606,7 @@ if ($statusValid) {
         Add-Diag "MANIFEST_FIELD" $manifestRel "created_at" "required for every lifecycle status" "record when the candidate was created"
     }
 
-    switch ($statusValue) {
+    switch -CaseSensitive ($statusValue) {
         "candidate" {
             if ($approvedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "approved_at" "must be empty at candidate" "clear approved_at until approval" }
             if ($taggedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "tagged_at" "must be empty at candidate" "clear tagged_at until tagging" }
@@ -546,6 +675,160 @@ if ($statusValid) {
         if ((ConvertTo-Utc $publishedAt) -lt (ConvertTo-Utc $taggedAt)) {
             Add-Diag "MANIFEST_FIELD" $manifestRel "published_at" "must not precede tagged_at" "correct the lifecycle timestamps"
         }
+    }
+}
+
+# --- Issue #898: schema_version 2 release-evidence groups -------------------
+# v1 keeps the original fixed key set and behavior; every rule below applies
+# only when schema_version is exactly "2".
+$waiverCount = 0
+$waiverGates = @()
+$waiverDefers = @()
+if ($schemaVersion -eq "2" -and $statusValid) {
+    $approvalRecordedAt = Get-MString "approval_recorded_at"
+    $sourcePublishedAt = Get-MString "source_published_at"
+    $mirrorPublishedAt = Get-MString "mirror_published_at"
+    $waiverItems = @()
+    if ($waiversType -eq "waivers") { $waiverItems = $MWaivers }
+
+    if ($statusValue -ceq "candidate") {
+        if ($approvalRecordedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "approval_recorded_at" "must be empty at candidate" "clear approval_recorded_at until approval" }
+        if ($sourcePublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must be empty at candidate" "clear source_published_at until publication" }
+        if ($mirrorPublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must be empty at candidate" "clear mirror_published_at until publication" }
+        if ($waiverItems.Count -gt 0) { Add-Diag "MANIFEST_FIELD" $manifestRel "waivers" "must be empty at candidate" "record waivers only after the release is approved" }
+    }
+    if ($statusValue -cin @("approved", "tagged")) {
+        if ($sourcePublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must be empty before publication" "clear source_published_at until publication" }
+        if ($mirrorPublishedAt -ne "") { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must be empty before publication" "clear mirror_published_at until publication" }
+    }
+
+    # Approval provenance: the reference must point at human authorization
+    # evidence, not a bare "owner" label.
+    if ($approvalRef -ne "" -and -not (Test-EvidenceRef $approvalRef)) {
+        Add-Diag "MANIFEST_FIELD" $manifestRel "approval_ref" "must reference human authorization evidence (https URL, #123, owner/repo#123, or a relative .md path)" "record the approval comment, decision record, or PR link, not a bare owner label"
+    }
+
+    # approval_recorded_at: when the approval and the tag share one recorded
+    # instant, the same-event claim must be explicit. A backfilled approved_at
+    # cannot satisfy this because approval_recorded_at would not equal it.
+    if ($approvedAt -ne "" -and $taggedAt -ne "" -and $approvedAt -eq $taggedAt) {
+        if ($approvalRecordedAt -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "approval_recorded_at" "required when approved_at equals tagged_at (same recorded approval event)" "record approval_recorded_at at approval time; a backfilled approved_at is not an observed approval time"
+        } elseif ($approvalRecordedAt -ne $approvedAt) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "approval_recorded_at" "must equal approved_at when approved_at equals tagged_at" "record the approval and tag from the same event, or correct the approval timestamp"
+        }
+    }
+    if ($approvalRecordedAt -ne "" -and $approvedAt -ne "" -and (Test-UtcTimestamp $approvalRecordedAt) -and (Test-UtcTimestamp $approvedAt)) {
+        if ((ConvertTo-Utc $approvalRecordedAt) -lt (ConvertTo-Utc $approvedAt)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "approval_recorded_at" "must not precede approved_at" "record the approval before or at the approval instant"
+        }
+    }
+
+    # Publication surfaces. mirror_url is a downstream replica of source_url,
+    # so a mirror timestamp may follow the source timestamp but never precede it.
+    if ($statusValue -ceq "published") {
+        if ($sourceUrl -ne "" -and $sourcePublishedAt -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "required at published when source_url is recorded" "record when the source surface went live"
+        }
+        if ($mirrorUrl -ne "" -and $mirrorPublishedAt -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "required at published when mirror_url is recorded" "record when the mirror replica went live"
+        }
+        if ($sourcePublishedAt -ne "" -and $taggedAt -ne "" -and (Test-UtcTimestamp $sourcePublishedAt) -and (Test-UtcTimestamp $taggedAt)) {
+            if ((ConvertTo-Utc $sourcePublishedAt) -lt (ConvertTo-Utc $taggedAt)) { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must not precede tagged_at" "correct the publication timestamp" }
+        }
+        if ($mirrorPublishedAt -ne "" -and $taggedAt -ne "" -and (Test-UtcTimestamp $mirrorPublishedAt) -and (Test-UtcTimestamp $taggedAt)) {
+            if ((ConvertTo-Utc $mirrorPublishedAt) -lt (ConvertTo-Utc $taggedAt)) { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must not precede tagged_at" "correct the publication timestamp" }
+        }
+        if ($sourcePublishedAt -ne "" -and $approvedAt -ne "" -and (Test-UtcTimestamp $sourcePublishedAt) -and (Test-UtcTimestamp $approvedAt)) {
+            if ((ConvertTo-Utc $sourcePublishedAt) -lt (ConvertTo-Utc $approvedAt)) { Add-Diag "MANIFEST_FIELD" $manifestRel "source_published_at" "must not precede approved_at (publication before approval)" "correct the publication or approval timestamp" }
+        }
+        if ($mirrorPublishedAt -ne "" -and $approvedAt -ne "" -and (Test-UtcTimestamp $mirrorPublishedAt) -and (Test-UtcTimestamp $approvedAt)) {
+            if ((ConvertTo-Utc $mirrorPublishedAt) -lt (ConvertTo-Utc $approvedAt)) { Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must not precede approved_at (publication before approval)" "correct the publication or approval timestamp" }
+        }
+        if ($sourcePublishedAt -ne "" -and $mirrorPublishedAt -ne "" -and (Test-UtcTimestamp $sourcePublishedAt) -and (Test-UtcTimestamp $mirrorPublishedAt)) {
+            if ((ConvertTo-Utc $mirrorPublishedAt) -lt (ConvertTo-Utc $sourcePublishedAt)) {
+                Add-Diag "MANIFEST_FIELD" $manifestRel "mirror_published_at" "must not precede source_published_at (mirror_url is a downstream replica of source_url)" "record the mirror publication after the source publication"
+            }
+        }
+        # published_at remains the publication completion instant: when explicit
+        # surfaces are recorded it must equal the latest of them.
+        $hasSurface = $false
+        $latestSurface = ""
+        if ($sourcePublishedAt -ne "" -and (Test-UtcTimestamp $sourcePublishedAt)) {
+            $hasSurface = $true
+            $latestSurface = $sourcePublishedAt
+        }
+        if ($mirrorPublishedAt -ne "" -and (Test-UtcTimestamp $mirrorPublishedAt)) {
+            $hasSurface = $true
+            if ($latestSurface -eq "" -or (ConvertTo-Utc $mirrorPublishedAt) -gt (ConvertTo-Utc $latestSurface)) { $latestSurface = $mirrorPublishedAt }
+        }
+        if ($hasSurface -and $publishedAt -ne "" -and (Test-UtcTimestamp $publishedAt) -and $publishedAt -ne $latestSurface) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "published_at" "must equal the latest declared publication surface ($latestSurface) when source/mirror timestamps are recorded" "set published_at to the completion instant of the published surfaces"
+        }
+    }
+
+    # Structured waivers. Every field is required; status must be exactly
+    # waived; gates are unique; defer_to must be a later semantic version;
+    # waiver approved_at must not be later than manifest approved_at.
+    $waiverIndex = 0
+    $seenWaivers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($w in $waiverItems) {
+        $waiverIndex++
+        $wGate = if ($w.Contains("gate")) { [string]$w["gate"] } else { "" }
+        $wStatus = if ($w.Contains("status")) { [string]$w["status"] } else { "" }
+        $wReason = if ($w.Contains("reason")) { [string]$w["reason"] } else { "" }
+        $wApprovedBy = if ($w.Contains("approved_by")) { [string]$w["approved_by"] } else { "" }
+        $wApprovedAt = if ($w.Contains("approved_at")) { [string]$w["approved_at"] } else { "" }
+        $wDeferTo = if ($w.Contains("defer_to")) { [string]$w["defer_to"] } else { "" }
+        $wEvidenceRef = if ($w.Contains("evidence_ref")) { [string]$w["evidence_ref"] } else { "" }
+        $labelGate = if ($wGate -ne "") { $wGate } else { "#$waiverIndex" }
+        $label = "waivers[$labelGate]"
+        if ($wGate -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "waivers[#$waiverIndex].gate" "waiver $waiverIndex is missing required field gate" "name the waived gate, for example W1"
+        } elseif (-not (Test-WaiverGate $wGate)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.gate" "invalid gate name: $wGate" "use letters, digits, dot, colon, underscore, or hyphen (max 64)"
+        }
+        if ($wGate -ne "") {
+            if (-not $seenWaivers.Add($wGate)) {
+                Add-Diag "MANIFEST_FIELD" $manifestRel "$label.gate" "duplicate waiver gate: $wGate" "list each waived gate once"
+            }
+        }
+        if ($wStatus -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.status" "missing required field status" 'set status to "waived"'
+        } elseif ($wStatus -cne "waived") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.status" ('must be "waived", not "' + $wStatus + '" (a waiver is not a passed gate)') 'set status to "waived" or remove the gate from waivers'
+        }
+        if ($wReason -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.reason" "missing required field reason" "record why the gate was waived"
+        }
+        if ($wApprovedBy -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_by" "missing required field approved_by" "record who approved the waiver"
+        }
+        if ($wApprovedAt -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" "missing required field approved_at" "record the waiver approval timestamp"
+        } elseif (-not (Test-UtcTimestamp $wApprovedAt)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" "must be a real UTC timestamp YYYY-MM-DDTHH:MM:SSZ" "use an exact UTC timestamp"
+        } elseif ($createdAt -ne "" -and (Test-UtcTimestamp $createdAt) -and (ConvertTo-Utc $wApprovedAt) -lt (ConvertTo-Utc $createdAt)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" "must not precede created_at" "correct the waiver approval timestamp"
+        }
+        if ($wApprovedAt -ne "" -and (Test-UtcTimestamp $wApprovedAt) -and $approvedAt -ne "" -and (Test-UtcTimestamp $approvedAt) -and (ConvertTo-Utc $wApprovedAt) -gt (ConvertTo-Utc $approvedAt)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.approved_at" ("must not be later than manifest approved_at $approvedAt (a waiver approved after release approval cannot pass as a release-time waiver)") "approve the waiver at or before release approval, or record it against a later release"
+        }
+        if ($wDeferTo -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.defer_to" "missing required field defer_to" "name the later version that will verify the waived gate"
+        } elseif (-not (Test-Semver $wDeferTo)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.defer_to" "must be a semantic version" "use MAJOR.MINOR.PATCH for the defer target"
+        } elseif ($versionValue -ne "" -and (Test-Semver $versionValue) -and (Compare-Semver $wDeferTo $versionValue) -le 0) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.defer_to" "must be greater than version $versionValue (got $wDeferTo)" "defer the gate to a later release"
+        }
+        if ($wEvidenceRef -eq "") {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.evidence_ref" "missing required field evidence_ref" "record the waiver evidence location"
+        } elseif (-not (Test-EvidenceRef $wEvidenceRef)) {
+            Add-Diag "MANIFEST_FIELD" $manifestRel "$label.evidence_ref" "must reference waiver evidence (https URL, #123, owner/repo#123, or a relative .md path)" "record the decision record or comment that authorized the waiver"
+        }
+        $waiverCount++
+        $waiverGates += $labelGate
+        $waiverDefers += $(if ($wDeferTo -ne "") { $wDeferTo } else { "unknown" })
     }
 }
 
@@ -869,5 +1152,9 @@ Invoke-UnregisteredOwnerScan
 
 if ($script:diagCount -gt 0) { Write-Failure }
 
-Write-Output ("VALID|MANIFEST={0}|STATUS={1}|OWNERS={2}" -f $manifestRel, $statusValue, $ownerCount)
+if ($waiverCount -gt 0) {
+    Write-Output ("VALID|MANIFEST={0}|STATUS={1}|OWNERS={2}|WAIVERS={3}|WAIVED_GATES={4}|DEFERRED_TO={5}" -f $manifestRel, $statusValue, $ownerCount, $waiverCount, ($waiverGates -join ','), ($waiverDefers -join ','))
+} else {
+    Write-Output ("VALID|MANIFEST={0}|STATUS={1}|OWNERS={2}" -f $manifestRel, $statusValue, $ownerCount)
+}
 exit 0

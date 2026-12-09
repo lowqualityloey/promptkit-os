@@ -101,6 +101,13 @@ REL_S_ASSET_STATUS=""
 REL_S_ASSET_EXPECTED=""
 REL_S_ASSET_ACTUAL=""
 REL_S_ASSET_DETAIL=""
+# Issue #898: waived gates are reported as a distinct WAIVED signal and are
+# never counted as passed gates.
+REL_WAIVERS_STATUS="NONE"
+REL_WAIVERS_COUNT=0
+REL_WAIVERS_GATES=""
+REL_WAIVERS_DEFER=""
+REL_WAIVERS_DETAIL="no waived gates"
 
 san() { printf '%s' "$1" | tr '\r\n\t' '   '; }
 
@@ -151,7 +158,12 @@ emit_json_report() {
         emit_json_surface 'package_version' "$REL_S_PKG_STATUS" "$REL_S_PKG_EXPECTED" "$REL_S_PKG_ACTUAL" "$REL_S_PKG_DETAIL" ','
         emit_json_surface 'git_tag' "$REL_S_TAG_STATUS" "$REL_S_TAG_EXPECTED" "$REL_S_TAG_ACTUAL" "$REL_S_TAG_DETAIL" ','
         emit_json_surface 'github_release' "$REL_S_GH_STATUS" "$REL_S_GH_EXPECTED" "$REL_S_GH_ACTUAL" "$REL_S_GH_DETAIL" ','
-        emit_json_surface 'asset_hash' "$REL_S_ASSET_STATUS" "$REL_S_ASSET_EXPECTED" "$REL_S_ASSET_ACTUAL" "$REL_S_ASSET_DETAIL" ''
+        if (( REL_WAIVERS_COUNT > 0 )); then
+            emit_json_surface 'asset_hash' "$REL_S_ASSET_STATUS" "$REL_S_ASSET_EXPECTED" "$REL_S_ASSET_ACTUAL" "$REL_S_ASSET_DETAIL" ','
+            emit_json_surface 'waivers' "$REL_WAIVERS_STATUS" "$REL_WAIVERS_GATES" "$REL_WAIVERS_DEFER" "$REL_WAIVERS_DETAIL" ''
+        else
+            emit_json_surface 'asset_hash' "$REL_S_ASSET_STATUS" "$REL_S_ASSET_EXPECTED" "$REL_S_ASSET_ACTUAL" "$REL_S_ASSET_DETAIL" ''
+        fi
         printf '    },\n'
         printf '    "edge_cases": {\n'
         printf '      "branch_freshness": "%s",\n' "$(json_escape "$BRANCH_FRESHNESS_STATUS")"
@@ -750,6 +762,49 @@ try {
     process.stdout.write(v===undefined||v===null?"":String(v));
   }
 } catch (_) {}' "$file" "$key" 2>/dev/null || true
+            ;;
+        *)
+            printf ''
+            ;;
+    esac
+}
+
+# Issue #898: prints one TAB-separated line per waiver: gate, defer_to,
+# reason, evidence_ref. Reading the waivers array stays inside --release mode.
+json_get_waivers() {
+    local file="$1"
+    case "$JSON_PARSER" in
+        jq)
+            jq -r '(.waivers // []) | if type == "array" then .[] | select(type == "object" and ((.status // "") == "waived")) | [(.gate // ""), (.defer_to // ""), (.reason // ""), (.evidence_ref // "")] | @tsv else empty end' "$file" 2>/dev/null || true
+            ;;
+        python3)
+            python3 -c 'import json,sys
+try:
+    with open(sys.argv[1],"r",encoding="utf-8") as f:
+        d=json.load(f)
+except Exception:
+    sys.exit(0)
+w=d.get("waivers") if isinstance(d,dict) else None
+if not isinstance(w,list):
+    sys.exit(0)
+for item in w:
+    if not isinstance(item,dict):
+        continue
+    if item.get("status") != "waived":
+        continue
+    print("\t".join(str(item.get(k,"") or "").replace("\t"," ").replace("\n"," ") for k in ("gate","defer_to","reason","evidence_ref")))' "$file" 2>/dev/null || true
+            ;;
+        node)
+            node -e 'const fs=require("fs");
+try {
+  const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+  const w=d && typeof d==="object" && Array.isArray(d.waivers) ? d.waivers : [];
+  for (const item of w) {
+    if (!item || typeof item !== "object" || item.status !== "waived") continue;
+    const c=k => String(item[k]===undefined||item[k]===null?"":item[k]).replace(/[\t\r\n]/g," ");
+    console.log([c("gate"),c("defer_to"),c("reason"),c("evidence_ref")].join("\t"));
+  }
+} catch (_) {}' "$file" 2>/dev/null || true
             ;;
         *)
             printf ''
@@ -2073,6 +2128,8 @@ check_release_consistency() {
     REL_S_ASSET_STATUS="INCOMPLETE"; REL_S_ASSET_EXPECTED=""; REL_S_ASSET_ACTUAL=""; REL_S_ASSET_DETAIL=""
 
     if ! detect_json_parser; then
+        REL_WAIVERS_STATUS="SKIP"
+        REL_WAIVERS_DETAIL="json parser unavailable; waivers not evaluated"
         REL_S_MANIFEST_DETAIL="no JSON parser available (jq, python3, or node required for --release)"
         REL_S_PKG_DETAIL="skipped: no JSON parser available"
         REL_S_TAG_DETAIL="skipped: no JSON parser available"
@@ -2087,6 +2144,8 @@ check_release_consistency() {
         validator="$kit_root/scripts/validate-release-manifest.sh"
     fi
     if [[ ! -f "$validator" ]]; then
+        REL_WAIVERS_STATUS="SKIP"
+        REL_WAIVERS_DETAIL="validator unavailable; waivers not evaluated"
         REL_S_MANIFEST_DETAIL="scripts/validate-release-manifest.sh not found"
         REL_S_PKG_DETAIL="skipped: validator unavailable"
         REL_S_TAG_DETAIL="skipped: validator unavailable"
@@ -2110,6 +2169,8 @@ check_release_consistency() {
     fi
 
     if [[ "$v_rc" -eq 2 ]]; then
+        REL_WAIVERS_STATUS="SKIP"
+        REL_WAIVERS_DETAIL="manifest incomplete; waivers not evaluated"
         REL_S_MANIFEST_STATUS="INCOMPLETE"
         REL_S_MANIFEST_DETAIL="${v_first:-release manifest missing or unreadable}"
         REL_S_PKG_DETAIL="skipped: manifest incomplete"
@@ -2148,6 +2209,22 @@ check_release_consistency() {
     m_asset_path="$(json_get_str "$mfile" 'asset_path')"
     m_asset_size="$(json_get_str "$mfile" 'asset_size_bytes')"
     m_asset_sha256="$(json_get_str "$mfile" 'asset_sha256' | tr '[:upper:]' '[:lower:]')"
+
+    # Issue #898: report waived gates distinctly. A waiver is never a passing
+    # gate: it appears as WAIVED with its defer target and never contributes
+    # to any passed-gate count or an "all gates passed" claim.
+    local w_gate w_defer
+    while IFS=$'\t' read -r w_gate w_defer _; do
+        [[ -z "$w_gate" ]] && continue
+        REL_WAIVERS_COUNT=$((REL_WAIVERS_COUNT + 1))
+        REL_WAIVERS_GATES="${REL_WAIVERS_GATES:+$REL_WAIVERS_GATES,}$w_gate"
+        REL_WAIVERS_DEFER="${REL_WAIVERS_DEFER:+$REL_WAIVERS_DEFER,}$w_defer"
+    done <<< "$(json_get_waivers "$mfile")"
+    if (( REL_WAIVERS_COUNT > 0 )); then
+        REL_WAIVERS_STATUS="WAIVED"
+        REL_WAIVERS_DETAIL="waived=$REL_WAIVERS_COUNT gates=$REL_WAIVERS_GATES deferred_to=$REL_WAIVERS_DEFER (waived gates are not passed)"
+        emit 'release-waivers' 'WAIVED' "$REL_WAIVERS_DETAIL" 'Record the deferred verification evidence before the defer target; never report waived gates as passed'
+    fi
 
     # Surface 2: package_version
     PKG_SOURCE=""
@@ -2451,6 +2528,9 @@ check_release_consistency() {
     if [[ "$REL_S_ASSET_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }asset_hash: $REL_S_ASSET_DETAIL"; fi
 
     rel_detail="verdict=$REL_VERDICT manifest=$REL_S_MANIFEST_STATUS package_version=$REL_S_PKG_STATUS git_tag=$REL_S_TAG_STATUS github_release=$REL_S_GH_STATUS asset_hash=$REL_S_ASSET_STATUS"
+    if (( REL_WAIVERS_COUNT > 0 )); then
+        rel_detail="$rel_detail waived=$REL_WAIVERS_COUNT not_passed=$REL_WAIVERS_GATES"
+    fi
     if [[ -n "$reasons" ]]; then
         rel_detail="$rel_detail ($reasons)"
     fi

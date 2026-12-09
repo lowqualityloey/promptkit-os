@@ -2077,6 +2077,8 @@ try {
         Assert-Scenario ($parsedR2.release.surfaces.git_tag.status -eq 'MATCH') 'git_tag surface not MATCH'
         Assert-Scenario ($parsedR2.release.surfaces.github_release.status -eq 'MATCH') 'github_release surface not MATCH'
         Assert-Scenario ($parsedR2.release.surfaces.asset_hash.status -eq 'MATCH') 'asset_hash surface not MATCH'
+        $r2SurfaceNames = @($parsedR2.release.surfaces.PSObject.Properties.Name)
+        Assert-Scenario (-not ($r2SurfaceNames -contains 'waivers')) 'no-waiver manifest must keep the five-surface JSON shape'
         Assert-Scenario ($parsedR2.release.edge_cases.branch_freshness -eq 'OK') "expected branch_freshness=OK, got $($parsedR2.release.edge_cases.branch_freshness)"
         Assert-Scenario ($parsedR2.release.edge_cases.courier_install -eq $false) 'expected courier_install=false'
     }
@@ -2406,6 +2408,70 @@ try {
     Want-Contains "release-consistency`tSTALE`t"
     Want-Contains 'OWNER_MISSING|README.md'
     Report-Scenario 'R19 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
+
+    # R21 (#898): a waived gate is a distinct WAIVED signal, never a pass.
+    Begin-Scenario
+    $fxR20 = New-ReleaseKit 'r20'
+    $manifestR20 = Join-Path $fxR20.Root 'docs/releases/1.2.3.json'
+    $manifestObjR20 = [ordered]@{
+        schema_version        = '2'
+        repository            = 'example/fixture'
+        version               = '1.2.3'
+        tag                   = 'v1.2.3'
+        commit_sha            = $fxR20.CommitSha
+        status                = 'published'
+        created_at            = '2026-01-01T00:00:00Z'
+        approved_at           = '2026-01-01T01:00:00Z'
+        approval_recorded_at  = '2026-01-01T01:00:00Z'
+        tagged_at             = '2026-01-01T02:00:00Z'
+        source_published_at   = '2026-01-01T03:00:00Z'
+        published_at          = '2026-01-01T03:00:00Z'
+        approval_ref          = '#100'
+        ci_run_url            = 'https://github.com/example/fixture/actions/runs/1'
+        source_url            = 'https://github.com/example/fixture/releases/tag/v1.2.3'
+        mirror_url            = ''
+        asset_path            = $fxR20.AssetRel
+        asset_size_bytes      = $fxR20.AssetSize
+        asset_sha256          = $fxR20.AssetSha
+        waivers               = @([ordered]@{
+                gate         = 'W1'
+                status       = 'waived'
+                reason       = 'signed-in Firefox benchmark blocked at sign-in'
+                approved_by  = 'owner'
+                approved_at  = '2026-01-01T01:00:00Z'
+                defer_to     = '1.2.4'
+                evidence_ref = 'docs/releases/1.2.3-publication-plan.md#gate-1'
+            })
+        status_owners         = @('README.md', 'docs/STATE.md', 'docs/releases/v1.2.3.md')
+    }
+    [IO.File]::WriteAllText($manifestR20, (($manifestObjR20 | ConvertTo-Json -Depth 8) + "`n"), $utf8)
+    Invoke-Doctor -Root $fxR20.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20.GhMock }
+    Want-Status 0
+    Want-Contains "release-consistency`tMATCH`t"
+    Want-Contains "release-waivers`tWAIVED`t"
+    Want-Contains 'waived=1'
+    Assert-Scenario (-not ($script:OUT -match '(?i)all gates passed')) 'doctor claimed all gates passed despite a waiver'
+
+    Invoke-Doctor -Root $fxR20.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20.GhMock }
+    Want-Status 0
+    $parsedR20 = $null
+    try { $parsedR20 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR20 = $null }
+    Assert-Scenario ($null -ne $parsedR20) 'R20 stdout is not valid JSON'
+    if ($null -ne $parsedR20) {
+        Assert-Scenario ($parsedR20.release.verdict -eq 'MATCH') "expected verdict=MATCH, got $($parsedR20.release.verdict)"
+        Assert-Scenario ($parsedR20.release.surfaces.waivers.status -eq 'WAIVED') "expected waivers=WAIVED, got $($parsedR20.release.surfaces.waivers.status)"
+        Assert-Scenario ($parsedR20.release.surfaces.waivers.expected -eq 'W1') "expected waived gate W1, got $($parsedR20.release.surfaces.waivers.expected)"
+        Assert-Scenario ($parsedR20.release.surfaces.waivers.detail -match 'waived=1') 'waiver detail missing waived=1'
+        Assert-Scenario (-not (($script:OUT) -match '(?i)all gates passed')) 'JSON claimed all gates passed despite a waiver'
+    }
+    # R21b: a non-waived entry is invalid evidence and must not be advertised
+    # as WAIVED by the doctor.
+    $manifestObjR20['waivers'][0]['status'] = 'passed'
+    [IO.File]::WriteAllText($manifestR20, (($manifestObjR20 | ConvertTo-Json -Depth 8) + "`n"), $utf8)
+    Invoke-Doctor -Root $fxR20.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR20.GhMock }
+    Want-Status 1
+    Want-NotContains "release-waivers`tWAIVED`t"
+    Report-Scenario 'R21 waived gate -> distinct WAIVED row, never a pass'
 
     # R20 (#897): registered CHECKLIST with stale visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH.
     Begin-Scenario

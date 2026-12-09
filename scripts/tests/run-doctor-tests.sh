@@ -1958,11 +1958,12 @@ assert r["verdict"] == "MATCH"
 assert r["manifest_path"] == "docs/releases/1.2.3.json"
 for k in ("manifest","package_version","git_tag","github_release","asset_hash"):
     assert r["surfaces"][k]["status"] == "MATCH", f"surface {k} != MATCH"
+assert "waivers" not in r["surfaces"], "no-waiver manifest must keep the five-surface JSON shape"
 assert r["edge_cases"]["courier_install"] is False
 assert r["edge_cases"]["branch_freshness"] == "OK"
 ' && json_ok=1
     elif command -v jq >/dev/null 2>&1; then
-        printf '%s' "$OUT" | jq -e '.schema_version=="1" and .mode=="release" and .exit_code==0 and .ok==true and .release.verdict=="MATCH" and .release.surfaces.manifest.status=="MATCH" and .release.surfaces.asset_hash.status=="MATCH"' >/dev/null && json_ok=1
+        printf '%s' "$OUT" | jq -e ' .schema_version=="1" and .mode=="release" and .exit_code==0 and .ok==true and .release.verdict=="MATCH" and .release.surfaces.manifest.status=="MATCH" and .release.surfaces.asset_hash.status=="MATCH" and .release.surfaces.waivers==null' >/dev/null && json_ok=1
     fi
     scenario_check "$json_ok" "invalid or mismatched --release --json output: $OUT"
 }
@@ -2373,6 +2374,85 @@ EOF
     want_contains $'release-consistency\tMATCH\t'
 }
 
+# R20 (#898): a waived gate is a distinct WAIVED signal, never a pass.
+r20() {
+    local root mock_gh commit_sha asset_size asset_sha
+    root="$(make_release_kit r20)"
+    mock_gh="$TMP/r20-mock-gh"
+    commit_sha="$(git -C "$root" rev-parse HEAD)"
+    asset_size="$(wc -c < "$root/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+    python3 - "$root/docs/releases/1.2.3.json" "$commit_sha" "$asset_size" "$asset_sha" <<'EOF'
+import json,sys
+p, commit, size, sha = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+d = json.load(open(p))
+d["schema_version"] = "2"
+d["commit_sha"] = commit
+d["asset_size_bytes"] = size
+d["asset_sha256"] = sha
+d["approval_ref"] = "#100"
+d["approval_recorded_at"] = d["approved_at"]
+d["source_published_at"] = d["published_at"]
+d["mirror_url"] = ""
+d["waivers"] = [{
+    "gate": "W1",
+    "status": "waived",
+    "reason": "signed-in Firefox benchmark blocked at sign-in",
+    "approved_by": "owner",
+    "approved_at": d["approved_at"],
+    "defer_to": "1.2.4",
+    "evidence_ref": "docs/releases/1.2.3-publication-plan.md#gate-1",
+}]
+json.dump(d, open(p, "w"), indent=2)
+open(p, "a").write("\n")
+EOF
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    want_contains $'release-waivers\tWAIVED\t'
+    want_contains 'waived=1'
+    want_contains 'W1'
+    if grep -Fqi 'all gates passed' <<< "$OUT"; then
+        scenario_check 0 'doctor claimed all gates passed despite a waiver'
+    else
+        scenario_check 1 'no all-gates-passed claim under a waiver'
+    fi
+
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --json
+    want_status 0
+    local json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+r=d["release"]
+assert r["verdict"] == "MATCH", r["verdict"]
+w=r["surfaces"]["waivers"]
+assert w["status"] == "WAIVED", w
+assert w["expected"] == "W1", w
+assert "waived=1" in w["detail"], w
+assert "all gates passed" not in json.dumps(d).lower()
+' && json_ok=1
+    fi
+    scenario_check "$json_ok" "waiver --release --json missing WAIVED evidence: $OUT"
+
+    # A non-waived entry is invalid evidence and must not be advertised as
+    # WAIVED by the doctor.
+    python3 - "$root/docs/releases/1.2.3.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["waivers"][0]["status"] = "passed"
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+open(sys.argv[1], "a").write("\n")
+EOF
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    if grep -Fq 'release-waivers' <<< "$OUT"; then
+        scenario_check 0 'doctor advertised a non-waived entry as WAIVED'
+    else
+        scenario_check 1 'non-waived entry is not advertised as WAIVED'
+    fi
+}
+
 run_cases=(
     's1|S1 healthy Balanced install -> all OK, exit 0'
     's2|S2 stale engine + ignored path + diverged projection -> exit 1'
@@ -2477,6 +2557,7 @@ run_cases=(
     'r17|R17 stale visible README Shipped line behind a fresh block -> STALE naming README + old value'
     'r18|R18 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
     'r19|R19 stale CHECKLIST visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH'
+    'r20|R20 waived gate -> distinct WAIVED row, never a pass'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

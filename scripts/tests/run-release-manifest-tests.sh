@@ -470,6 +470,314 @@ for candidate_state in candidate approved tagged; do
   check_not_contains "no visible-status diagnostic under $candidate_state" "visible-status" "$out"
 done
 
+# 44-64. Issue #898: schema v2 waivers, approval provenance, and split
+# publication surfaces. Negative cases run with --print-block so the manifest
+# rules are exercised without owner noise; the valid case audits owners too.
+
+# 44. A valid v2 waiver manifest validates and reports its waived gates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" v2-waiver)"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "schema_version 2 waiver manifest validates" 0 "$rc" "$out"
+check_contains "waiver count is reported" "WAIVERS=1" "$out"
+check_contains "waived gate is named" "WAIVED_GATES=W1" "$out"
+check_contains "defer target is reported" "DEFERRED_TO=2.0.1" "$out"
+
+# 45. v1 keeps its fixed key set: v2 evidence keys are unknown fields.
+tree="$(copy_tree "$FIXTURES/v2-waiver" v2-as-v1)"
+sed_i 's/"schema_version": "2"/"schema_version": "1"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "schema_version 1 rejects v2 evidence keys" 1 "$rc" "$out"
+check_contains "v1 names waivers as unknown" "|waivers|unknown field|" "$out"
+check_contains "v1 names source_published_at as unknown" "|source_published_at|unknown field|" "$out"
+check_contains "v1 names approval_recorded_at as unknown" "|approval_recorded_at|unknown field|" "$out"
+
+# 46. Waiver missing defer_to fails naming the gate and field.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-no-defer)"
+sed_i '/"defer_to"/d' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver without defer_to fails" 1 "$rc" "$out"
+check_contains "missing defer_to names gate and field" "waivers[W1].defer_to|missing required field defer_to" "$out"
+
+# 47. Waiver missing approved_by fails.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-no-approved-by)"
+sed_i '/"approved_by"/d' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver without approved_by fails" 1 "$rc" "$out"
+check_contains "missing approved_by names gate and field" "waivers[W1].approved_by|missing required field approved_by" "$out"
+
+# 48. status passed is rejected: a waiver is never converted to a pass.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-status-passed)"
+sed_i 's/"status": "waived"/"status": "passed"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver with status passed fails" 1 "$rc" "$out"
+check_contains "status passed names gate and field" "waivers[W1].status|must be" "$out"
+check_contains "status passed explains it is not a pass" "a waiver is not a passed gate" "$out"
+
+# 49. defer_to equal to version is not a later release.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-defer-equal)"
+sed_i 's/"defer_to": "2.0.1"/"defer_to": "2.0.0"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "defer_to equal to version fails" 1 "$rc" "$out"
+check_contains "defer direction names gate and field" "waivers[W1].defer_to|must be greater than version 2.0.0" "$out"
+
+# 50. defer_to older than version is rejected.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-defer-older)"
+sed_i 's/"defer_to": "2.0.1"/"defer_to": "1.9.9"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "defer_to older than version fails" 1 "$rc" "$out"
+check_contains "older defer names gate and field" "waivers[W1].defer_to|must be greater than version 2.0.0" "$out"
+
+# 51. Duplicate waiver gate fails.
+out="$(bash "$VALIDATOR" --root "$FIXTURES/v2-waiver-duplicate" --print-block 2>&1)"; rc=$?
+check "duplicate waiver gate fails" 1 "$rc" "$out"
+check_contains "duplicate gate is named" "waivers[W1].gate|duplicate waiver gate: W1" "$out"
+
+# 52. Source-only publication surface validates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-source-only)"
+sed_i 's#"mirror_url": "[^"]*"#"mirror_url": ""#' "$tree/docs/releases/2.0.0.json"
+sed_i '/"mirror_published_at"/d' "$tree/docs/releases/2.0.0.json"
+sed_i 's/"published_at": "2026-02-01T03:05:00Z"/"published_at": "2026-02-01T03:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "source-only publication surface validates" 0 "$rc" "$out"
+
+# 53. Mirror-only surface timestamp fails when the source URL is recorded.
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-mirror-only)"
+sed_i '/"source_published_at"/d' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "mirror-only surface timestamp fails" 1 "$rc" "$out"
+check_contains "mirror-only names source_published_at" "source_published_at|required at published when source_url is recorded" "$out"
+
+# 54. Equal source and mirror times are allowed (mirror at or after source).
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-equal)"
+sed_i 's/"mirror_published_at": "2026-02-01T03:05:00Z"/"mirror_published_at": "2026-02-01T03:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+sed_i 's/"published_at": "2026-02-01T03:05:00Z"/"published_at": "2026-02-01T03:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "equal publication surface times validate" 0 "$rc" "$out"
+
+# 55. A mirror before its source is out of order.
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-out-of-order)"
+sed_i 's/"mirror_published_at": "2026-02-01T03:05:00Z"/"mirror_published_at": "2026-02-01T02:59:59Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "mirror before source fails" 1 "$rc" "$out"
+check_contains "out-of-order mirror names the field" "mirror_published_at|must not precede source_published_at" "$out"
+
+# 56. A source before the tag is rejected.
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-before-tag)"
+sed_i 's/"source_published_at": "2026-02-01T03:00:00Z"/"source_published_at": "2026-02-01T01:59:59Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "source before tag fails" 1 "$rc" "$out"
+check_contains "source before tag names the field" "source_published_at|must not precede tagged_at" "$out"
+
+# 57. Publication before approval is rejected.
+tree="$(copy_tree "$FIXTURES/v2-waiver" surface-before-approval)"
+sed_i 's/"approved_at": "2026-02-01T01:00:00Z"/"approved_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+sed_i '0,/"approval_recorded_at": "2026-02-01T01:00:00Z"/s//"approval_recorded_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+sed_i 's/"source_published_at": "2026-02-01T03:00:00Z"/"source_published_at": "2026-02-01T01:30:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "publication before approval fails" 1 "$rc" "$out"
+check_contains "pre-approval publication names the field" "source_published_at|must not precede approved_at" "$out"
+
+# 58. Missing approval time at published fails.
+tree="$(copy_tree "$FIXTURES/v2-waiver" missing-approval)"
+sed_i 's/"approved_at": "2026-02-01T01:00:00Z"/"approved_at": ""/' "$tree/docs/releases/2.0.0.json"
+sed_i 's/"approval_recorded_at": "2026-02-01T01:00:00Z"/"approval_recorded_at": ""/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "missing approval time fails" 1 "$rc" "$out"
+check_contains "missing approval names approved_at" "approved_at|required at published" "$out"
+
+# 59. Same-instant approval and tag need explicit approval_recorded_at.
+tree="$(copy_tree "$FIXTURES/v2-waiver" same-instant-no-record)"
+sed_i 's/"approved_at": "2026-02-01T01:00:00Z"/"approved_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+sed_i '/"approval_recorded_at"/d' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "same-instant approval without provenance fails" 1 "$rc" "$out"
+check_contains "same-instant names approval_recorded_at" "approval_recorded_at|required when approved_at equals tagged_at" "$out"
+
+# 60. Same-instant approval and tag with matching provenance validates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" same-instant-recorded)"
+sed_i 's/"approved_at": "2026-02-01T01:00:00Z"/"approved_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+sed_i 's/"approval_recorded_at": "2026-02-01T01:00:00Z"/"approval_recorded_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "same-instant approval with provenance validates" 0 "$rc" "$out"
+
+# 61. approval_ref must point at evidence, not a bare owner label.
+tree="$(copy_tree "$FIXTURES/v2-waiver" bare-approval-ref)"
+sed_i 's#"approval_ref": "[^"]*"#"approval_ref": "owner"#' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "bare approval_ref fails" 1 "$rc" "$out"
+check_contains "bare approval_ref names the field" "approval_ref|must reference human authorization evidence" "$out"
+
+# 62. Unknown waiver fields are a parse error naming the field.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-unknown-field)"
+sed_i 's/      "gate": "W1",/      "gate": "W1",\n      "extra": "x",/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "unknown waiver field fails" 2 "$rc" "$out"
+check_contains "unknown waiver field names the field" "unknown waiver field: extra" "$out"
+
+# 63. Missing waiver evidence_ref fails.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-no-evidence)"
+sed_i 's/"evidence_ref": "[^"]*"/"evidence_ref": ""/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver without evidence_ref fails" 1 "$rc" "$out"
+check_contains "missing evidence_ref names gate and field" "waivers[W1].evidence_ref|missing required field evidence_ref" "$out"
+
+# 64. published_at must equal the latest declared surface.
+tree="$(copy_tree "$FIXTURES/v2-waiver" published-at-mismatch)"
+sed_i 's/"published_at": "2026-02-01T03:05:00Z"/"published_at": "2026-02-01T03:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "published_at before the latest surface fails" 1 "$rc" "$out"
+check_contains "published_at names the completion rule" "published_at|must equal the latest declared publication surface" "$out"
+
+# 65. The waiver list is bounded at 50 gates in both twins.
+for waiver_total in 50 51; do
+  tree="$(copy_tree "$FIXTURES/v2-waiver" "waiver-cap-$waiver_total")"
+  python3 - "$tree/docs/releases/2.0.0.json" "$waiver_total" <<'EOF'
+import json, sys
+path, total = sys.argv[1], int(sys.argv[2])
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = [{
+    "gate": "W%d" % i,
+    "status": "waived",
+    "reason": "deferred verification",
+    "approved_by": "owner",
+    "approved_at": "2026-02-01T01:00:00Z",
+    "defer_to": "2.0.1",
+    "evidence_ref": "docs/plan.md",
+} for i in range(1, total + 1)]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+  out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+  if [ "$waiver_total" -eq 50 ]; then
+    check "50 waivers validate" 0 "$rc" "$out"
+  else
+    check "51 waivers fail" 2 "$rc" "$out"
+    check_contains "waiver cap is named" "waivers may list at most 50 gates" "$out"
+  fi
+done
+
+# 66. Waiver literals are case-sensitive in both twins: "Waived" is not
+# "waived", and HTTPS:// is not the required lowercase https:// scheme.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-case)"
+sed_i 's/"status": "waived"/"status": "Waived"/; s#"evidence_ref": "[^"]*"#"evidence_ref": "HTTPS://example.com/evidence"#' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "case-variant waiver status fails" 1 "$rc" "$out"
+check_contains "case-variant status names the field" 'waivers[W1].status|must be "waived"' "$out"
+check_contains "uppercase evidence scheme fails" 'waivers[W1].evidence_ref|must reference waiver evidence' "$out"
+
+# 67. Top-level JSON keys and waiver field names are case-sensitive.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-top-key-case)"
+sed_i 's/"waivers": \[/"Waivers": [/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "uppercase top-level Waivers fails" 1 "$rc" "$out"
+check_contains "uppercase top-level key is unknown" '|Waivers|unknown field|' "$out"
+
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-field-name-case)"
+sed_i 's/"gate": "W1"/"Gate": "W1"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "uppercase waiver field name fails" 2 "$rc" "$out"
+check_contains "uppercase waiver field is unknown" 'unknown waiver field: Gate' "$out"
+
+# 68. Gate identity is case-sensitive: W1 and w1 are two distinct gates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-gate-case)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import copy, json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+second = copy.deepcopy(d["waivers"][0])
+second["gate"] = "w1"
+d["waivers"].append(second)
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "case-distinct waiver gates validate" 0 "$rc" "$out"
+check_contains "case-distinct gates are both reported" "WAIVED_GATES=W1,w1" "$out"
+
+# 69. A non-array `waivers` value is a schema error in both twins: exit 1
+# with the field diagnostic, not a JSON parse error (exit 2).
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-not-array)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = {}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "non-array waivers is a schema error" 1 "$rc" "$out"
+check_contains "non-array waivers names the field" '|waivers|must be a JSON array of waiver objects|' "$out"
+
+# 70. An empty waiver entry reaches the per-field diagnostics in both twins.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-empty-entry)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["waivers"] = [{}]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "empty waiver entry is a schema error" 1 "$rc" "$out"
+check_contains "empty waiver entry names the gate field" 'waivers[#1].gate|waiver 1 is missing required field gate' "$out"
+check_contains "empty waiver entry names the status field" 'waivers[#1].status|missing required field status' "$out"
+
+# 71. A malformed number under `waivers` stays a JSON parse error (exit 2) in
+# both twins; the schema layer never sees a partially consumed number.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-malformed-number)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+updated = re.sub(r'"waivers"\s*:\s*\[.*?\n\s*\]', '"waivers": 1.2.3', text, count=1, flags=re.S)
+assert updated != text, "waiver block not found"
+open(path, "w", encoding="utf-8").write(updated)
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "malformed waivers number is a parse error" 2 "$rc" "$out"
+check_contains "malformed waivers number reports a parse failure" 'MANIFEST_PARSE' "$out"
+
+# 72. Waivers are rejected at candidate in both twins.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-candidate)"
+python3 - "$tree/docs/releases/2.0.0.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    d = json.load(f)
+d["status"] = "candidate"
+for key in ("approved_at", "tagged_at", "published_at", "approval_recorded_at", "source_published_at", "mirror_published_at"):
+    d[key] = ""
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+EOF
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "waivers at candidate fail" 1 "$rc" "$out"
+check_contains "candidate waiver names the field" '|waivers|must be empty at candidate|' "$out"
+
+# 73. A waiver approved at the release approval instant validates.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-at-approval)"
+out="$(bash "$VALIDATOR" --root "$tree" 2>&1)"; rc=$?
+check "waiver at approval instant validates" 0 "$rc" "$out"
+check_contains "waiver at approval instant is counted" "WAIVERS=1" "$out"
+
+# 74. A waiver approved after release approval is rejected as retrospective.
+tree="$(copy_tree "$FIXTURES/v2-waiver" waiver-after-approval)"
+sed_i 's/^      "approved_at": "2026-02-01T01:00:00Z"/      "approved_at": "2026-02-01T02:00:00Z"/' "$tree/docs/releases/2.0.0.json"
+out="$(bash "$VALIDATOR" --root "$tree" --print-block 2>&1)"; rc=$?
+check "waiver after approval fails" 1 "$rc" "$out"
+check_contains "retrospective waiver names gate and field" 'waivers[W1].approved_at|must not be later than manifest approved_at' "$out"
+
 # 43. Non-canonical label case is ignored identically in both twins (#897).
 # Only canonical `Current release:` / `Shipped:` / `Status:` labels project
 # status; lowercase or uppercase variants are prose, not labels.
