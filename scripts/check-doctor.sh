@@ -81,6 +81,14 @@ while [[ "$#" -gt 0 ]]; do
     esac
 done
 
+# PK_DOCTOR_OFFLINE=1 is the documented equivalent of --release --offline, so
+# it must enter release mode even when no flag is passed.
+if [[ "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then
+    strict=1
+    release=1
+    offline=1
+fi
+
 fail=0
 CHECK_SCOPES=()
 CHECK_STATUSES=()
@@ -194,6 +202,15 @@ rel_status_for_surface() {
         SKIP*) printf 'skipped' ;;
         *) printf 'incomplete' ;;
     esac
+}
+
+# An offline early return never contacted GitHub. Report that surface as
+# SKIP(network) so gh.status and the release-github stage agree.
+rel_gh_offline_skip() {
+    if [[ "$REL_OFFLINE" -eq 1 ]]; then
+        REL_S_GH_STATUS="SKIP(network)"
+        REL_S_GH_DETAIL="offline mode (--offline or PK_DOCTOR_OFFLINE=1); $1; GitHub release and tag not contacted"
+    fi
 }
 
 emit_json_report() {
@@ -2308,6 +2325,7 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: no JSON parser available"
         REL_S_TAG_DETAIL="skipped: no JSON parser available"
         REL_S_GH_DETAIL="skipped: no JSON parser available"
+        rel_gh_offline_skip "JSON parser unavailable"
         REL_S_ASSET_DETAIL="skipped: no JSON parser available"
         rel_stage_finish 'release-local' 'incomplete'
         rel_stage_skip 'release-tag'
@@ -2328,6 +2346,7 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: validator unavailable"
         REL_S_TAG_DETAIL="skipped: validator unavailable"
         REL_S_GH_DETAIL="skipped: validator unavailable"
+        rel_gh_offline_skip "validator unavailable"
         REL_S_ASSET_DETAIL="skipped: validator unavailable"
         rel_stage_finish 'release-local' 'incomplete'
         rel_stage_skip 'release-tag'
@@ -2358,6 +2377,7 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: manifest incomplete"
         REL_S_TAG_DETAIL="skipped: manifest incomplete"
         REL_S_GH_DETAIL="skipped: manifest incomplete"
+        rel_gh_offline_skip "manifest incomplete"
         REL_S_ASSET_DETAIL="skipped: manifest incomplete"
         rel_stage_finish 'release-local' 'incomplete'
         rel_stage_skip 'release-tag'
@@ -2380,6 +2400,7 @@ check_release_consistency() {
     fi
 
     if [[ -z "$REL_MANIFEST_PATH" || ! -f "$kit_root/$REL_MANIFEST_PATH" ]]; then
+        rel_gh_offline_skip "manifest missing"
         REL_VERDICT="$REL_S_MANIFEST_STATUS"
         rel_stage_finish 'release-local' "$(rel_status_for_surface "$REL_S_MANIFEST_STATUS")"
         rel_stage_skip 'release-tag'

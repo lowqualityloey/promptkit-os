@@ -2387,7 +2387,7 @@ EOF
 # R21 (#899): --release --offline runs all local surfaces without gh, reports
 # github_release SKIP(network), and exits 1; PK_DOCTOR_OFFLINE=1 is equivalent.
 r21() {
-    local root mock_gh log json_ok
+    local root root2 mock_gh log json_ok json_ok2
     root="$(make_release_kit r21)"
     mock_gh="$TMP/r21-mock-gh"
     write_mock_gh "$mock_gh" ok
@@ -2428,12 +2428,29 @@ assert [s["status"] for s in r["stages"]] == ["match","match","skipped","match"]
     # The documented environment switch behaves identically.
     : > "$log"
     export GH_CALL_LOG="$log"
-    PK_DOCTOR_OFFLINE=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    PK_DOCTOR_OFFLINE=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root"
     unset GH_CALL_LOG
     want_status 1
     want_contains 'github_release=SKIP(network)'
     want_contains 'offline=1'
     scenario_check "$([[ ! -s "$log" ]] && printf 1 || printf 0)" 'PK_DOCTOR_OFFLINE=1 invoked gh'
+
+    # Offline with no manifest must still name the network surface as skipped,
+    # never as INCOMPLETE, so gh.status and the release-github stage agree.
+    root2="$(make_healthy r21-nomanifest balanced)"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root2" --offline --json
+    want_status 1
+    json_ok2=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+r=d["release"]
+assert r["gh"]["status"] == "SKIP(network)", r["gh"]
+assert r["stages"][2]["status"] == "skipped", r["stages"]
+assert r["offline"] is True
+' && json_ok2=1
+    fi
+    scenario_check "$json_ok2" "offline missing-manifest JSON is inconsistent: $OUT"
 }
 
 # R22 (#899): human stage lines with elapsed ms precede the verdict; --json

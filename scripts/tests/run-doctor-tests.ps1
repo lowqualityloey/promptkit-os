@@ -2556,11 +2556,25 @@ try {
     }
 
     [IO.File]::WriteAllText($logR22, '', $utf8)
-    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
+    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @() -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
     Want-Status 1
     Want-Contains 'github_release=SKIP(network)'
     Want-Contains 'offline=1'
     Assert-Scenario ((Get-Item -LiteralPath $logR22).Length -eq 0) 'PK_DOCTOR_OFFLINE=1 invoked gh'
+
+    # Offline with no manifest must still name the network surface as skipped,
+    # never as INCOMPLETE, so gh.status and the release-github stage agree.
+    $fxR22b = New-Kit 'r22-nomanifest'
+    Invoke-Doctor -Root $fxR22b -ExtraArgs @('-Offline', '-Json')
+    Want-Status 1
+    $parsedR22b = $null
+    try { $parsedR22b = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR22b = $null }
+    Assert-Scenario ($null -ne $parsedR22b) 'offline missing-manifest stdout is not valid JSON'
+    if ($null -ne $parsedR22b) {
+        Assert-Scenario ($parsedR22b.release.gh.status -eq 'SKIP(network)') "offline missing-manifest gh.status must be SKIP(network), got $($parsedR22b.release.gh.status)"
+        Assert-Scenario (@($parsedR22b.release.stages)[2].status -eq 'skipped') 'offline missing-manifest release-github stage must be skipped'
+        Assert-Scenario ($parsedR22b.release.offline -eq $true) 'offline missing-manifest JSON must carry offline=true'
+    }
     Report-Scenario 'R22 -Release -Offline and PK_DOCTOR_OFFLINE=1 run local checks, skip gh, exit 1'
 
     # R23 (#899): human stage lines with elapsed ms precede the verdict; -Json

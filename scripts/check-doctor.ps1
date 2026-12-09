@@ -56,7 +56,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if ($Offline) { $Release = $true }
+# The env switch is the documented equivalent of -Release -Offline, so it must
+# enter release mode even when no flag is passed.
+if ($Offline -or $env:PK_DOCTOR_OFFLINE -eq '1') { $Release = $true }
 # Keep a real Boolean: a [switch] value serializes as {"IsPresent":true} in JSON.
 $script:offlineMode = ([bool]$Offline -or $env:PK_DOCTOR_OFFLINE -eq '1')
 $script:fail = $false
@@ -2179,6 +2181,9 @@ function Check-ReleaseConsistency {
 
     if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
         $naSurf = New-ReleaseSurface 'INCOMPLETE' '' '' 'JSON parser unavailable (PK_DOCTOR_JSON_PARSER=none)'
+        $naSurfGh = if ($script:offlineMode) {
+            New-ReleaseSurface 'SKIP(network)' '' '' 'offline mode (-Offline or PK_DOCTOR_OFFLINE=1); JSON parser unavailable; GitHub release and tag not contacted'
+        } else { $naSurf }
         Complete-ReleaseStage 'release-local' 'incomplete'
         Skip-ReleaseStage 'release-tag'
         Skip-ReleaseStage 'release-github'
@@ -2190,18 +2195,18 @@ function Check-ReleaseConsistency {
                 manifest        = $naSurf
                 package_version = $naSurf
                 git_tag         = $naSurf
-                github_release  = $naSurf
+                github_release  = $naSurfGh
                 asset_hash      = $naSurf
             }
             stages        = $script:releaseStages
-            gh            = [ordered]@{ status = 'INCOMPLETE'; calls = $script:ghCallCount; timeout_seconds = $script:ghTimeoutSec }
+            gh            = [ordered]@{ status = $naSurfGh.status; calls = $script:ghCallCount; timeout_seconds = $script:ghTimeoutSec }
             offline       = $script:offlineMode
             edge_cases    = [ordered]@{
                 branch_freshness = $script:branchFreshnessStatus
                 courier_install  = $script:courierInstall
             }
         }
-        Emit 'release-consistency' 'INCOMPLETE' 'manifest=INCOMPLETE package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; JSON parser unavailable' 'Install jq, python3, or node (or PowerShell System.Text.Json) to run --release checks'
+        Emit 'release-consistency' 'INCOMPLETE' "manifest=INCOMPLETE package_version=INCOMPLETE git_tag=INCOMPLETE github_release=$($naSurfGh.status) asset_hash=INCOMPLETE; JSON parser unavailable" 'Install jq, python3, or node (or PowerShell System.Text.Json) to run --release checks'
         return
     }
 
@@ -2242,7 +2247,11 @@ function Check-ReleaseConsistency {
         $unavailMsg = if (-not [string]::IsNullOrEmpty($resolved.Error)) { $resolved.Error } else { 'manifest unreadable or invalid JSON' }
         $surfPkg = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
         $surfTag = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
-        $surfGh = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $surfGh = if ($script:offlineMode) {
+            New-ReleaseSurface 'SKIP(network)' '' '' "offline mode (-Offline or PK_DOCTOR_OFFLINE=1); manifest unavailable: $unavailMsg; GitHub release and tag not contacted"
+        } else {
+            New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        }
         $surfAsset = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
         $verdict = if ($surfManifest.status -eq 'STALE') { 'STALE' } else { 'INCOMPLETE' }
         Complete-ReleaseStage 'release-local' (Get-ReleaseStageStatus $surfManifest.status)
@@ -2267,7 +2276,7 @@ function Check-ReleaseConsistency {
                 courier_install  = $script:courierInstall
             }
         }
-        $detail = "manifest=$($surfManifest.status) package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; $unavailMsg"
+        $detail = "manifest=$($surfManifest.status) package_version=INCOMPLETE git_tag=INCOMPLETE github_release=$($surfGh.status) asset_hash=INCOMPLETE; $unavailMsg"
         Emit 'release-consistency' $verdict $detail 'Create or fix docs/releases/<version>.json and re-run validate-release-manifest.ps1'
         return
     }
