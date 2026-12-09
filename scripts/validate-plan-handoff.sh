@@ -124,10 +124,10 @@ if [[ -z "$APPROVER_ARG" || -z "$APPROVAL_EVENT_ARG" ]]; then
   blocked "$PLAN_ARG" "incomplete-identity" "record the approver and approval event alongside plan_path, plan_sha256, and plan_bytes; a digest proves content identity, not authorization by itself"
 fi
 case "$SHA_ARG" in
-  *[^0-9a-fA-F]*|"") blocked "$PLAN_ARG" "bad-digest" "record the lowercase SHA-256 (64 hex chars) of the exact approved bytes" ;;
+  *[^0-9a-fA-F]*|"") blocked "$PLAN_ARG" "bad-digest" "record the SHA-256 hex (64 chars, case-insensitive input; canonical output is lowercase) of the exact approved bytes" ;;
 esac
 if [[ "${#SHA_ARG}" -ne 64 ]]; then
-  blocked "$PLAN_ARG" "bad-digest" "record the lowercase SHA-256 (64 hex chars) of the exact approved bytes"
+  blocked "$PLAN_ARG" "bad-digest" "record the SHA-256 hex (64 chars, case-insensitive input; canonical output is lowercase) of the exact approved bytes"
 fi
 case "$BYTES_ARG" in
   ""|*[!0-9]*) blocked "$PLAN_ARG" "bad-bytes" "record the approved plan byte length as a non-negative integer" ;;

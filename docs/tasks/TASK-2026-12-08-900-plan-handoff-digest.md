@@ -55,7 +55,7 @@
   - **Evidence**: `--legacy/-Legacy mode emits LEGACY-UNVERIFIED exit 0, refuses --sha256/--bytes, and never prints VALID; test T10 in both twins.`
 - [x] **AC-6**: `Required repo gates pass with zero failures.`
   - **Result**: `Complete`
-  - **Evidence**: `Phase 2 table below: plan-handoff suites 23/0/0 in both shells; references, execution-control, secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer, tokens, per-task, and turbo gates pass. Ceremony --strict FAILs only on the shared-tree sibling change to templates/release-checklist.md (+48: L3 14058 vs 14010, BAND L3 min/max +48); this change ships no measured template, so it is gate-neutral — proven by re-running the ceremony gate in an origin/main worktree with only these 11 files applied (CEREMONY_GATE|PASS).`
+  - **Evidence**: `Phase 2 table below: plan-handoff suites 23/0/0 in both shells; references, execution-control (RECORDS=116), secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (91 tracked, 0 findings), tokens, per-task, turbo, and ceremony --strict (CEREMONY_GATE|PASS both shells) all pass in the clean 15f7135 worktree with 12 scoped files; no measured template touched.`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -72,13 +72,14 @@
 - **Active Task Pointer**: `TASK-2026-12-08-900-plan-handoff-digest`
 - **Start Time**: `2026-12-08 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Run Phase 2 gate sweep, then commit and push the branch (no PR).`
+- **Next Action**: `Await human review of the committed branch; push/PR/merge only on explicit human authorization.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Scoped issue #900 with clarifying comment` | `feat/900-plan-handoff-digest` |
 | `planned` | `in_progress` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Validator twins, test twins, and workflow edits complete; both suites green` | `run-plan-handoff-tests.sh/ps1` |
+| `in_progress` | `in_progress` | `2026-12-09 00:00 UTC` | `Field Engineer` | `Phase 2 gates green in clean 15f7135 worktree; committed 12 scoped files` | `84a5770` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -105,7 +106,7 @@
 - **Verification Evidence**: `All Phase 2 gates listed above pass in the clean 15f7135 worktree; ceremony --strict passes directly with no restatement (no measured template touched).`
 - **CI Evidence**: `N/A — branch not yet pushed; no PR CI run exists. Local Phase 2 gates are the evidence until a PR run is recorded.`
 - **Review Evidence**: `N/A — no reviewer findings yet; pre-PR author verification only.`
-- **Commit Evidence**: `N/A — no commit created yet; recorded after the atomic commit.`
+- **Commit Evidence**: `84a5770 on feat/900-plan-handoff-digest (12 scoped paths, explicit git add, no AI attribution trailer); record-evidence refresh follows as a second commit.`
 - **Pull Request Evidence**: `N/A — PR not opened (per remote-action boundary, opening the PR requires explicit human authorization).`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
@@ -113,4 +114,4 @@
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete (all Phase 2 gates green in the clean worktree).`
 - **Changed-File Summary**: `12 files: Bash and PowerShell plan-handoff validators, Bash and PowerShell plan-handoff test suites, workflows/plan.md, workflows/tasks.md, workflows/auto.md, workflows/ship.md, .github/workflows/ci.yml, CHANGELOG.md, the merged #898 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `Pre-commit: in_progress; Field Engineer; 2026-12-08. Completion decision recorded after Phase 2 gates pass and the branch commits.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Phase 2 gates green and implementation committed at 84a5770; delivery completes at human review (push/PR/merge only on explicit authorization).`

@@ -82,7 +82,7 @@ if ([string]::IsNullOrEmpty($Approver) -or [string]::IsNullOrEmpty($ApprovalEven
   Emit-Blocked $Plan "incomplete-identity" "record the approver and approval event alongside plan_path, plan_sha256, and plan_bytes; a digest proves content identity, not authorization by itself"
 }
 if ($Sha256.Length -ne 64 -or $Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
-  Emit-Blocked $Plan "bad-digest" "record the lowercase SHA-256 (64 hex chars) of the exact approved bytes"
+  Emit-Blocked $Plan "bad-digest" "record the SHA-256 hex (64 chars, case-insensitive input; canonical output is lowercase) of the exact approved bytes"
 }
 $bytesInt = 0
 if (-not [int]::TryParse($Bytes, [ref]$bytesInt) -or $bytesInt -lt 0) {

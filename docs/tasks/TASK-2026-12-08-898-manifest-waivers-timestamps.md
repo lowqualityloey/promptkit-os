@@ -84,7 +84,7 @@
   - **Evidence**: `Bash and PowerShell manifest tests 44-74 cover every listed case, including the duplicate-gate fixture, mirror-only rejection, unknown waiver fields, the 50-gate cap (50 passes, 51 fails), case-exact literals (`Waived`, `Gate`, `Waivers`, `HTTPS://`, and distinct `W1`/`w1` gates), a non-array `waivers` value that reports the schema error at exit 1, an empty waiver entry that reports gate and status as missing fields, a malformed number under `waivers` that stays a JSON parse error at exit 2, and a candidate manifest that rejects waivers, plus tests 73-74 pinning waiver approval chronology (a waiver at the release approval instant validates; a waiver later than manifest approved_at fails naming the gate and field). Doctor R20/R21 covers the human and JSON WAIVED view and assert a non-waived entry is never advertised as WAIVED.`
 - [x] **AC-12**: No behavior change for releases that use neither waivers nor separate publication timestamps; all local gates and 12 CI checks pass.
   - **Result**: Complete
-  - **Evidence**: `v1 fixtures and the no-waiver release doctor cases keep their original output (the five-surface JSON shape is asserted intact); local gates are green; PR #904 passed 12/12 CI checks through the 8ec5ac2 anchor, and the waiver-chronology follow-up head is watched to 12/12 before final delivery.`
+  - **Evidence**: `v1 fixtures and the no-waiver release doctor cases keep their original output (the five-surface JSON shape is asserted intact); local gates are green; PR #904 merged at 15f7135 with 12/12 CI checks on head 1b6f5e1 (run 48187144126).`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
