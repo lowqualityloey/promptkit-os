@@ -106,7 +106,7 @@
 - **Verification Evidence**: `All Phase 2 gates listed above pass in the clean 15f7135 worktree; ceremony --strict passes directly with no restatement (no measured template touched).`
 - **CI Evidence**: `N/A — branch not yet pushed; no PR CI run exists. Local Phase 2 gates are the evidence until a PR run is recorded.`
 - **Review Evidence**: `N/A — no reviewer findings yet; pre-PR author verification only.`
-- **Commit Evidence**: `84a5770 on feat/900-plan-handoff-digest (12 scoped paths, explicit git add, no AI attribution trailer); record-evidence refresh follows as a second commit.`
+- **Commit Evidence**: `84a5770 (12 scoped paths) + c2c321b (record-evidence refresh, digest case wording) on feat/900-plan-handoff-digest, explicit paths, no AI attribution trailer; this record names both commits.`
 - **Pull Request Evidence**: `N/A — PR not opened (per remote-action boundary, opening the PR requires explicit human authorization).`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
