@@ -96,12 +96,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are not mechanically enforceable in this session; wall-clock checkpoints are advisory limitations.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-08-898-manifest-waivers-timestamps`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-08 23:30 UTC`
 - **Current Actor**: `Field Engineer`
-- **Next Action**: `PR #904 is open with 12/12 green through the 8ec5ac2 anchor; push the waiver-chronology follow-up, watch the new head to 12/12, and hand off for human review and merge, which remain separate approval steps.`
+- **Next Action**: `None. PR #904 merged; the next issue (#900) is tracked by TASK-2026-12-08-900-plan-handoff-digest.`
 
 ### Transition History
 
@@ -109,6 +109,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `N/A` | `planned` | `2026-12-08 23:30 UTC` | `Field Engineer` | `Created from issue #898 and its five-point clarification comment` | `origin/main 0e43ff8` |
 | `planned` | `in_progress` | `2026-12-08 23:40 UTC` | `Field Engineer` | `Schema v2, doctor WAIVED reporting, fixtures, and tests started in worktree 898` | `branch feat/898-manifest-waivers-timestamps` |
+| `in_progress` | `completed` | `2026-12-09 00:03 UTC` | `Field Engineer` | `PR #904 merged into main after 12/12 CI checks passed on head 1b6f5e1` | `merge commit 15f7135; PR #904` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -155,14 +156,14 @@
 | Shell lint | `shellcheck -S warning` on changed non-test shell scripts | no findings (exit 0) |
 | Whitespace / secrets / changelog | `git diff --check`; `bash scripts/scan-staged-secrets.sh .`; `bash scripts/check-changelog-entry.sh` | all exit 0; `CHANGELOG_GATE|PASS` |
 
-- **CI Evidence**: `PR #904 passed 12/12 GitHub Actions checks through the 8ec5ac2 anchor (heads 25ab944, a4f9c61, 2e107a7, 460a9b5, and 8ec5ac2). The waiver-chronology follow-up is pushed on top, and the GitHub Actions run on the new head must show 12/12 before delivery; that run is the one the PR page reports.`
-- **Review Evidence**: `Pending: owner review and merge are separate approval steps.`
+- **CI Evidence**: `PR #904 merged into main at 15f7135 (2026-12-09T00:03:37Z); all 12 GitHub Actions checks concluded SUCCESS on head 1b6f5e1: Change Classification, Linux Docs & Contracts, Windows Docs & Contracts, Staged Secret Scan (PR Diff), Linux Code Shard - Installer & Runtime, Linux Code Shard - Fixtures & Benchmarks, Windows Code Shard - Doctor & Profiles, Windows Code Shard - Command Surface, Windows Code Shard - Harnesses, Windows Code Shard - Syntax Gates & Init Safety, Lint & Validate (Linux), Lint & Validate (Windows). PR run 48187144126; push run 48192512527.`
+- **Review Evidence**: `Owner-approved and merged as PR #904. No tag, release, or deployment was cut from the branch.`
 - **Commit Evidence**: `Scoped commits on feat/898-manifest-waivers-timestamps with explicit file paths: 6b7018a (implementation, tests, fixtures, documentation, benchmark figures, changelog, the merged #897 record reconciliation, and this record), 25ab944 (benchmark-anchor restatement), f1612f9 (case-exact waiver parsing, 50-gate cap, doctor status filter, tests 65-68/R20b/R21b, documentation precision), a4f9c61 (benchmark-anchor restatement and record), 2e107a7 (non-array `waivers` and empty entries are exit-1 schema errors in both twins, tests 69-70, §9 tokenizer restatement), 460a9b5 (JSON number grammar, tests 71-72, precise v2 optionality sentence), the final benchmark-anchor commit 8ec5ac2, and the waiver-chronology follow-up (waiver approved_at bounded by manifest approved_at, tests 73-74, section 9 anchor reconciliation, and this record); no AI attribution trailer.`
-- **Pull Request Evidence**: `Pending: PR #2 from feat/898-manifest-waivers-timestamps into main referencing issue #898; merge, tag, release, and closure remain unauthorized without explicit human confirmation.`
+- **Pull Request Evidence**: `PR #904 from feat/898-manifest-waivers-timestamps into main referencing issue #898; human-approved and merged at 15f7135. No tag or release was cut from this branch.`
 - **Release Evidence**: `N/A - no release is cut from this branch; the change ships whenever the normal release process next runs.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete; AC-9 Complete; AC-10 Complete; AC-11 Complete; AC-12 Complete (local gates green; PR #904 passed 12/12 CI through the 8ec5ac2 anchor and the waiver-chronology head is watched to 12/12 before delivery).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete; AC-9 Complete; AC-10 Complete; AC-11 Complete; AC-12 Complete (local gates green; PR #904 merged with 12/12 CI on head 1b6f5e1).`
 - **Changed-File Summary**: `24 tracked paths: two validators, two doctor twins, both manifest harnesses, both doctor harnesses, both behavioral harnesses, three v2 fixture files, ship/doctor documentation, the release checklist, the manifest spec, the benchmark restatement (docs/BENCHMARKS.md plus both ceremony twins), the changelog, the merged #897 record reconciliation, and this record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-08 23:40 UTC. Delivery completes when PR #904 shows 12/12 green CI checks on the waiver-chronology head; merge remains a separate owner approval.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-09 00:03 UTC. PR #904 merged into main at 15f7135 with 12/12 green checks on head 1b6f5e1; no tag, release, or deployment was cut from this branch.`

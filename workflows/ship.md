@@ -186,6 +186,7 @@ Before Step 3, record the execution evidence needed by the release evaluation:
 - Link the applicable release-impact evaluation and preserve the distinction between a preliminary candidate and an Approved Release Version.
 - Record host/timer limitations and any execution-control validator result as evidence only. A passing validator or CI job cannot approve a version or authorize a tag, hosted release, publication, deployment, or rollback.
 - Release Coordinator approval remains explicit and separate. Steps 3-5 below prepare proposals, verification plans, and records; executing tag, push, deployment, or rollback commands remains human-only (see Action Authority Model in `protocols/code-quality-gate.md`). Every approval request to the Release Coordinator renders the Decision Card per the Human Decision & Question Comprehensibility Contract in `protocols/code-quality-gate.md` (Type D — always human, card required).
+- When the release executes an approved Level 2/3 plan (e.g. a publication plan), verify its recorded (`plan_path`, `plan_sha256`, `plan_bytes`, `approver`, `approval_event`) identity read-only with `scripts/validate-plan-handoff.sh` (or the `.ps1` twin) before proceeding. A `BLOCKED` result halts release preparation until the approved bytes are restored or a new approval is recorded. Level 0/1 work carries no plan-digest ceremony; historical plans without a digest are `legacy-unverified`, never execution authority.
 
 ### Human-Only Remote Action Boundary
 

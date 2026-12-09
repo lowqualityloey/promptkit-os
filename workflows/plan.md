@@ -231,6 +231,17 @@ After the selected planning depth is complete, provide execution inputs for Leve
 
 The Planner / Architect hands the objective, bounded files or behaviors, acceptance inputs, verification condition, dependencies, risks, approval boundary, execution policy, and locked invariants to `pk:tasks`. External issues may be linked for coordination, but they are not required and do not replace the Local Task Source.
 
+### Approved Plan Identity & Digest-Backed Handoff (Level 2/3 only)
+
+A Level 2 (Controlled) or Level 3 (Release-Critical) plan approval records a durable, verifiable identity — never an inline copy as the source of truth:
+
+- **Identity fields**: `plan_path` (repository-relative), `plan_sha256` (SHA-256 of the exact approved bytes), `plan_bytes` (approved byte length), `approver`, and `approval_event`. Record all five together in the Task Record or approval block. A digest proves exact content identity, not authorization by itself: authorization comes from the recorded approver and approval event, which a digest alone can never supply.
+- **Safe path resolution**: `plan_path` must be a repo-relative path that resolves inside the repository root. Reject absolute paths, `..` traversal segments, backslashes, and symlinks (or symlinked parents) that escape the root.
+- **Execution rule**: the handoff carries the path plus digest; the executing agent reads the file from disk and verifies it with `scripts/validate-plan-handoff.sh` (or the `.ps1` twin) before implementing. A missing file, a digest or byte-length mismatch, or a supplied inline copy shorter than the recorded length blocks execution with precise remediation — re-fetch the approved bytes or record a new approval. Never execute a truncated or changed plan, never rewrite the plan to force a match, and never treat the check as approval.
+- **Re-approval**: any post-approval plan edit changes the digest and invalidates the approval until a new five-field identity is recorded.
+- **Historical plans**: plans approved before this identity existed remain readable but are marked `legacy-unverified`; they are never silently upgraded. Record a fresh approval before executing Level 2/3 work from them.
+- **Scope**: Level 0 (Direct) and Level 1 (Standard) work are exempt — no persisted plan or digest ceremony for lightweight work.
+
 ### Step 6: Generate Technical Specification & Grilling Pre-Flight
 1. Scaffold the RFC document using `<kit>/templates/tech-spec-template.md`.
 2. Save to `./docs/specs/YYYY-MM-DD-spec-<feature-name>.md` (or directory configured in `PROMPTKIT.md`).

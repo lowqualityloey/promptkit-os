@@ -221,6 +221,12 @@ The authorization checkpoint must remain resolvable after `docs/STATE.md` compac
 
 ---
 
+### Approved-Plan Digest Gate (Level 2/3 only; Level 0/1 exempt)
+
+When the run consumes an approved Level 2 (Controlled) or Level 3 (Release-Critical) plan, the handoff references the recorded `plan_path` plus digest — never a second full copy as the source of truth. Before Phase 3, read the plan from disk and verify it read-only with `scripts/validate-plan-handoff.sh` (or the `.ps1` twin) against the recorded (`plan_path`, `plan_sha256`, `plan_bytes`, `approver`, `approval_event`) identity. A `BLOCKED` result (missing file, digest or byte mismatch, truncated inline copy, unsafe or escaping path, incomplete identity) halts the run with the validator's remediation: restore the approved bytes or record a new approval. The check never rewrites the plan and never approves it; a digest proves content identity, not authorization. Historical plans without a digest are `legacy-unverified` and require a fresh approval before execution. Level 0/1 runs carry no plan-digest ceremony.
+
+---
+
 ## Human Interruption & Lossless Recovery
 
 ### Mid-Flight Takeover

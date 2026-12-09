@@ -178,6 +178,8 @@ For each decomposed task, fill out `<kit>/templates/issue-task-template.md`:
 
 Before implementation, the Engineer validates the Task ID, scope, acceptance criteria, revision context, blockers, invariants, and exactly one prioritized next action. The Engineer also confirms the Task Record's `TDD Enforcement Mode`, checks that any planning or test-plan proposal agrees with it, and follows the enabled, disabled, or exception path recorded there. Scope expansion requires a Scope Change Record before changing the objective, files, acceptance criteria, dependencies, non-goals, risk, or verification condition.
 
+**Digest-backed plan handoff (Level 2/3 only; Level 0/1 exempt).** When the Task Record carries an approved plan identity (`plan_path`, `plan_sha256`, `plan_bytes`, `approver`, `approval_event`), verify it read-only with `scripts/validate-plan-handoff.sh` (or the `.ps1` twin) before implementing: the file is read from its recorded path, never trusted from an inline handoff copy. A `BLOCKED` result (missing file, digest or byte mismatch, truncated inline copy, unsafe or escaping path, incomplete identity) halts with the validator's remediation — restore the approved bytes or record a new five-field approval. A digest proves content identity, not authorization; historical plans without a digest are `legacy-unverified`, never silently upgraded.
+
 ---
 
 ## Completion Criteria
