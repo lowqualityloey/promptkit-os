@@ -56,9 +56,9 @@
 - [x] **AC-7**: `Documentation states the expected runtime and minimum timeout for CI.`
   - **Result**: `Complete`
   - **Evidence**: `workflows/doctor.md documents --release --offline, PK_DOCTOR_GH_TIMEOUT (default 30, range 1-600), 2-3 calls (up to 7), under 10 seconds online, and a 120-second CI step minimum.`
-- [ ] **AC-8**: `Required repo gates pass with zero failures.`
-  - **Result**: `Pending CI`
-  - **Evidence**: `Local gates pass: Bash doctor 108/0/0; PowerShell doctor 110/0/0; both behavioral suites 1231/0; references, execution-control (117 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (0 findings), tokens, per-task, turbo, and ceremony. PR CI is pending.`
+- [x] **AC-8**: `Required repo gates pass with zero failures.`
+  - **Result**: `Complete`
+  - **Evidence**: `Local gates pass: Bash doctor 108/0/0; PowerShell doctor 110/0/0; both behavioral suites 1231/0; references, execution-control (117 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (0 findings), tokens, per-task, turbo, and ceremony. PR #906 head 4cfb460 is 12/12 green (run 48221652960).`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -75,7 +75,7 @@
 - **Active Task Pointer**: `TASK-2026-12-09-899-release-observable-bounded`
 - **Start Time**: `2026-12-09 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Push perf/899-release-observable-bounded, open PR #4 for #899, confirm 12/12 CI, then hand to human review; merge only on explicit human authorization.`
+- **Next Action**: `Human owner review and merge of PR #906; merge only on explicit authorization.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -104,14 +104,14 @@
 
 ## Execution-Control Evidence
 - **Verification Evidence**: `Local gates pass on the three-commit tree: Bash doctor 108/0/0, PowerShell doctor 110/0/0, both behavioral suites 1231/0, references valid, execution-control VALID|RECORDS=117, secrets clean, changelog PASS, diff-check clean, shellcheck clean, PSScriptAnalyzer 0 findings, and all four measurement gates PASS. docs/BENCHMARKS.md is restated at fb64b4d: full set 140,810 → 141,490 tok (+680); §3/§8/§9 unchanged because only workflows/doctor.md moved.`
-- **CI Evidence**: `Pending — PR not yet opened.`
-- **Review Evidence**: `Pending — pre-PR author verification only; no reviewer findings yet.`
+- **CI Evidence**: `PR #906 head 4cfb460: 12/12 GitHub Actions checks pass (run 48221652960), including Linux and Windows docs/contracts, all code shards, both lint/validate gates, and the staged-secret scan.`
+- **Review Evidence**: `Human review pending; no reviewer findings yet.`
 - **Commit Evidence**: `fb64b4d (implementation and tests) + 47de839 (BENCHMARKS restatement at fb64b4d) + f87c1db (CHANGELOG heading merge) on perf/899-release-observable-bounded, explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `Pending — PR #4 not yet opened.`
+- **Pull Request Evidence**: `PR #906 (https://github.com/lowqualityloey/promptkit-os/pull/906) opened against main from perf/899-release-observable-bounded; head 4cfb460; not merged.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Pending CI.`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete.`
 - **Changed-File Summary**: `9 files: both doctor twins, both doctor suites, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #900 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification is complete; delivery completes after PR #4 CI is green and the human owner reviews and merges.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification and PR #906 CI (12/12) are green; delivery completes when the human owner reviews and merges.`
