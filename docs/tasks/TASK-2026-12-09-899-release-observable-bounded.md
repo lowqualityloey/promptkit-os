@@ -37,7 +37,7 @@
 ## Acceptance Criteria
 - [x] **AC-1**: `--release --offline (and PK_DOCTOR_OFFLINE=1) completes a fixture without invoking gh and marks the GitHub surface SKIP(network), exiting nonzero.`
   - **Result**: `Complete`
-  - **Evidence**: `Bash R21 and PowerShell R22 cover --offline and the env switch, assert SKIP(network), offline=1, exit 1, and an empty gh call log; both suites also assert INCOMPLETE.`
+  - **Evidence**: `Bash R21 and PowerShell R22 cover --offline and PK_DOCTOR_OFFLINE=1 with no --release flag, assert SKIP(network), offline=1, exit 1, and an empty gh call log; both also cover offline with a missing manifest and require gh.status=SKIP(network) while release-github is skipped.`
 - [x] **AC-2**: `Full mode prints a stage line with elapsed time for each local and network phase before the final verdict.`
   - **Result**: `Complete`
   - **Evidence**: `release-local, release-tag, release-github, and release-assets each emit stage <name>: <status> (<n>ms) before the verdict; Bash R22 and PowerShell R23 assert all four lines and their order.`
@@ -52,13 +52,13 @@
   - **Evidence**: `The complete MATCH regression (R1/R2) still exits 0 with five MATCH surfaces and a valid JSON schema; R2-R20/R3-R21 stale, incomplete, unavailable, waiver, and courier cases are unchanged.`
 - [x] **AC-6**: `Tests cover local-only success, network skipped, network slow, network malformed, and a complete MATCH.`
   - **Result**: `Complete`
-  - **Evidence**: `Bash R21-R24 and PowerShell R22-R25 plus the unchanged local-only/complete MATCH regressions.`
+  - **Evidence**: `Bash R21-R24 and PowerShell R22-R25 plus the unchanged local-only/complete MATCH regressions; R21/R22 also assert env-alone release mode and offline missing-manifest SKIP(network).`
 - [x] **AC-7**: `Documentation states the expected runtime and minimum timeout for CI.`
   - **Result**: `Complete`
   - **Evidence**: `workflows/doctor.md documents --release --offline, PK_DOCTOR_GH_TIMEOUT (default 30, range 1-600), 2-3 calls (up to 7), under 10 seconds online, and a 120-second CI step minimum.`
 - [x] **AC-8**: `Required repo gates pass with zero failures.`
   - **Result**: `Complete`
-  - **Evidence**: `Local gates pass: Bash doctor 108/0/0; PowerShell doctor 110/0/0; both behavioral suites 1231/0; references, execution-control (117 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (0 findings), tokens, per-task, turbo, and ceremony. PR #906 head 4cfb460 is 12/12 green (run 48221652960).`
+  - **Evidence**: `Local gates pass after the audit fix: Bash doctor 108/0/0; PowerShell doctor 110/0/0; both behavioral suites 1231/0; references, execution-control (117 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer (0 findings), tokens, per-task, turbo, and ceremony. PR #906 was 12/12 green at 4cfb460 (run 48221652960) and at a9c0593 (run 48222792046); c3232bb is the final fix head.`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -100,18 +100,18 @@
 
 ## Phase 2 Verification
 - **Planned gates**: `doctor suites (both shells); behavioral contract suites (both shells); validate-references --strict; validate-execution-control --strict; scan-staged-secrets; check-changelog-entry; git diff --check; shellcheck -S warning; lint-powershell; measure-tokens/per-task/turbo/ceremony --strict; YAML syntax check.`
-- **Results**: `Bash doctor suite: Passed 108 | Failed 0 | Skipped 0. PowerShell doctor suite: Passed 110 | Failed 0 | Skipped 0. Bash behavioral: Passed 1231 | Failed 0. PowerShell behavioral: Passed 1231 | Failed 0. validate-references --strict: all references valid. validate-execution-control --strict --authorization-baseline origin/main: VALID|AUTHORIZATION_EVIDENCE=COMPLETE, VALID|RECORDS=117. scan-staged-secrets: exit 0. check-changelog-entry: CHANGELOG_GATE|PASS. git diff --check: clean. shellcheck -S warning: clean. lint-powershell: 0 findings across 91 scripts. measure-tokens --strict, measure-per-task-tokens --strict, measure-turbo-overhead --strict, measure-ceremony-overhead --strict: all PASS.`
+- **Results**: `After the audit fix: Bash doctor suite Passed 108 | Failed 0 | Skipped 0; PowerShell doctor suite Passed 110 | Failed 0 | Skipped 0 (env-alone and missing-manifest offline assertions included). Bash behavioral: Passed 1231 | Failed 0. PowerShell behavioral: Passed 1231 | Failed 0. validate-references --strict: all references valid. validate-execution-control --strict --authorization-baseline origin/main: VALID|AUTHORIZATION_EVIDENCE=COMPLETE, VALID|RECORDS=117. scan-staged-secrets: exit 0. check-changelog-entry: CHANGELOG_GATE|PASS. git diff --check: clean. shellcheck -S warning: clean. lint-powershell: 0 findings across 91 scripts. measure-tokens --strict, measure-per-task-tokens --strict, measure-turbo-overhead --strict, measure-ceremony-overhead --strict: all PASS.`
 
 ## Execution-Control Evidence
-- **Verification Evidence**: `Local gates pass on the three-commit tree: Bash doctor 108/0/0, PowerShell doctor 110/0/0, both behavioral suites 1231/0, references valid, execution-control VALID|RECORDS=117, secrets clean, changelog PASS, diff-check clean, shellcheck clean, PSScriptAnalyzer 0 findings, and all four measurement gates PASS. docs/BENCHMARKS.md is restated at fb64b4d: full set 140,810 → 141,490 tok (+680); §3/§8/§9 unchanged because only workflows/doctor.md moved.`
-- **CI Evidence**: `PR #906 head 4cfb460: 12/12 GitHub Actions checks pass (run 48221652960), including Linux and Windows docs/contracts, all code shards, both lint/validate gates, and the staged-secret scan.`
+- **Verification Evidence**: `Local gates pass on the final local tree (c3232bb, including the audit fix): Bash doctor 108/0/0, PowerShell doctor 110/0/0, both behavioral suites 1231/0, references valid, execution-control VALID|RECORDS=117, secrets clean, changelog PASS, diff-check clean, shellcheck clean, PSScriptAnalyzer 0 findings, and all four measurement gates PASS. docs/BENCHMARKS.md is restated at fb64b4d: full set 140,810 → 141,490 tok (+680); §3/§8/§9 unchanged because only workflows/doctor.md moved.`
+- **CI Evidence**: `PR #906 head 4cfb460: 12/12 (run 48221652960); head a9c0593: 12/12 (run 48222792046). The c3232bb audit-fix head is waiting for its CI run.`
 - **Review Evidence**: `Human review pending; no reviewer findings yet.`
-- **Commit Evidence**: `fb64b4d (implementation and tests) + 47de839 (BENCHMARKS restatement at fb64b4d) + f87c1db (CHANGELOG heading merge) on perf/899-release-observable-bounded, explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #906 (https://github.com/lowqualityloey/promptkit-os/pull/906) opened against main from perf/899-release-observable-bounded; head 4cfb460; not merged.`
+- **Commit Evidence**: `fb64b4d (implementation and tests) + 47de839 (BENCHMARKS restatement at fb64b4d) + f87c1db (CHANGELOG heading merge) + 4cfb460/a9c0593 (record evidence) + c3232bb (offline env and early-return fix) on perf/899-release-observable-bounded, explicit paths, no AI attribution trailer.`
+- **Pull Request Evidence**: `PR #906 (https://github.com/lowqualityloey/promptkit-os/pull/906) opened against main from perf/899-release-observable-bounded; fix head c3232bb; not merged.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `in_progress`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete.`
 - **Changed-File Summary**: `9 files: both doctor twins, both doctor suites, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #900 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification and PR #906 CI (12/12) are green; delivery completes when the human owner reviews and merges.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification is green and PR #906 was 12/12 before the audit fix; the c3232bb CI run must finish green before human review and merge.`
