@@ -1894,7 +1894,8 @@ try {
             [string]$RefBody = '',
             [int]$RefExitCode = 0,
             [string]$RefStderr = '',
-            [hashtable]$TagObjects = @{}
+            [hashtable]$TagObjects = @{},
+            [int]$SleepSeconds = 0
         )
         $scriptPath = Join-Path $tmp "$Name.ps1"
         $escapedBody = $Body.Replace("'", "''")
@@ -1904,6 +1905,8 @@ try {
         $lines = @(
             'param([string]$Verb, [string]$Endpoint)'
         )
+        if ($SleepSeconds -gt 0) { $lines += "Start-Sleep -Seconds $SleepSeconds" }
+        $lines += 'if (-not [string]::IsNullOrWhiteSpace($env:GH_CALL_LOG)) { Add-Content -LiteralPath $env:GH_CALL_LOG -Value $Endpoint }'
         if ($ExitCode -ne 0) {
             if (-not [string]::IsNullOrEmpty($StderrMsg)) {
                 $lines += "[Console]::Error.WriteLine('$escapedErr')"
@@ -2159,13 +2162,15 @@ try {
     Want-Contains 'asset_hash=STALE'
     Report-Scenario 'R6 asset hash mismatch -> STALE, exit 1'
 
-    # R7: offline / unavailable gh -> UNAVAILABLE, exit 1 (never green)
+    # R7: offline / unavailable gh -> exit 1 (never green). PK_DOCTOR_OFFLINE=1
+    # now reports the GitHub surface as SKIP(network) and forces INCOMPLETE.
     Begin-Scenario
     $fxR7 = New-ReleaseKit 'r7'
     Invoke-Doctor -Root $fxR7.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR7.GhMock }
     Want-Status 1
-    Want-Contains "release-consistency`tUNAVAILABLE`t"
-    Want-Contains 'github_release=UNAVAILABLE'
+    Want-Contains "release-consistency`tINCOMPLETE`t"
+    Want-Contains 'github_release=SKIP(network)'
+    Want-Contains 'offline=1'
 
     $ghFailR7 = New-MockGhScript -Name 'gh-r7-fail' -Body '' -ExitCode 1 -StderrMsg 'error connecting to api.github.com: network unreachable'
     Invoke-Doctor -Root $fxR7.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $ghFailR7 }
@@ -2496,6 +2501,137 @@ try {
     Want-Status 0
     Want-Contains "release-consistency`tMATCH`t"
     Report-Scenario 'R20b historical note + STATE-ARCHIVE with old text stay MATCH'
+
+    # R22 (#899): -Release -Offline runs local surfaces without gh, reports
+    # github_release SKIP(network), and exits 1; the env switch is equivalent.
+    function Invoke-DoctorBothStreams {
+        param([string]$Root, [string[]]$ExtraArgs = @(), [hashtable]$EnvOverrides = @{})
+        $Checker = Join-Path $Root '.promptkit/scripts/check-doctor.ps1'
+        if (-not (Test-Path -LiteralPath $Checker -PathType Leaf)) { $Checker = $script:SrcChecker }
+        $saved = @{}
+        foreach ($key in $EnvOverrides.Keys) {
+            $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+            [Environment]::SetEnvironmentVariable($key, [string]$EnvOverrides[$key], 'Process')
+        }
+        try {
+            $raw = @(& $pwshExe -NoProfile -File $Checker -KitRoot $Root @ExtraArgs 2>&1)
+            $script:STATUS = $LASTEXITCODE
+            $script:OUT = (($raw | ForEach-Object { $_.ToString() }) -join "`n")
+        } finally {
+            foreach ($key in $saved.Keys) {
+                [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process')
+            }
+        }
+    }
+
+    Begin-Scenario
+    $fxR22 = New-ReleaseKit 'r22'
+    $logR22 = Join-Path $tmp 'r22-gh.log'
+    [IO.File]::WriteAllText($logR22, '', $utf8)
+    Invoke-DoctorBothStreams -Root $fxR22.Root -ExtraArgs @('-Release', '-Offline') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
+    Want-Status 1
+    Want-Contains "release-consistency`tINCOMPLETE`t"
+    Want-Contains 'github_release=SKIP(network)'
+    Want-Contains 'offline=1'
+    Assert-Scenario ($script:OUT -match 'stage release-local: match \([0-9]+ms\)') 'offline release-local stage line missing'
+    Assert-Scenario ($script:OUT -match 'stage release-tag: match \([0-9]+ms\)') 'offline release-tag stage line missing'
+    Assert-Scenario ($script:OUT -match 'stage release-github: skipped \([0-9]+ms\)') 'offline release-github stage line missing'
+    Assert-Scenario ($script:OUT -match 'stage release-assets: match \([0-9]+ms\)') 'offline release-assets stage line missing'
+    Assert-Scenario ((Get-Item -LiteralPath $logR22).Length -eq 0) '-Release -Offline invoked gh'
+
+    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @('-Release', '-Offline', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR22.GhMock }
+    Want-Status 1
+    $parsedR22 = $null
+    try { $parsedR22 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR22 = $null }
+    Assert-Scenario ($null -ne $parsedR22) 'offline -Json stdout is not valid JSON'
+    if ($null -ne $parsedR22) {
+        Assert-Scenario ($parsedR22.exit_code -eq 1 -and $parsedR22.ok -eq $false) 'offline -Json must be ok=false, exit_code=1'
+        Assert-Scenario ($parsedR22.release.offline -eq $true) "offline JSON missing offline=true: $($parsedR22.release | ConvertTo-Json -Depth 4 -Compress)"
+        Assert-Scenario ($parsedR22.release.verdict -eq 'INCOMPLETE') "offline verdict must be INCOMPLETE, got $($parsedR22.release.verdict)"
+        Assert-Scenario ($parsedR22.release.gh.status -eq 'SKIP(network)') 'offline JSON gh.status must be SKIP(network)'
+        Assert-Scenario ($parsedR22.release.gh.calls -eq 0) 'offline JSON gh.calls must be 0'
+        Assert-Scenario (@($parsedR22.release.stages).Count -eq 4) 'offline JSON must carry four stages'
+        $offlineStages = @($parsedR22.release.stages | ForEach-Object { $_.status })
+        Assert-Scenario (($offlineStages -join ',') -eq 'match,match,skipped,match') "unexpected offline stage statuses: $($offlineStages -join ',')"
+    }
+
+    [IO.File]::WriteAllText($logR22, '', $utf8)
+    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
+    Want-Status 1
+    Want-Contains 'github_release=SKIP(network)'
+    Want-Contains 'offline=1'
+    Assert-Scenario ((Get-Item -LiteralPath $logR22).Length -eq 0) 'PK_DOCTOR_OFFLINE=1 invoked gh'
+    Report-Scenario 'R22 -Release -Offline and PK_DOCTOR_OFFLINE=1 run local checks, skip gh, exit 1'
+
+    # R23 (#899): human stage lines with elapsed ms precede the verdict; -Json
+    # carries the same stages plus gh status and the call count; no duplicates.
+    Begin-Scenario
+    $fxR23 = New-ReleaseKit 'r23'
+    $logR23 = Join-Path $tmp 'r23-gh.log'
+    [IO.File]::WriteAllText($logR23, '', $utf8)
+    Invoke-DoctorBothStreams -Root $fxR23.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR23.GhMock; GH_CALL_LOG = $logR23 }
+    Want-Status 0
+    foreach ($stageNameR23 in @('release-local', 'release-tag', 'release-github', 'release-assets')) {
+        Assert-Scenario ($script:OUT -match "stage ${stageNameR23}: (match|stale|incomplete|unavailable|skipped) \([0-9]+ms\)") "missing or malformed stage line for $stageNameR23"
+    }
+    $linesR23 = @($script:OUT -split "`n")
+    $lastStageR23 = -1
+    $rowR23 = -1
+    for ($i = 0; $i -lt $linesR23.Count; $i++) {
+        if ($linesR23[$i] -match '^stage ') { $lastStageR23 = $i }
+        if ($rowR23 -lt 0 -and $linesR23[$i] -match '^release-consistency') { $rowR23 = $i }
+    }
+    Assert-Scenario ($lastStageR23 -ge 0 -and $rowR23 -gt $lastStageR23) 'stage lines did not precede the release verdict'
+    $callLinesR23 = @(Get-Content -LiteralPath $logR23 | Where-Object { $_ -ne '' })
+    $dupesR23 = @($callLinesR23 | Group-Object | Where-Object { $_.Count -gt 1 })
+    Assert-Scenario ($callLinesR23.Count -eq 2) "expected 2 gh calls, got $($callLinesR23.Count)"
+    Assert-Scenario ($dupesR23.Count -eq 0) "duplicate gh endpoints fetched: $((@($dupesR23 | ForEach-Object { $_.Name })) -join ',')"
+
+    Invoke-Doctor -Root $fxR23.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR23.GhMock }
+    Want-Status 0
+    $parsedR23 = $null
+    try { $parsedR23 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedR23 = $null }
+    Assert-Scenario ($null -ne $parsedR23) '-Release -Json stdout is not valid JSON'
+    if ($null -ne $parsedR23) {
+        Assert-Scenario ($parsedR23.release.offline -eq $false) 'online JSON must carry offline=false'
+        Assert-Scenario ($parsedR23.release.gh.status -eq 'MATCH') 'online JSON gh.status must be MATCH'
+        Assert-Scenario ($parsedR23.release.gh.calls -eq 2) "online JSON gh.calls must be 2, got $($parsedR23.release.gh.calls)"
+        Assert-Scenario ($parsedR23.release.gh.timeout_seconds -ge 1) 'online JSON must carry a positive timeout_seconds'
+        $stageNamesR23 = @($parsedR23.release.stages | ForEach-Object { $_.name })
+        Assert-Scenario (($stageNamesR23 -join ',') -eq 'release-local,release-tag,release-github,release-assets') "unexpected stage names: $($stageNamesR23 -join ',')"
+        $stageMsR23 = @($parsedR23.release.stages | ForEach-Object { $_.elapsed_ms })
+        Assert-Scenario (@($stageMsR23 | Where-Object { $_ -lt 0 }).Count -eq 0) 'stage elapsed_ms must be non-negative'
+    }
+    Report-Scenario 'R23 stage lines, elapsed ms, gh status, and no duplicate gh calls'
+
+    # R24 (#899): a gh call past PK_DOCTOR_GH_TIMEOUT is killed and fails closed
+    # as a stage-specific UNAVAILABLE instead of hanging.
+    Begin-Scenario
+    $fxR24 = New-ReleaseKit 'r24'
+    $slowGhR24 = New-MockGhScript -Name 'gh-r24-slow' -Body '{}' -SleepSeconds 10
+    $swR24 = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-DoctorBothStreams -Root $fxR24.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $slowGhR24; PK_DOCTOR_GH_TIMEOUT = '1' }
+    $swR24.Stop()
+    Want-Status 1
+    Want-Contains "release-consistency`tUNAVAILABLE`t"
+    Want-Contains 'github_release=UNAVAILABLE'
+    Want-Contains 'timed out after 1s'
+    Want-Contains 'stage=release-github'
+    Want-Contains 'stage release-github: unavailable'
+    Assert-Scenario ($swR24.Elapsed.TotalSeconds -le 15) "bounded gh timeout took $($swR24.Elapsed.TotalSeconds)s (expected <= 15s)"
+    Report-Scenario 'R24 slow gh killed at PK_DOCTOR_GH_TIMEOUT -> stage-specific UNAVAILABLE'
+
+    # R25 (#899): malformed gh JSON fails closed as a stage-specific UNAVAILABLE.
+    Begin-Scenario
+    $fxR25 = New-ReleaseKit 'r25'
+    $badGhR25 = New-MockGhScript -Name 'gh-r25-bad' -Body '{"tag_name": broken'
+    Invoke-DoctorBothStreams -Root $fxR25.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $badGhR25 }
+    Want-Status 1
+    Want-Contains "release-consistency`tUNAVAILABLE`t"
+    Want-Contains 'unparseable JSON'
+    Want-Contains 'stage=release-github'
+    Want-Contains 'stage release-github: unavailable'
+    Report-Scenario 'R25 malformed gh JSON -> stage-specific UNAVAILABLE'
     }
 
 } finally {
