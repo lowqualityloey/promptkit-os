@@ -61,6 +61,49 @@ if (-not ($fullCand.StartsWith($prefix, [System.StringComparison]::OrdinalIgnore
   Emit-Blocked $Plan "unsafe-path" "record a path that resolves inside the repository root"
 }
 
+# --- Symlink / reparse escape: resolved target must stay inside the root ---
+# Runs before -Legacy so a historical path that escapes via a symlink is
+# BLOCKED, never LEGACY-UNVERIFIED. Fails closed when resolution fails.
+# Resolves chained links (link -> link -> target) and every ancestor directory.
+function Get-ChainedTarget([string]$LiteralPath) {
+  $cur = $LiteralPath
+  for ($i = 0; $i -lt 32; $i++) {
+    $node = Get-Item -LiteralPath $cur -ErrorAction Stop
+    $link = $node.ResolveLinkTarget($true)
+    if ($null -eq $link) { return $cur }
+    $next = $link.FullName
+    if ([string]::IsNullOrEmpty($next)) { throw "empty link target for $cur" }
+    $cur = $next
+  }
+  throw "too many link hops for $LiteralPath"
+}
+function Test-InsideRoot([string]$ResolvedPath) {
+  $r = [System.IO.Path]::GetFullPath($ResolvedPath)
+  return ($r.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or $r -eq $RootAbs)
+}
+try {
+  if (Test-Path -LiteralPath $fullCand) {
+    $finalTarget = Get-ChainedTarget $fullCand
+    if (-not (Test-InsideRoot $finalTarget)) {
+      Emit-Blocked $Plan "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink"
+    }
+  }
+  $ancestor = Split-Path -Parent $fullCand
+  while (-not [string]::IsNullOrEmpty($ancestor)) {
+    if (-not ($ancestor.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or $ancestor -eq $RootAbs)) { break }
+    if ($ancestor -eq $RootAbs) { break }
+    if (Test-Path -LiteralPath $ancestor) {
+      $ancestorFinal = Get-ChainedTarget $ancestor
+      if (-not (Test-InsideRoot $ancestorFinal)) {
+        Emit-Blocked $Plan "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink"
+      }
+    }
+    $ancestor = Split-Path -Parent $ancestor
+  }
+} catch {
+  Emit-Blocked $Plan "symlink-escape" "cannot resolve the plan path to a canonical location; record a plan_path that resolves inside the repository root"
+}
+
 # --- Legacy historical plans ---
 if ($Legacy) {
   if (-not [string]::IsNullOrEmpty($Sha256) -or -not [string]::IsNullOrEmpty($Bytes)) {
@@ -78,19 +121,19 @@ if ($Legacy) {
 if ([string]::IsNullOrEmpty($Sha256) -or [string]::IsNullOrEmpty($Bytes)) {
   Emit-Blocked $Plan "incomplete-identity" "record plan_path, plan_sha256, plan_bytes, approver, and approval_event together; a digest without the full identity cannot authorize execution"
 }
-if ([string]::IsNullOrEmpty($Approver) -or [string]::IsNullOrEmpty($ApprovalEvent)) {
+if ([string]::IsNullOrWhiteSpace($Approver) -or [string]::IsNullOrWhiteSpace($ApprovalEvent)) {
   Emit-Blocked $Plan "incomplete-identity" "record the approver and approval event alongside plan_path, plan_sha256, and plan_bytes; a digest proves content identity, not authorization by itself"
 }
 if ($Sha256.Length -ne 64 -or $Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
   Emit-Blocked $Plan "bad-digest" "record the SHA-256 hex (64 chars, case-insensitive input; canonical output is lowercase) of the exact approved bytes"
 }
 $bytesInt = 0
-if (-not [int]::TryParse($Bytes, [ref]$bytesInt) -or $bytesInt -lt 0) {
+if ($Bytes -notmatch '^[0-9]+$' -or -not [int]::TryParse($Bytes, [ref]$bytesInt)) {
   Emit-Blocked $Plan "bad-bytes" "record the approved plan byte length as a non-negative integer"
 }
 if (-not [string]::IsNullOrEmpty($InlineBytes)) {
   $inlineInt = 0
-  if (-not [int]::TryParse($InlineBytes, [ref]$inlineInt) -or $inlineInt -lt 0) {
+  if ($InlineBytes -notmatch '^[0-9]+$' -or -not [int]::TryParse($InlineBytes, [ref]$inlineInt)) {
     Emit-Blocked $Plan "bad-inline-bytes" "pass -InlineBytes as the byte length of the supplied inline copy"
   }
   if ($inlineInt -lt $bytesInt) {
@@ -106,43 +149,12 @@ if ($null -eq $item -or $item.PSIsContainer) {
   Emit-Blocked $Plan "not-a-file" "record a plan_path that names a regular file inside the repository"
 }
 
-# --- Symlink / reparse escape: resolved target must stay inside the root ---
 try {
-  $resolved = $item.Target
-  if (-not [string]::IsNullOrEmpty($resolved)) {
-    if (-not [System.IO.Path]::IsPathRooted($resolved)) {
-      $resolved = [System.IO.Path]::GetFullPath((Join-Path $item.DirectoryName $resolved))
-    } else {
-      $resolved = [System.IO.Path]::GetFullPath($resolved)
-    }
-    if (-not ($resolved.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or $resolved -eq $RootAbs)) {
-      Emit-Blocked $Plan "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink"
-    }
-  }
-  $ancestor = $item.DirectoryName
-  while (-not [string]::IsNullOrEmpty($ancestor) -and ($ancestor.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or $ancestor -eq $RootAbs)) {
-    if ($ancestor -eq $RootAbs) { break }
-    try {
-      $ancestorItem = Get-Item -LiteralPath $ancestor -ErrorAction Stop
-      $ancestorTarget = $ancestorItem.Target
-      if (-not [string]::IsNullOrEmpty($ancestorTarget)) {
-        if (-not [System.IO.Path]::IsPathRooted($ancestorTarget)) {
-          $parentDir = Split-Path -Parent $ancestor
-          $ancestorResolved = [System.IO.Path]::GetFullPath((Join-Path $parentDir $ancestorTarget))
-        } else {
-          $ancestorResolved = [System.IO.Path]::GetFullPath($ancestorTarget)
-        }
-        if (-not ($ancestorResolved.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -or $ancestorResolved -eq $RootAbs)) {
-          Emit-Blocked $Plan "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink"
-        }
-      }
-    } catch { break }
-    $ancestor = Split-Path -Parent $ancestor
-    if ([string]::IsNullOrEmpty($ancestor)) { break }
-  }
-} catch { }
-
-$actualBytes = $item.Length
+  $measurePath = Get-ChainedTarget $fullCand
+  $actualBytes = (Get-Item -LiteralPath $measurePath -ErrorAction Stop).Length
+} catch {
+  Emit-Blocked $Plan "symlink-escape" "cannot resolve the plan path to a canonical location; record a plan_path that resolves inside the repository root"
+}
 if ($actualBytes -ne $bytesInt) {
   if ($actualBytes -lt $bytesInt) {
     Emit-Blocked $Plan "byte-mismatch" "the plan file is shorter than approved ($actualBytes < $bytesInt bytes); re-fetch the approved bytes or record a new approval — never execute a truncated plan"

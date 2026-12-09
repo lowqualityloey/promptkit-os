@@ -111,6 +111,40 @@ try {
   $r = Invoke-Validator @('-Root', $D1, '-Plan', 'docs/specs/2026-12-08-spec-foo.md', '-Sha256', $S1, '-Bytes', "$B1")
   Check-Code 'T11 missing identity exits 1' 1 $r.Code $r.Out
   Check-Contains 'T11 names incomplete-identity' 'incomplete-identity' $r.Out
+
+  # T12 -Legacy must still reject a symlink escape (never LEGACY-UNVERIFIED)
+  try {
+    $Link12 = Join-Path $D1 'docs/specs/link.md'
+    $linkItem12 = Get-Item -LiteralPath $Link12 -ErrorAction Stop
+    if ($null -eq $linkItem12.ResolveLinkTarget($true)) { throw 'not-a-symlink' }
+    $r = Invoke-Validator @('-Root', $D1, '-Plan', 'docs/specs/link.md', '-Legacy')
+    Check-Code 'T12 legacy symlink escape exits 1' 1 $r.Code $r.Out
+    Check-Contains 'T12 names symlink-escape' 'symlink-escape' $r.Out
+    Check-NotContains 'T12 never LEGACY-UNVERIFIED' 'LEGACY-UNVERIFIED' $r.Out
+  } catch { Test-Skip 'T12 legacy symlink escape (symlinks unavailable)' }
+
+  # T13 whitespace-only approver
+  $r = Invoke-Validator @('-Root', $D1, '-Plan', 'docs/specs/2026-12-08-spec-foo.md', '-Sha256', $S1, '-Bytes', "$B1", '-Approver', '   ', '-ApprovalEvent', 'e')
+  Check-Code 'T13 whitespace approver exits 1' 1 $r.Code $r.Out
+  Check-Contains 'T13 names incomplete-identity' 'incomplete-identity' $r.Out
+
+  # T14 chained symlink escape (link -> link -> outside)
+  try {
+    $ChainOutside = Join-Path $TmpRoot 'chain-secret.md'
+    [System.IO.File]::WriteAllText($ChainOutside, "chain-secret`n")
+    $ChainA = Join-Path $D1 'docs/specs/chain-a.md'
+    $ChainB = Join-Path $D1 'docs/specs/chain-b.md'
+    if (Test-Path -LiteralPath $ChainA) { Remove-Item -Force $ChainA }
+    if (Test-Path -LiteralPath $ChainB) { Remove-Item -Force $ChainB }
+    New-Item -ItemType SymbolicLink -Path $ChainA -Target $ChainOutside -ErrorAction Stop | Out-Null
+    New-Item -ItemType SymbolicLink -Path $ChainB -Target $ChainA -ErrorAction Stop | Out-Null
+    $chainItem = Get-Item -LiteralPath $ChainB -ErrorAction Stop
+    if ($null -eq $chainItem.ResolveLinkTarget($true)) { throw 'not-a-symlink' }
+    $CB = (Get-Item -LiteralPath $ChainOutside).Length; $CS = Get-PlanSha $ChainOutside
+    $r = Invoke-Validator @('-Root', $D1, '-Plan', 'docs/specs/chain-b.md', '-Sha256', $CS, '-Bytes', "$CB", '-Approver', 'o', '-ApprovalEvent', 'e')
+    Check-Code 'T14 chained symlink escape exits 1' 1 $r.Code $r.Out
+    Check-Contains 'T14 names symlink-escape' 'symlink-escape' $r.Out
+  } catch { Test-Skip 'T14 chained symlink escape (symlinks unavailable)' }
 } finally {
   Remove-Item -Recurse -Force $TmpRoot -ErrorAction SilentlyContinue
 }

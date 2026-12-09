@@ -103,6 +103,25 @@ case "$CAND" in
   *) blocked "$PLAN_ARG" "unsafe-path" "record a path that resolves inside the repository root" ;;
 esac
 
+# --- Symlink escape: the resolved file must stay inside the root ---
+# Runs before --legacy so a historical path that escapes via a symlink is
+# BLOCKED, never LEGACY-UNVERIFIED. Fails closed when resolution fails.
+REAL_CAND=""
+if command -v realpath >/dev/null 2>&1; then
+  REAL_CAND="$(realpath -m "$CAND" 2>/dev/null || true)"
+elif command -v readlink >/dev/null 2>&1; then
+  REAL_CAND="$(readlink -f "$CAND" 2>/dev/null || true)"
+elif command -v python3 >/dev/null 2>&1; then
+  REAL_CAND="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$CAND" 2>/dev/null || true)"
+fi
+if [[ -z "$REAL_CAND" ]]; then
+  blocked "$PLAN_ARG" "symlink-escape" "cannot resolve the plan path to a canonical location; record a plan_path that resolves inside the repository root"
+fi
+case "$REAL_CAND" in
+  "$ROOT_ABS"/*) ;;
+  *) blocked "$PLAN_ARG" "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink" ;;
+esac
+
 # --- Legacy historical plans: readable, never silently upgraded ---
 if (( LEGACY_MODE == 1 )); then
   if [[ -n "$SHA_ARG" || -n "$BYTES_ARG" ]]; then
@@ -120,7 +139,7 @@ fi
 if [[ -z "$SHA_ARG" || -z "$BYTES_ARG" ]]; then
   blocked "$PLAN_ARG" "incomplete-identity" "record plan_path, plan_sha256, plan_bytes, approver, and approval_event together; a digest without the full identity cannot authorize execution"
 fi
-if [[ -z "$APPROVER_ARG" || -z "$APPROVAL_EVENT_ARG" ]]; then
+if [[ "$APPROVER_ARG" =~ ^[[:space:]]*$ || "$APPROVAL_EVENT_ARG" =~ ^[[:space:]]*$ ]]; then
   blocked "$PLAN_ARG" "incomplete-identity" "record the approver and approval event alongside plan_path, plan_sha256, and plan_bytes; a digest proves content identity, not authorization by itself"
 fi
 case "$SHA_ARG" in
@@ -146,22 +165,6 @@ if [[ ! -e "$CAND" ]]; then
 fi
 if [[ ! -f "$CAND" ]]; then
   blocked "$PLAN_ARG" "not-a-file" "record a plan_path that names a regular file inside the repository"
-fi
-
-# --- Symlink escape: the resolved file must stay inside the root ---
-REAL_CAND=""
-if command -v realpath >/dev/null 2>&1; then
-  REAL_CAND="$(realpath -m "$CAND" 2>/dev/null || true)"
-elif command -v readlink >/dev/null 2>&1; then
-  REAL_CAND="$(readlink -f "$CAND" 2>/dev/null || true)"
-elif command -v python3 >/dev/null 2>&1; then
-  REAL_CAND="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$CAND" 2>/dev/null || true)"
-fi
-if [[ -n "$REAL_CAND" ]]; then
-  case "$REAL_CAND" in
-    "$ROOT_ABS"/*) ;;
-    *) blocked "$PLAN_ARG" "symlink-escape" "record a plan_path that resolves inside the repository root; the current path escapes via a symlink" ;;
-  esac
 fi
 
 # --- Byte length check (catches truncation/append before hashing) ---

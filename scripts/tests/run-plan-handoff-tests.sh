@@ -103,6 +103,32 @@ OUT="$(bash "$VALIDATOR" --root "$D1" --plan docs/specs/2026-12-08-spec-foo.md -
 check "T11 missing identity exits 1" 1 "$CODE" "$OUT"
 check_contains "T11 names incomplete-identity" "incomplete-identity" "$OUT"
 
+# T12 --legacy must still reject a symlink escape (never LEGACY-UNVERIFIED)
+if test -L "$D1/docs/specs/link.md"; then
+  OUT="$(bash "$VALIDATOR" --root "$D1" --plan docs/specs/link.md --legacy 2>&1)"; CODE=$?
+  check "T12 legacy symlink escape exits 1" 1 "$CODE" "$OUT"
+  check_contains "T12 names symlink-escape" "symlink-escape" "$OUT"
+  check_not_contains "T12 never LEGACY-UNVERIFIED" "LEGACY-UNVERIFIED" "$OUT"
+else
+  skip "T12 legacy symlink escape (symlinks unavailable)"
+fi
+
+# T13 whitespace-only approver -> BLOCKED incomplete-identity
+OUT="$(bash "$VALIDATOR" --root "$D1" --plan docs/specs/2026-12-08-spec-foo.md --sha256 "$S1" --bytes "$B1" --approver '   ' --approval-event e 2>&1)"; CODE=$?
+check "T13 whitespace approver exits 1" 1 "$CODE" "$OUT"
+check_contains "T13 names incomplete-identity" "incomplete-identity" "$OUT"
+
+# T14 chained symlink escape (link -> link -> outside) rejected
+CHAIN_OUTSIDE="$TMP_ROOT/chain-secret.md"; printf 'chain-secret\n' > "$CHAIN_OUTSIDE"
+if ln -s "$CHAIN_OUTSIDE" "$D1/docs/specs/chain-a.md" 2>/dev/null && ln -s "chain-a.md" "$D1/docs/specs/chain-b.md" 2>/dev/null && test -L "$D1/docs/specs/chain-b.md"; then
+  CB="$(bytes_of "$CHAIN_OUTSIDE")"; CS="$(sha_of "$CHAIN_OUTSIDE")"
+  OUT="$(bash "$VALIDATOR" --root "$D1" --plan docs/specs/chain-b.md --sha256 "$CS" --bytes "$CB" --approver o --approval-event e 2>&1)"; CODE=$?
+  check "T14 chained symlink escape exits 1" 1 "$CODE" "$OUT"
+  check_contains "T14 names symlink-escape" "symlink-escape" "$OUT"
+else
+  skip "T14 chained symlink escape (symlinks unavailable)"
+fi
+
 echo ""
 echo "Passed: $PASS | Failed: $FAIL | Skipped: $SKIP"
 [ "$FAIL" -eq 0 ]
