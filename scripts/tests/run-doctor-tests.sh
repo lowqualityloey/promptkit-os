@@ -2385,9 +2385,10 @@ EOF
 }
 
 # R21 (#899): --release --offline runs all local surfaces without gh, reports
-# github_release SKIP(network), and exits 1; PK_DOCTOR_OFFLINE=1 is equivalent.
+# github_release SKIP(network), and exits 1; PK_DOCTOR_OFFLINE=1 adds offline
+# mode only when --release is explicit and does not force release mode alone.
 r21() {
-    local root root2 mock_gh log json_ok json_ok2
+    local root root2 root3 mock_gh log json_ok json_ok2
     root="$(make_release_kit r21)"
     mock_gh="$TMP/r21-mock-gh"
     write_mock_gh "$mock_gh" ok
@@ -2428,12 +2429,21 @@ assert [s["status"] for s in r["stages"]] == ["match","match","skipped","match"]
     # The documented environment switch behaves identically.
     : > "$log"
     export GH_CALL_LOG="$log"
-    PK_DOCTOR_OFFLINE=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root"
+    PK_DOCTOR_OFFLINE=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
     unset GH_CALL_LOG
     want_status 1
     want_contains 'github_release=SKIP(network)'
     want_contains 'offline=1'
     scenario_check "$([[ ! -s "$log" ]] && printf 1 || printf 0)" 'PK_DOCTOR_OFFLINE=1 invoked gh'
+
+    # Alone, the env switch must leave normal health mode (and --fix) intact.
+    root3="$(make_healthy r21-healthy balanced)"
+    PK_DOCTOR_OFFLINE=1 run_doctor_env "$root3"
+    want_status 0
+    want_not_contains 'release-consistency'
+    PK_DOCTOR_OFFLINE=1 run_doctor_env "$root3" --fix
+    want_status 0
+    want_not_contains $'prereq\tINCOMPLETE'
 
     # Offline with no manifest must still name the network surface as skipped,
     # never as INCOMPLETE, so gh.status and the release-github stage agree.
@@ -2716,7 +2726,7 @@ run_cases=(
     'r18|R18 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
     'r19|R19 stale CHECKLIST visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH'
     'r20|R20 waived gate -> distinct WAIVED row, never a pass'
-    'r21|R21 --release --offline runs local checks, skips gh, exits 1; env switch equivalent'
+    'r21|R21 --release --offline runs local checks, skips gh, exits 1; env offline needs --release, env alone stays normal'
     'r22|R22 stage lines + elapsed ms in human/--json, gh status, no duplicate calls'
     'r23|R23 slow gh is killed at PK_DOCTOR_GH_TIMEOUT -> stage-specific UNAVAILABLE, no hang'
     'r24|R24 malformed gh JSON -> stage-specific UNAVAILABLE'

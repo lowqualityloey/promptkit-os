@@ -2556,11 +2556,20 @@ try {
     }
 
     [IO.File]::WriteAllText($logR22, '', $utf8)
-    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @() -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
+    Invoke-Doctor -Root $fxR22.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1'; PK_DOCTOR_GH_CMD = $fxR22.GhMock; GH_CALL_LOG = $logR22 }
     Want-Status 1
     Want-Contains 'github_release=SKIP(network)'
     Want-Contains 'offline=1'
     Assert-Scenario ((Get-Item -LiteralPath $logR22).Length -eq 0) 'PK_DOCTOR_OFFLINE=1 invoked gh'
+
+    # Alone, the env switch must leave normal health mode (and -Fix) intact.
+    $fxR22c = New-HealthyKit 'r22-healthy' 'balanced'
+    Invoke-Doctor -Root $fxR22c -ExtraArgs @() -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1' }
+    Want-Status 0
+    Want-NotContains 'release-consistency'
+    Invoke-Doctor -Root $fxR22c -ExtraArgs @('-Fix') -EnvOverrides @{ PK_DOCTOR_OFFLINE = '1' }
+    Want-Status 0
+    Want-NotContains "prereq`tINCOMPLETE"
 
     # Offline with no manifest must still name the network surface as skipped,
     # never as INCOMPLETE, so gh.status and the release-github stage agree.
@@ -2575,7 +2584,7 @@ try {
         Assert-Scenario (@($parsedR22b.release.stages)[2].status -eq 'skipped') 'offline missing-manifest release-github stage must be skipped'
         Assert-Scenario ($parsedR22b.release.offline -eq $true) 'offline missing-manifest JSON must carry offline=true'
     }
-    Report-Scenario 'R22 -Release -Offline and PK_DOCTOR_OFFLINE=1 run local checks, skip gh, exit 1'
+    Report-Scenario 'R22 -Release -Offline and env with -Release skip gh; env alone stays normal'
 
     # R23 (#899): human stage lines with elapsed ms precede the verdict; -Json
     # carries the same stages plus gh status and the call count; no duplicates.

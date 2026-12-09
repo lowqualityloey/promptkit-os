@@ -12,7 +12,8 @@
 # (release-local, release-tag, release-assets) without invoking `gh`. The
 # github_release surface reports SKIP(network) and the verdict is forced to
 # INCOMPLETE (exit 1), so an offline run never certifies a release.
-# PK_DOCTOR_OFFLINE=1 is equivalent to --offline. Every `gh api` call is
+# PK_DOCTOR_OFFLINE=1 applies offline mode when --release is active; it does
+# not imply --release. Every `gh api` call is
 # bounded by PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600); a timeout or
 # unparseable response fails the release-github stage closed as UNAVAILABLE.
 # Four timed stages print one stderr progress line each (human mode) and are
@@ -81,11 +82,8 @@ while [[ "$#" -gt 0 ]]; do
     esac
 done
 
-# PK_DOCTOR_OFFLINE=1 is the documented equivalent of --release --offline, so
-# it must enter release mode even when no flag is passed.
+# PK_DOCTOR_OFFLINE=1 only selects offline mode for an explicit --release run.
 if [[ "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then
-    strict=1
-    release=1
     offline=1
 fi
 

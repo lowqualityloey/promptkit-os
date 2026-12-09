@@ -16,7 +16,8 @@
 # (release-local, release-tag, release-assets) without invoking gh. The
 # github_release surface reports SKIP(network) and the verdict is forced to
 # INCOMPLETE (exit 1), so an offline run never certifies a release.
-# $env:PK_DOCTOR_OFFLINE=1 is equivalent. Every gh api call is bounded by
+# $env:PK_DOCTOR_OFFLINE=1 applies offline mode when -Release is active; it
+# does not imply -Release. Every gh api call is bounded by
 # $env:PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600); a timeout or
 # unparseable response fails the release-github stage closed as UNAVAILABLE.
 # Four timed stages print one stderr progress line each in human mode and are
@@ -56,9 +57,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# The env switch is the documented equivalent of -Release -Offline, so it must
-# enter release mode even when no flag is passed.
-if ($Offline -or $env:PK_DOCTOR_OFFLINE -eq '1') { $Release = $true }
+if ($Offline) { $Release = $true }
 # Keep a real Boolean: a [switch] value serializes as {"IsPresent":true} in JSON.
 $script:offlineMode = ([bool]$Offline -or $env:PK_DOCTOR_OFFLINE -eq '1')
 $script:fail = $false

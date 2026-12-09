@@ -37,7 +37,7 @@
 ## Acceptance Criteria
 - [x] **AC-1**: `--release --offline (and PK_DOCTOR_OFFLINE=1) completes a fixture without invoking gh and marks the GitHub surface SKIP(network), exiting nonzero.`
   - **Result**: `Complete`
-  - **Evidence**: `Bash R21 and PowerShell R22 cover --offline and PK_DOCTOR_OFFLINE=1 with no --release flag, assert SKIP(network), offline=1, exit 1, and an empty gh call log; both also cover offline with a missing manifest and require gh.status=SKIP(network) while release-github is skipped.`
+  - **Evidence**: `Bash R21 and PowerShell R22 cover --offline and PK_DOCTOR_OFFLINE=1 with --release, assert SKIP(network), offline=1, exit 1, and an empty gh call log; both also assert the env switch alone stays in normal health mode (exit 0, no release-consistency row) and --fix does not exit 2. Both cover offline with a missing manifest and require gh.status=SKIP(network) while release-github is skipped.`
 - [x] **AC-2**: `Full mode prints a stage line with elapsed time for each local and network phase before the final verdict.`
   - **Result**: `Complete`
   - **Evidence**: `release-local, release-tag, release-github, and release-assets each emit stage <name>: <status> (<n>ms) before the verdict; Bash R22 and PowerShell R23 assert all four lines and their order.`
@@ -52,7 +52,7 @@
   - **Evidence**: `The complete MATCH regression (R1/R2) still exits 0 with five MATCH surfaces and a valid JSON schema; R2-R20/R3-R21 stale, incomplete, unavailable, waiver, and courier cases are unchanged.`
 - [x] **AC-6**: `Tests cover local-only success, network skipped, network slow, network malformed, and a complete MATCH.`
   - **Result**: `Complete`
-  - **Evidence**: `Bash R21-R24 and PowerShell R22-R25 plus the unchanged local-only/complete MATCH regressions; R21/R22 also assert env-alone release mode and offline missing-manifest SKIP(network).`
+  - **Evidence**: `Bash R21-R24 and PowerShell R22-R25 plus the unchanged local-only/complete MATCH regressions; R21/R22 also assert env-with-release offline mode, env-alone normal health and --fix behavior, and offline missing-manifest SKIP(network).`
 - [x] **AC-7**: `Documentation states the expected runtime and minimum timeout for CI.`
   - **Result**: `Complete`
   - **Evidence**: `workflows/doctor.md documents --release --offline, PK_DOCTOR_GH_TIMEOUT (default 30, range 1-600), 2-3 calls (up to 7), under 10 seconds online, and a 120-second CI step minimum.`
