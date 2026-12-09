@@ -259,6 +259,9 @@ jobs:
       - name: Run Release Manifest Fixture Harness (Bash)
         run: bash scripts/tests/run-release-manifest-tests.sh
 
+      - name: Run Plan Handoff Fixture Harness (Bash)
+        run: bash scripts/tests/run-plan-handoff-tests.sh
+
       - name: Run Harness Security Tests (Bash)
         run: bash scripts/tests/run-harness-security-tests.sh
 
@@ -568,6 +571,7 @@ jobs:
         run: |
           pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
             '.\scripts\tests\run-release-manifest-tests.ps1' `
+            '.\scripts\tests\run-plan-handoff-tests.ps1' `
             '.\scripts\tests\run-playbook-contract-tests.ps1' `
             '.\scripts\run-behavioral-eval.ps1|-SelfTest' `
             '.\scripts\tests\run-harness-security-tests.ps1' `
