@@ -76,6 +76,20 @@ fi
 # strict full-file equality (no row filtering) so both halves must agree byte-for-byte.
 grep -q "^- \*\*Engine Version\*\*: v$VERSION @ " "$COURIER_DIR/docs/STATE.md" || { echo "FAIL: courier Engine Version stamp missing v$VERSION"; exit 1; }
 echo "  ok: courier Engine Version stamp carries v$VERSION"
+# Issue #901: the courier writes an installer-owned identity record with the
+# verified tarball digest (archive provenance; doctor states extracted-file
+# drift is unmeasured).
+ENGINE_JSON="$COURIER_DIR/.promptkit/engine.json"
+[ -f "$ENGINE_JSON" ] || { echo "FAIL: courier did not write .promptkit/engine.json"; exit 1; }
+grep -q "\"version\": \"$VERSION\"" "$ENGINE_JSON" || { echo "FAIL: engine.json version mismatch"; exit 1; }
+grep -q "\"channel\": \"courier\"" "$ENGINE_JSON" || { echo "FAIL: engine.json channel mismatch"; exit 1; }
+grep -q "\"release_tag\": \"v$VERSION\"" "$ENGINE_JSON" || { echo "FAIL: engine.json release_tag mismatch"; exit 1; }
+grep -Eq "\"tarball_sha256\": \"[0-9a-f]{64}\"" "$ENGINE_JSON" || { echo "FAIL: engine.json tarball_sha256 is not 64-char lowercase hex"; exit 1; }
+if [ -n "$EXPECTED_DIGEST" ]; then
+    grep -q "\"tarball_sha256\": \"$EXPECTED_DIGEST\"" "$ENGINE_JSON" || { echo "FAIL: engine.json tarball_sha256 != verified pin"; exit 1; }
+fi
+grep -Eq "\"installed_at\": \"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z\"" "$ENGINE_JSON" || { echo "FAIL: engine.json installed_at is not UTC ISO-8601"; exit 1; }
+echo "  ok: engine.json identity record carries v$VERSION provenance"
 if [ "${PROMPTKIT_REQUIRE_INTEGRITY_PIN:-}" = "1" ]; then
     printf '%s' "$INSTALL_OUTPUT" | grep -q "verified release tarball integrity" || { echo "FAIL: courier did not verify release tarball integrity"; exit 1; }
     if printf '%s' "$INSTALL_OUTPUT" | grep -q "no integrity pin"; then echo "FAIL: courier warned about a missing integrity pin"; exit 1; fi
@@ -158,6 +172,8 @@ echo "== 4. idempotency (directive count must remain 1) =="
 COUNT="$(grep -c '<!-- PROMPTKIT_START -->' "$COURIER_DIR/AGENTS.md")"
 [ "$COUNT" -eq 1 ] || { echo "FAIL: directive count = $COUNT (expected 1)"; exit 1; }
 echo "  ok: directive count = 1"
+[ -f "$COURIER_DIR/.promptkit/engine.json" ] || { echo "FAIL: engine.json lost on --force re-run"; exit 1; }
+echo "  ok: engine.json present after --force re-run"
 
 echo "== 5. removal leaves nothing =="
 rm -rf "$COURIER_DIR/.promptkit" "$COURIER_DIR/PROMPTKIT.md" "$COURIER_DIR/docs/STATE.md"

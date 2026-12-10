@@ -7,6 +7,14 @@
 # state, docs state-store drift, docs/STATE.md freshness and size, intake
 # record-path health, the opt-in host invocation adapters (#857), and (under
 # --release) a release-consistency verdict (#886) consuming the #884 manifest.
+# Issue #901: on a courier install (no engine .git), doctor also reads the
+# installer-owned .promptkit/engine.json record and reports its exact version
+# and tarball_sha256, or clearly reports missing/malformed/mismatched identity.
+# The record is archive provenance only (which release tarball was installed);
+# it does not prove the extracted files on disk are unchanged, and this
+# wording says so. It is a different signal from manifest asset_sha256, which
+# verifies the consumer project's own release artifact under --release.
+# Zero network calls: the record is a local file read in every mode.
 #
 # --release --offline (issue #899) runs every local release surface
 # (release-local, release-tag, release-assets) without invoking `gh`. The
@@ -1142,6 +1150,98 @@ resolve_upstream() {
     return 0
 }
 
+# --- Courier engine identity record (issue #901, Option A: archive
+# provenance only) ---------------------------------------------------------
+# .promptkit/engine.json is written atomically by package/bin/promptkit-os.js
+# at install and --update time. It carries version, channel, release_tag,
+# tarball_sha256 (the verified digest of the downloaded release tarball), and
+# installed_at. Doctor checks schema/completeness, the 64-hex digest shape,
+# and consistency between version, release_tag, and the host Engine stamp when
+# one exists. It NEVER claims tarball_sha256 proves the extracted .promptkit/
+# files on disk are unmodified: installed-tree drift stays unmeasured and every
+# verdict wording says so. Manifest asset_sha256 (consumer project release
+# artifact) is a separate signal, consumed only under --release.
+read_engine_identity() {
+    # Sets ENGINE_ID_* globals and emits the `engine-identity` row. Pure local
+    # file read: no network, no writes, no JSON parser dependency in normal
+    # mode (a small targeted reader is used outside --release so a missing
+    # parser never hides the identity).
+    ENGINE_ID_STATUS=""
+    ENGINE_ID_VERSION=""
+    ENGINE_ID_TAG=""
+    ENGINE_ID_SHA=""
+    local rec="$engine_dir/engine.json"
+    if [[ ! -e "$rec" ]]; then
+        ENGINE_ID_STATUS="missing"
+        return 0
+    fi
+    if [[ -L "$rec" || ! -f "$rec" || ! -r "$rec" ]]; then
+        ENGINE_ID_STATUS="incomplete"
+        return 0
+    fi
+    local raw ver chan tag sha at
+    raw="$(cat -- "$rec" 2>/dev/null || true)"
+    if [[ -z "$raw" ]]; then
+        ENGINE_ID_STATUS="malformed"
+        return 0
+    fi
+    ver="$(printf '%s' "$raw" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    chan="$(printf '%s' "$raw" | sed -n 's/.*"channel"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    tag="$(printf '%s' "$raw" | sed -n 's/.*"release_tag"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    sha="$(printf '%s' "$raw" | sed -n 's/.*"tarball_sha256"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    at="$(printf '%s' "$raw" | sed -n 's/.*"installed_at"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    ENGINE_ID_VERSION="$ver"
+    ENGINE_ID_TAG="$tag"
+    ENGINE_ID_SHA="$sha"
+    if [[ -z "$ver" || -z "$chan" || -z "$tag" || -z "$sha" || -z "$at" ]] ||
+       [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]] ||
+       [[ "$chan" != "courier" ]] ||
+       [[ "$tag" != "v${ver}" ]]; then
+        ENGINE_ID_STATUS="malformed"
+        return 0
+    fi
+    # Reserved cross-check hook (manifest pin / courier pin): a mismatch
+    # between the record and another provenance source is a DIVERGED verdict.
+    # No second source is consulted in normal mode, so this stays empty; the
+    # seam exists so a future pin check reuses this one verdict path.
+    if [[ -n "${ENGINE_ID_EXPECTED_SHA:-}" && "$sha" != "$ENGINE_ID_EXPECTED_SHA" ]]; then
+        ENGINE_ID_STATUS="mismatched"
+        return 0
+    fi
+    if [[ -n "$stamp_ver" && "$stamp_ver" == v* && "$stamp_ver" != "$tag" ]]; then
+        ENGINE_ID_STATUS="mismatched"
+        return 0
+    fi
+    ENGINE_ID_STATUS="ok"
+    return 0
+}
+
+check_engine_identity() {
+    # Only courier installs carry engine.json. Git installs keep the version
+    # row's git drift verdict; no extra row is emitted for them.
+    if [[ "$COURIER_INSTALL" -ne 1 ]]; then
+        return 0
+    fi
+    read_engine_identity
+    case "$ENGINE_ID_STATUS" in
+        ok)
+            emit 'engine-identity' 'OK' "courier archive provenance: version $ENGINE_ID_VERSION, release_tag $ENGINE_ID_TAG, tarball_sha256 $ENGINE_ID_SHA (which release tarball was installed; extracted-file drift inside .promptkit is unmeasured)" '-'
+            ;;
+        missing)
+            emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'
+            ;;
+        malformed)
+            emit 'engine-identity' 'INCOMPLETE' "courier identity record malformed (version '${ENGINE_ID_VERSION:-<missing>}', tarball_sha256 '${ENGINE_ID_SHA:-<missing>}'): archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+            ;;
+        mismatched)
+            emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version ${ENGINE_ID_VERSION:-<missing>} release_tag ${ENGINE_ID_TAG:-<missing>} tarball_sha256 ${ENGINE_ID_SHA:-<missing>} disagrees with the installed stamp; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+            ;;
+        *)
+            emit 'engine-identity' 'INCOMPLETE' 'courier identity record unreadable: archive provenance unverified' 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+            ;;
+    esac
+}
+
 check_version() {
     if [[ ! -e "$engine_dir/.git" ]]; then
         COURIER_INSTALL=1
@@ -1169,7 +1269,11 @@ check_version() {
                 return 0
             fi
             if [[ "$asset_ok" -eq 1 ]]; then
-                emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "courier install (no .git in engine dir): git version drift unmeasured; $asset_note" 'Install via git submodule/clone to measure git engine drift; manifest asset hash verified'
+                # #901 wording clarity: manifest-hash-verified checks the
+                # CONSUMER PROJECT's release artifact (asset_sha256 in the
+                # project's release manifest). It is not engine provenance;
+                # the engine identity is the engine-identity row above.
+                emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "courier install (no .git in engine dir): git version drift unmeasured; consumer release asset verified ($asset_note); engine archive provenance is reported separately in the engine-identity row" 'Install via git submodule/clone to measure git engine drift; consumer manifest asset hash verified (not engine provenance)'
                 return 0
             fi
             emit 'version' 'PARTIAL(not-a-git-install)' 'courier install (no .git in engine dir): git version drift unmeasured and no local release asset hash verified in --release mode' 'Use a git-backed install or provide the published release asset matching manifest asset_sha256'
@@ -1243,6 +1347,7 @@ check_version() {
 }
 
 check_version
+check_engine_identity
 
 # --- Check 2b: branch freshness (Issue #834) ------------------------------
 # Read-only staleness of the project checkout's current branch against its

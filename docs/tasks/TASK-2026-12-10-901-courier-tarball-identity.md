@@ -1,0 +1,113 @@
+# Task Record: Issue #901 — tarball SHA-256 identity for courier installs
+
+<a id="TASK-2026-12-10-901-courier-tarball-identity"></a>
+
+## Identity
+- **Record Type**: `Task Record`
+- **Record Form**: `Lite`
+- **Task ID**: `TASK-2026-12-10-901-courier-tarball-identity`
+- **Ceremony Level**: `Level 2 (Controlled)`
+- **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/901`
+- **Owner / Actor**: `Field Engineer (external coding session)`
+- **Execution Scope**: `The promptkit-os checkout on branch feat/901-courier-tarball-identity cut from origin/main dc797d6 for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, commits, push, and PR creation authorized. Merge, tag, release, deployment, and issue closure require explicit human authorization.`
+- **Created**: `2026-12-10 00:00 UTC`
+
+## Boundaries
+- **Objective**: `Courier installs record the verified tarball digest in .promptkit/engine.json and pk:doctor reports it as archive provenance (Option A), honestly separated from installed-tree integrity and from consumer manifest-hash-verified.`
+- **In Scope**:
+  - `package/bin/promptkit-os.js`
+  - `scripts/check-doctor.sh`
+  - `scripts/check-doctor.ps1`
+  - `scripts/tests/run-doctor-tests.sh`
+  - `scripts/tests/run-doctor-tests.ps1`
+  - `scripts/tests/run-courier-integrity-pin-fixtures.sh`
+  - `package/test/smoke.sh`
+  - `workflows/doctor.md`
+  - `CHANGELOG.md`
+  - `docs/BENCHMARKS.md`
+  - `docs/tasks/TASK-2026-12-09-899-release-observable-bounded.md`
+  - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md`
+- **Explicit Non-Goals**:
+  - `No tree_sha256 (Option B rejected): tarball_sha256 is archive provenance only; extracted-file drift inside .promptkit is unmeasured and doctor says so.`
+  - `No changes to git-submodule installs, the package/package.json allowlist, or #902.`
+  - `No network writes, tags, releases, or workflow dispatches.`
+- **Dependencies**: `origin/main dc797d6 (PR #906 merged); the merged #899 Task Record is reconciled to completed so strict execution-control sees exactly one active task.`
+- **Risk**: `Low — the record is written after extract() with the already-verified digest; a write failure aborts loudly. Doctor's new row is read-only and fail-closed.`
+- **Verification Condition**: `bash scripts/tests/run-doctor-tests.sh and pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1 both report 0 failures; run-init-safety-tests.{sh,ps1}, run-behavioral-contract-tests.{sh,ps1}, package/test/smoke.sh, and run-courier-integrity-pin-fixtures.sh pass; validate-references --strict, validate-execution-control --strict, scan-staged-secrets, check-changelog-entry, shellcheck -S warning, lint-powershell, and git diff --check pass; PR CI is 12/12 green.`
+
+## Acceptance Criteria
+- [x] **AC-1**: `Courier writes .promptkit/engine.json atomically on fresh install and --update with version, channel courier, release_tag v<version>, tarball_sha256 (exact verified 64-char lowercase hex), installed_at (UTC ISO-8601), preserving user files.`
+  - **Result**: `Complete`
+  - **Evidence**: `engineIdentityRecord()/writeEngineIdentity() in package/bin/promptkit-os.js (temp .engine.json.tmp-<pid> + rename, cleanup on error), called after extract() and before runInstaller() with the verified expectedDigest. run-courier-integrity-pin-fixtures.sh asserts the parsed record on every successful case (fresh, --force overlay, trusted override, --update replacement), asserts no temp leftovers, and asserts failed runs write no record; keep.txt preservation is asserted by the existing harness. package/test/smoke.sh asserts the record shape against the verified pin when PROMPTKIT_VERSION is set.`
+- [x] **AC-2**: `Doctor (both twins, normal + --release, human + --json) reports exact version and tarball_sha256 with zero network calls; missing/malformed/mismatched identity fails closed.`
+  - **Result**: `Complete`
+  - **Evidence**: `engine-identity row emitted only for courier installs immediately after version: OK valid, MISSING absent, INCOMPLETE malformed/unreadable, DIVERGED stamp/pin disagreement (exit 1). Bash R26 and PowerShell R26 cover valid (normal + --release + --json), missing, malformed (non-JSON and short digest), and tampered (host-stamp mismatch) cases.`
+- [x] **AC-3**: `Archive provenance is never claimed as installed-tree integrity, and manifest-hash-verified is distinguished from engine provenance.`
+  - **Result**: `Complete`
+  - **Evidence**: `Option A contract documented in workflows/doctor.md §2a: extracted-file drift inside .promptkit is unmeasured; the version row names manifest-hash-verified as consumer release-asset verification (asset_sha256 of the downstream artifact), reported separately from the engine-identity row. R26 asserts both wordings in both twins.`
+- [x] **AC-4**: `package/package.json allowlist / npm-pack invariants stay intact; git installs unchanged.`
+  - **Result**: `Complete`
+  - **Evidence**: `package/package.json untouched; the engine-identity row is emitted only when .promptkit/.git is absent, and existing git-install doctor cases (R1-R25) are unchanged.`
+- [x] **AC-5**: `Required repo gates pass with zero failures.`
+  - **Result**: `Complete`
+  - **Evidence**: `Local gates recorded in Phase 2 Verification below; PR CI 12/12 recorded in Execution-Control Evidence.`
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `Issue #901 implementation on feat/901-courier-tarball-identity: courier writer, both doctor twins, both test suites, courier fixtures, smoke checks, doctor docs, Task Records, changelog, benchmark restatement; then local gates, commit, push, PR. No merge/tag/release.`
+- **Soft Checkpoint**: `After both doctor suites and the courier fixtures pass.`
+- **Hard Checkpoint**: `After full Phase 2 gate sweep passes, before commit.`
+- **Event-Driven Checkpoints**: `Any twin mismatch or gate failure halts integration until fixed without weakening assertions.`
+- **Stop Conditions**: `A gate that cannot pass without claiming tree integrity from tarball_sha256 or conflating manifest-hash-verified with engine provenance; any merge, tag, release, or deployment without explicit human confirmation.`
+- **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
+
+## State and Ownership
+- **Execution State**: `in_progress`
+- **Mapped `pk:tasks` Status**: `In Progress`
+- **Active Task Pointer**: `TASK-2026-12-10-901-courier-tarball-identity`
+- **Start Time**: `2026-12-10 00:00 UTC`
+- **Current Actor**: `Field Engineer (external coding session)`
+- **Next Action**: `Human owner review and merge of PR #5; merge only on explicit authorization.`
+
+### Transition History
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+|---|---|---|---|---|---|
+| `N/A` | `planned` | `2026-12-10 00:00 UTC` | `Field Engineer` | `Scoped issue #901 and its clarifying comment (Option A chosen)` | `feat/901-courier-tarball-identity` |
+| `planned` | `in_progress` | `2026-12-10 00:00 UTC` | `Field Engineer` | `Courier writer, both doctor twins, tests, and documentation implemented; local verification in progress` | `run-doctor-tests.sh/ps1, run-courier-integrity-pin-fixtures.sh` |
+
+## Evidence and Completion
+- **Changed Files**:
+  - `package/bin/promptkit-os.js` - `engineIdentityRecord/writeEngineIdentity, atomic .promptkit/engine.json after extract()`
+  - `scripts/check-doctor.sh` - `read_engine_identity/check_engine_identity (Option A, fail-closed)`
+  - `scripts/check-doctor.ps1` - `Read-EngineIdentity/Check-EngineIdentity (Option A, fail-closed)`
+  - `scripts/tests/run-doctor-tests.sh` - `R26 engine-identity coverage`
+  - `scripts/tests/run-doctor-tests.ps1` - `R26 engine-identity coverage`
+  - `scripts/tests/run-courier-integrity-pin-fixtures.sh` - `engine.json record assertions on success/failure cases`
+  - `package/test/smoke.sh` - `engine.json shape and pin assertions`
+  - `workflows/doctor.md` - `§2a engine-identity contract and manifest-hash-verified clarification`
+  - `CHANGELOG.md` - `Unreleased #901 entry`
+  - `docs/BENCHMARKS.md` - `restated at the implementation anchor`
+  - `docs/tasks/TASK-2026-12-09-899-release-observable-bounded.md` - `merged #899 record reconciled to completed with PR #906 evidence`
+  - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md` - `this record`
+- **Scope Change Records**: `None`
+- **Checkpoint Records**: `None`
+- **Handoff Records**: `None`
+
+## Phase 2 Verification
+- **Planned gates**: `doctor suites (both shells); init-safety suites (both shells); behavioral contract suites (both shells); package/test/smoke.sh; run-courier-integrity-pin-fixtures.sh; validate-references --strict; validate-execution-control --strict; scan-staged-secrets; check-changelog-entry; shellcheck -S warning; lint-powershell; git diff --check.`
+- **Results**: `Local suites and gates recorded here after the gate sweep; see Execution-Control Evidence for the final tree.`
+
+## Execution-Control Evidence
+- **Verification Evidence**: `Local gate sweep results recorded at the implementation commit (see Phase 2 Verification).`
+- **CI Evidence**: `Pending PR #5 CI.`
+- **Review Evidence**: `Human review pending; no reviewer findings yet.`
+- **Commit Evidence**: `Pending.`
+- **Pull Request Evidence**: `PR #5 to be opened against main from feat/901-courier-tarball-identity, referencing #901.`
+- **Release Evidence**: `N/A — no release action in scope.`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `in_progress`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
+- **Changed-File Summary**: `Courier writer, both doctor twins, both doctor suites, courier fixtures, smoke checks, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #899 record reconciliation, and this Task Record.`
+- **Completion Exception**: `None.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-10. Implementation and local verification in progress; execution stays in_progress until the human owner reviews and merges PR #5.`

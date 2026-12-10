@@ -2215,6 +2215,10 @@ try {
     Begin-Scenario
     $fxR10 = New-ReleaseKit 'r10'
     Remove-Item -LiteralPath (Join-Path $fxR10.Root '.promptkit/.git') -Recurse -Force
+    # #901: a courier install carries engine.json; write the valid record so
+    # the engine-identity row does not fail this manifest-hash scenario closed.
+    $recR10 = "{`n  `"version`": `"1.2.3`",`n  `"channel`": `"courier`",`n  `"release_tag`": `"v1.2.3`",`n  `"tarball_sha256`": `"$('a' * 64)`",`n  `"installed_at`": `"2026-12-10T00:00:00.000Z`"`n}`n"
+    [IO.File]::WriteAllText((Join-Path $fxR10.Root '.promptkit/engine.json'), $recR10, $utf8)
     Invoke-Doctor -Root $fxR10.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR10.GhMock }
     Want-Status 0
     Want-Contains "version`tSKIP(not-a-git-install: manifest-hash-verified)`t"
@@ -2655,6 +2659,75 @@ try {
     Want-Contains 'stage=release-github'
     Want-Contains 'stage release-github: unavailable'
     Report-Scenario 'R25 malformed gh JSON -> stage-specific UNAVAILABLE'
+    }
+
+    # R26 (#901): courier engine identity record (.promptkit/engine.json).
+    # Option A contract: archive provenance only; extracted-file drift is
+    # unmeasured; manifest-hash-verified stays a consumer-asset signal.
+    if ($Shard -eq 0 -or $Shard -eq 4) {
+    Begin-Scenario
+    $fxR26 = New-ReleaseKit 'r26'
+    Remove-Item -LiteralPath (Join-Path $fxR26.Root '.promptkit/.git') -Recurse -Force
+    $goodShaR26 = 'a' * 64
+    $recPathR26 = Join-Path $fxR26.Root '.promptkit/engine.json'
+    $recJsonR26 = "{`n  `"version`": `"1.2.3`",`n  `"channel`": `"courier`",`n  `"release_tag`": `"v1.2.3`",`n  `"tarball_sha256`": `"$goodShaR26`",`n  `"installed_at`": `"2026-12-10T00:00:00.000Z`"`n}`n"
+
+    # (a) valid identity in normal mode: OK naming exact version and hash.
+    [IO.File]::WriteAllText($recPathR26, $recJsonR26, $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 0
+    Want-Contains "engine-identity`tOK`t"
+    Want-Contains 'version 1.2.3'
+    Want-Contains "tarball_sha256 $goodShaR26"
+    Want-Contains 'extracted-file drift inside .promptkit is unmeasured'
+    Want-Contains "version`tSKIP(not-a-git-install)`t"
+
+    # (b) valid identity under -Release with the consumer asset present:
+    # manifest-hash-verified stays distinct from engine provenance.
+    Invoke-Doctor -Root $fxR26.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR26.GhMock }
+    Want-Status 0
+    Want-Contains "engine-identity`tOK`t"
+    Want-Contains "version`tSKIP(not-a-git-install: manifest-hash-verified)`t"
+    Want-Contains 'engine archive provenance is reported separately in the engine-identity row'
+
+    # (c) valid identity under -Json: the row detail carries the exact hash.
+    Invoke-Doctor -Root $fxR26.Root -ExtraArgs @('-Release', '-Json') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxR26.GhMock }
+    Want-Status 0
+    Want-Contains '"scope":"engine-identity"'
+    Want-Contains $goodShaR26
+
+    # (d) missing identity: MISSING, fail-closed exit 1.
+    Remove-Item -LiteralPath $recPathR26 -Force
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tMISSING`t"
+    Want-Contains 'archive provenance unmeasured'
+
+    # (e) malformed identity (non-JSON): INCOMPLETE.
+    [IO.File]::WriteAllText($recPathR26, "not json at all`n", $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+    Want-Contains 'archive provenance unverified'
+
+    # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
+    $recBadR26 = $recJsonR26.Replace($goodShaR26, 'abc123')
+    [IO.File]::WriteAllText($recPathR26, $recBadR26, $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+    Want-Contains "tarball_sha256 'abc123'"
+
+    # (g) tampered identity: record version disagrees with the host Engine
+    # stamp (v1.2.3) -> DIVERGED naming actual record values.
+    $recTamperR26 = $recJsonR26.Replace('"1.2.3"', '"9.9.9"').Replace('"v1.2.3"', '"v9.9.9"')
+    [IO.File]::WriteAllText($recPathR26, $recTamperR26, $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tDIVERGED`t"
+    Want-Contains 'version 9.9.9'
+    Want-Contains "tarball_sha256 $goodShaR26"
+    Report-Scenario 'R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered; provenance-only wording'
     }
 
 } finally {

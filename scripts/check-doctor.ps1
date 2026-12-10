@@ -5,7 +5,15 @@
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift and freshness/size guard, intake record-path
 # health, invocation adapters, and (under -Release) the #886 release-consistency
-# verdict consuming the #884 consumer release manifest. Read-only by default: it
+# verdict consuming the #884 consumer release manifest. Issue #901: on a courier
+# install (no engine .git), doctor also reads the installer-owned
+# .promptkit/engine.json record and reports its exact version and
+# tarball_sha256, or clearly reports missing/malformed/mismatched identity.
+# The record is archive provenance only (which release tarball was installed);
+# it does not prove the extracted files on disk are unchanged, and this wording
+# says so. It is a different signal from manifest asset_sha256, which verifies
+# the consumer project's own release artifact under -Release. Zero network
+# calls: the record is a local file read in every mode. Read-only by default: it
 # never stages, commits, edits, or runs an upgrade. The only permitted write is
 # -Fix (never combined with -Release), which re-emits a MISSING managed
 # directive block into an installed host file (the profile-appropriate template
@@ -878,6 +886,118 @@ function Test-LocalManifestAssetHash {
     return [ordered]@{ Verified = $true; AssetPath = $assetRel; Reason = 'verified' }
 }
 
+# --- Courier engine identity record (issue #901, Option A: archive
+# provenance only) ---------------------------------------------------------
+# .promptkit/engine.json is written atomically by package/bin/promptkit-os.js
+# at install and --update time. It carries version, channel, release_tag,
+# tarball_sha256 (the verified digest of the downloaded release tarball), and
+# installed_at. Doctor checks schema/completeness, the 64-hex digest shape,
+# and consistency between version, release_tag, and the host Engine stamp when
+# one exists. It NEVER claims tarball_sha256 proves the extracted .promptkit/
+# files on disk are unmodified: installed-tree drift stays unmeasured and every
+# verdict wording says so. Manifest asset_sha256 (consumer project release
+# artifact) is a separate signal, consumed only under -Release.
+$script:engineIdStatus = ''
+$script:engineIdVersion = ''
+$script:engineIdTag = ''
+$script:engineIdSha = ''
+
+function Read-EngineIdentity {
+    # Sets the $script:engineId* globals. Pure local file read: no network, no
+    # writes. Mirrors the bash twin's targeted string reader so verdicts match
+    # in every mode (normal, -Release, -Json).
+    $script:engineIdStatus = ''
+    $script:engineIdVersion = ''
+    $script:engineIdTag = ''
+    $script:engineIdSha = ''
+    $rec = Join-Path $engineDir 'engine.json'
+    if (-not (Test-Path -LiteralPath $rec)) {
+        $script:engineIdStatus = 'missing'
+        return
+    }
+    try {
+        $item = Get-Item -LiteralPath $rec -Force -ErrorAction Stop
+        if ($item.LinkType -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or $item.PSIsContainer) {
+            $script:engineIdStatus = 'incomplete'
+            return
+        }
+        if (-not (Test-FileReadable $rec)) {
+            $script:engineIdStatus = 'incomplete'
+            return
+        }
+        $raw = [IO.File]::ReadAllText($rec)
+    } catch {
+        $script:engineIdStatus = 'incomplete'
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    $ver = ''
+    $chan = ''
+    $tag = ''
+    $sha = ''
+    $at = ''
+    $m = [regex]::Match($raw, '"version"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $ver = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"channel"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $chan = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"release_tag"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $tag = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"tarball_sha256"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $sha = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"installed_at"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $at = $m.Groups[1].Value }
+    $script:engineIdVersion = $ver
+    $script:engineIdTag = $tag
+    $script:engineIdSha = $sha
+    if ([string]::IsNullOrEmpty($ver) -or [string]::IsNullOrEmpty($chan) -or [string]::IsNullOrEmpty($tag) -or [string]::IsNullOrEmpty($sha) -or [string]::IsNullOrEmpty($at) -or
+        $sha -notmatch '^[0-9a-f]{64}$' -or $chan -cne 'courier' -or $tag -cne "v$ver") {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    # Reserved cross-check hook (manifest pin / courier pin): a mismatch
+    # between the record and another provenance source is a DIVERGED verdict.
+    # No second source is consulted in normal mode, so this stays unset; the
+    # seam exists so a future pin check reuses this one verdict path.
+    if (-not [string]::IsNullOrEmpty($env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) -and $sha -cne $env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) {
+        $script:engineIdStatus = 'mismatched'
+        return
+    }
+    if (-not [string]::IsNullOrEmpty($stampVer) -and $stampVer.StartsWith('v') -and $stampVer -cne $tag) {
+        $script:engineIdStatus = 'mismatched'
+        return
+    }
+    $script:engineIdStatus = 'ok'
+}
+
+function Check-EngineIdentity {
+    # Only courier installs carry engine.json. Git installs keep the version
+    # row's git drift verdict; no extra row is emitted for them.
+    if (-not $script:courierInstall) { return }
+    Read-EngineIdentity
+    switch ($script:engineIdStatus) {
+        'ok' {
+            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (which release tarball was installed; extracted-file drift inside .promptkit is unmeasured)" '-'
+        }
+        'missing' {
+            Emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'
+        }
+        'malformed' {
+            $dispVer = if ([string]::IsNullOrEmpty($script:engineIdVersion)) { '<missing>' } else { $script:engineIdVersion }
+            $dispSha = if ([string]::IsNullOrEmpty($script:engineIdSha)) { '<missing>' } else { $script:engineIdSha }
+            Emit 'engine-identity' 'INCOMPLETE' "courier identity record malformed (version '$dispVer', tarball_sha256 '$dispSha'): archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+        'mismatched' {
+            Emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version $($script:engineIdVersion) release_tag $($script:engineIdTag) tarball_sha256 $($script:engineIdSha) disagrees with the installed stamp; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+        default {
+            Emit 'engine-identity' 'INCOMPLETE' 'courier identity record unreadable: archive provenance unverified' 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+    }
+}
+
 function Check-Version {
     if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
         $script:courierInstall = $true
@@ -895,7 +1015,11 @@ function Check-Version {
         if ($Release) {
             $assetCheck = Test-LocalManifestAssetHash
             if ($assetCheck.Verified) {
-                Emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "no .git in engine dir (courier install); git drift is unmeasured, but local release asset $($assetCheck.AssetPath) matches manifest asset_sha256" 'Git version drift cannot be measured on a courier install; verify releases via manifest and asset SHA-256'
+                # Issue #901 wording clarity: manifest-hash-verified checks the
+                # CONSUMER PROJECT's release artifact (asset_sha256 in the
+                # project's release manifest). It is not engine provenance;
+                # the engine identity is the engine-identity row above.
+                Emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "no .git in engine dir (courier install); git drift is unmeasured, but local release asset $($assetCheck.AssetPath) matches manifest asset_sha256 (consumer release asset verified; engine archive provenance is reported separately in the engine-identity row)" 'Git version drift cannot be measured on a courier install; verify consumer releases via manifest and asset SHA-256 (not engine provenance)'
             } else {
                 Emit 'version' 'PARTIAL(not-a-git-install)' "no .git in engine dir (courier install); git drift is unmeasured and no local manifest asset hash was verified ($($assetCheck.Reason))" 'Provide the local release asset matching docs/releases/<version>.json asset_path/asset_sha256 or run from a git checkout'
             }
@@ -1053,6 +1177,7 @@ function Check-BranchFreshness {
 }
 
 Check-Version
+Check-EngineIdentity
 
 Check-BranchFreshness
 

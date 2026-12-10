@@ -211,6 +211,20 @@ try {
     assert.equal(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8'), 'untouched');
     if (opts.overlay && !opts.update) assert.equal(fs.readFileSync(path.join(kitDir, 'existing.txt'), 'utf8'), 'untouched');
     if (opts.update) assert.ok(!fs.existsSync(path.join(kitDir, 'existing.txt')), `${name}: update kept a stale entry`);
+    // Issue #901: every successful install writes the engine identity record
+    // with the verified tarball digest; refused or failed runs do not. A fresh
+    // cancel removes the whole kit (engine.json included) and is exempt.
+    if ((opts.install ?? true) && fs.existsSync(kitDir)) {
+      const rec = JSON.parse(fs.readFileSync(path.join(kitDir, 'engine.json'), 'utf8'));
+      assert.equal(rec.version, version, `${name}: engine.json version`);
+      assert.equal(rec.channel, 'courier', `${name}: engine.json channel`);
+      assert.equal(rec.release_tag, `v${version}`, `${name}: engine.json release_tag`);
+      assert.equal(rec.tarball_sha256, opts.override ? opts.override.toLowerCase() : digest, `${name}: engine.json tarball_sha256`);
+      assert.match(rec.installed_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, `${name}: engine.json installed_at`);
+      assert.ok(!fs.readdirSync(kitDir).some((entry) => entry.startsWith('.engine.json.tmp-')), `${name}: temp identity file left behind`);
+    } else if (opts.kit ?? true) {
+      assert.ok(!fs.existsSync(path.join(kitDir, 'engine.json')), `${name}: failed run wrote engine.json`);
+    }
     if (opts.message) assert.match(diagnostic, opts.message, `${name}: diagnostic`);
     if (externalDir) {
       assert.ok(fs.lstatSync(kitDir).isSymbolicLink(), `${name}: refused run replaced the symlink`);
@@ -247,10 +261,10 @@ try {
   run('corrupt-archive', good, { archive: corruptArchive, override: corruptDigest, exit: 1, install: false, kit: false, message: /failed to extract release tarball \(tar exit \d+\)/ });
   run('missing-tar', good, { path: emptyBin, exit: 1, install: false, kit: false, message: /tar not found on PATH/ });
   run('force-with-corrupt-archive', good, { overlay: true, args: ['--force'], archive: corruptArchive, override: corruptDigest, exit: 1, install: false, kit: true, kitEntries: ['existing.txt'], message: /failed to extract release tarball/ });
-  run('corrupt-archive-retry', good, { root: path.join(work, 'projects', 'corrupt-archive'), kitEntries: ['init.sh', 'init.ps1'], message: /verified release tarball integrity/ });
+  run('corrupt-archive-retry', good, { root: path.join(work, 'projects', 'corrupt-archive'), kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
   // --update replaces a courier install atomically; it must never forward the
   // courier-only flag, resurrect a stale entry, or leave a backup behind.
-  run('update-replaces-courier-install', good, { update: true, args: ['--update', '--balanced'], kitEntries: ['init.sh', 'init.ps1'], message: /verified release tarball integrity/ });
+  run('update-replaces-courier-install', good, { update: true, args: ['--update', '--balanced'], kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
   run('update-refuses-submodule', good, { submodule: true, args: ['--update'], exit: 1, fetch: false, install: false, message: /git-submodule install/ });
   run('update-requires-existing-install', good, { args: ['--update'], exit: 1, fetch: false, install: false, kit: false, message: /no \.promptkit\/ to update/ });
   run('update-rejects-force', good, { overlay: true, args: ['--update', '--force'], exit: 1, fetch: false, install: false, message: /mutually exclusive/ });
@@ -265,7 +279,7 @@ try {
   run('update-refuses-kit-symlink', good, { symlink: true, symlinkContent: true, args: ['--update'], exit: 1, fetch: false, install: false, message: /symbolic link/ });
   // A cancel (130) removes only a kit this run created and keeps a pre-existing one.
   run('cancel-removes-fresh-kit', good, { installerExit: 130, exit: 130, kit: false, message: /removed the newly created \.promptkit\// });
-  run('cancel-keeps-forced-overlay', good, { overlay: true, installerExit: 130, args: ['--force'], exit: 130, kitEntries: ['existing.txt', 'init.sh', 'init.ps1'], message: /existing \.promptkit\/ left unchanged/ });
+  run('cancel-keeps-forced-overlay', good, { overlay: true, installerExit: 130, args: ['--force'], exit: 130, kitEntries: ['existing.txt', 'init.sh', 'init.ps1', 'engine.json'], message: /existing \.promptkit\/ left unchanged/ });
   console.log(`PASS|${cases} executable courier policy fixtures (stub archive, no real installer)`);
 } finally {
   if (!work.startsWith(path.resolve(os.tmpdir()) + path.sep)) throw new Error('refusing to remove unexpected fixture path');
