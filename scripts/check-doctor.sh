@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
 # Read-only pk:doctor health detector for a PromptKit OS install (#547).
 #
-# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--manifest PATH] [--json]
+# Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--offline] [--manifest PATH] [--json]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift, docs/STATE.md freshness and size, intake
 # record-path health, the opt-in host invocation adapters (#857), and (under
 # --release) a release-consistency verdict (#886) consuming the #884 manifest.
+#
+# --release --offline (issue #899) runs every local release surface
+# (release-local, release-tag, release-assets) without invoking `gh`. The
+# github_release surface reports SKIP(network) and the verdict is forced to
+# INCOMPLETE (exit 1), so an offline run never certifies a release.
+# PK_DOCTOR_OFFLINE=1 applies offline mode when --release is active; it does
+# not imply --release. Every `gh api` call is
+# bounded by PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600; GNU timeout
+# sends TERM, then KILL after 5s). The shell-watchdog fallback sends the same
+# TERM-then-KILL pair to the child process tree. A timeout or
+# unparseable response fails the release-github stage closed as UNAVAILABLE.
+# Four timed stages print one stderr progress line each (human mode) and are
+# reported in --json under release.stages with release.gh status/call count.
 # Read-only by default: it never stages, commits, edits, or runs an upgrade.
 # The only permitted write is `--fix`, which re-emits a MISSING managed
 # directive block into an installed host file (the profile-appropriate template
@@ -45,10 +58,11 @@ strict=0
 release=0
 json_out=0
 manifest_arg=""
+offline=0
 
 usage() {
     cat >&2 <<'EOF'
-Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--manifest PATH] [--json]
+Usage: scripts/check-doctor.sh [KIT_ROOT] [--fix] [--strict|--release] [--offline] [--manifest PATH] [--json]
 EOF
 }
 
@@ -57,6 +71,7 @@ while [[ "$#" -gt 0 ]]; do
         --fix) fix=1; shift ;;
         --strict) strict=1; shift ;;
         --release) strict=1; release=1; shift ;;
+        --offline) strict=1; release=1; offline=1; shift ;;
         --json) json_out=1; shift ;;
         --manifest)
             if [[ "$#" -lt 2 ]]; then usage; exit 2; fi
@@ -68,6 +83,11 @@ while [[ "$#" -gt 0 ]]; do
         *) kit_root="$1"; shift ;;
     esac
 done
+
+# PK_DOCTOR_OFFLINE=1 only selects offline mode for an explicit --release run.
+if [[ "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then
+    offline=1
+fi
 
 fail=0
 CHECK_SCOPES=()
@@ -109,6 +129,23 @@ REL_WAIVERS_GATES=""
 REL_WAIVERS_DEFER=""
 REL_WAIVERS_DETAIL="no waived gates"
 
+# Issue #899: per-stage timing and gh-call observability. Stages run in order:
+# release-local -> release-tag -> release-github -> release-assets.
+REL_STAGE_LOCAL_MS=0; REL_STAGE_LOCAL_STATUS="skipped"
+REL_STAGE_TAG_MS=0; REL_STAGE_TAG_STATUS="skipped"
+REL_STAGE_GH_MS=0; REL_STAGE_GH_STATUS="skipped"
+REL_STAGE_ASSET_MS=0; REL_STAGE_ASSET_STATUS="skipped"
+REL_STAGE_T0=0
+REL_GH_CALLS=0
+REL_GH_TIMEOUT_SEC=30
+REL_OFFLINE=0
+if [[ "$offline" -eq 1 || "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then REL_OFFLINE=1; fi
+GH_CACHE_COUNT=0
+GH_CACHE_ENDPOINTS=()
+GH_CACHE_OUT=()
+GH_CACHE_ERR=()
+GH_CACHE_RC=()
+
 san() { printf '%s' "$1" | tr '\r\n\t' '   '; }
 
 json_escape() {
@@ -119,6 +156,61 @@ emit_json_surface() {
     local name="$1" st="$2" exp="$3" act="$4" det="$5" comma="$6"
     printf '      "%s": {"status": "%s", "expected": "%s", "actual": "%s", "detail": "%s"}%s\n' \
         "$name" "$(json_escape "$st")" "$(json_escape "$exp")" "$(json_escape "$act")" "$(json_escape "$det")" "$comma"
+}
+
+now_ms() {
+    local ms=""
+    ms="$(date +%s%3N 2>/dev/null || true)"
+    if [[ "$ms" =~ ^[0-9]+$ ]]; then
+        printf '%s' "$ms"
+    else
+        printf '%s' "$((SECONDS * 1000))"
+    fi
+}
+
+rel_stage_set() {
+    local name="$1" ms="$2" status="$3"
+    case "$name" in
+        release-local) REL_STAGE_LOCAL_MS="$ms"; REL_STAGE_LOCAL_STATUS="$status" ;;
+        release-tag) REL_STAGE_TAG_MS="$ms"; REL_STAGE_TAG_STATUS="$status" ;;
+        release-github) REL_STAGE_GH_MS="$ms"; REL_STAGE_GH_STATUS="$status" ;;
+        release-assets) REL_STAGE_ASSET_MS="$ms"; REL_STAGE_ASSET_STATUS="$status" ;;
+    esac
+    # In --json mode the structured release.stages array is the progress
+    # surface; keep stdout a single JSON object and stderr quiet.
+    if [[ "$json_out" -eq 0 ]]; then
+        printf 'stage %s: %s (%sms)\n' "$name" "$status" "$ms" >&2
+    fi
+}
+
+rel_stage_start() { REL_STAGE_T0="$(now_ms)"; }
+
+rel_stage_finish() {
+    local name="$1" status="$2" elapsed
+    elapsed=$(( $(now_ms) - REL_STAGE_T0 ))
+    if [[ "$elapsed" -lt 0 ]]; then elapsed=0; fi
+    rel_stage_set "$name" "$elapsed" "$status"
+}
+
+rel_stage_skip() { rel_stage_set "$1" 0 skipped; }
+
+rel_status_for_surface() {
+    case "$1" in
+        MATCH) printf 'match' ;;
+        STALE) printf 'stale' ;;
+        UNAVAILABLE) printf 'unavailable' ;;
+        SKIP*) printf 'skipped' ;;
+        *) printf 'incomplete' ;;
+    esac
+}
+
+# An offline early return never contacted GitHub. Report that surface as
+# SKIP(network) so gh.status and the release-github stage agree.
+rel_gh_offline_skip() {
+    if [[ "$REL_OFFLINE" -eq 1 ]]; then
+        REL_S_GH_STATUS="SKIP(network)"
+        REL_S_GH_DETAIL="offline mode (--offline or PK_DOCTOR_OFFLINE=1); $1; GitHub release and tag not contacted"
+    fi
 }
 
 emit_json_report() {
@@ -165,6 +257,19 @@ emit_json_report() {
             emit_json_surface 'asset_hash' "$REL_S_ASSET_STATUS" "$REL_S_ASSET_EXPECTED" "$REL_S_ASSET_ACTUAL" "$REL_S_ASSET_DETAIL" ''
         fi
         printf '    },\n'
+        printf '    "stages": [\n'
+        printf '      {"name": "release-local", "elapsed_ms": %s, "status": "%s"},\n' "$REL_STAGE_LOCAL_MS" "$(json_escape "$REL_STAGE_LOCAL_STATUS")"
+        printf '      {"name": "release-tag", "elapsed_ms": %s, "status": "%s"},\n' "$REL_STAGE_TAG_MS" "$(json_escape "$REL_STAGE_TAG_STATUS")"
+        printf '      {"name": "release-github", "elapsed_ms": %s, "status": "%s"},\n' "$REL_STAGE_GH_MS" "$(json_escape "$REL_STAGE_GH_STATUS")"
+        printf '      {"name": "release-assets", "elapsed_ms": %s, "status": "%s"}\n' "$REL_STAGE_ASSET_MS" "$(json_escape "$REL_STAGE_ASSET_STATUS")"
+        printf '    ],\n'
+        printf '    "gh": {"status": "%s", "calls": %s, "timeout_seconds": %s},\n' \
+            "$(json_escape "$REL_S_GH_STATUS")" "$REL_GH_CALLS" "$REL_GH_TIMEOUT_SEC"
+        if [[ "$REL_OFFLINE" -eq 1 ]]; then
+            printf '    "offline": true,\n'
+        else
+            printf '    "offline": false,\n'
+        fi
         printf '    "edge_cases": {\n'
         printf '      "branch_freshness": "%s",\n' "$(json_escape "$BRANCH_FRESHNESS_STATUS")"
         printf '      "courier_install": %s\n' "$courier_bool"
@@ -2086,19 +2191,198 @@ GH_API_OUT=""
 GH_API_ERR=""
 GH_API_RC=0
 
+gh_timeout_sec() {
+    local t="${PK_DOCTOR_GH_TIMEOUT:-30}"
+    case "$t" in
+        ''|*[!0-9]*) t=30 ;;
+    esac
+    # 10# avoids octal interpretation of a leading zero.
+    t=$((10#$t))
+    if [[ "$t" -lt 1 || "$t" -gt 600 ]]; then t=30; fi
+    printf '%s' "$t"
+}
+
+# Reuse one response per endpoint inside a single run: the GitHub release probe
+# must never fetch the same read-only URL twice.
+gh_cache_lookup() {
+    local endpoint="$1" i
+    for (( i = 0; i < GH_CACHE_COUNT; i++ )); do
+        if [[ "${GH_CACHE_ENDPOINTS[$i]}" == "$endpoint" ]]; then
+            GH_API_OUT="${GH_CACHE_OUT[$i]}"
+            GH_API_ERR="${GH_CACHE_ERR[$i]}"
+            GH_API_RC="${GH_CACHE_RC[$i]}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+gh_cache_store() {
+    local endpoint="$1"
+    GH_CACHE_ENDPOINTS+=("$endpoint")
+    GH_CACHE_OUT+=("$GH_API_OUT")
+    GH_CACHE_ERR+=("$GH_API_ERR")
+    GH_CACHE_RC+=("$GH_API_RC")
+    GH_CACHE_COUNT=$((GH_CACHE_COUNT + 1))
+}
+
+# Terminate a process tree: signal the root, then every descendant found by a
+# ps-tree walk, so a wrapper cannot orphan its own children. The tree is
+# re-walked before the KILL pass, so a descendant spawned during the TERM
+# grace is still caught. PIDs are also re-checked before each signal. This
+# function is called only from the watchdog subshell or after the command
+# has exited (the root may already be gone; descendants are still reaped).
+gh_kill_tree() {
+    local root_pid="$1" grace="$2"
+    local sig walked pid kids waited
+    for sig in TERM KILL; do
+        walked=""
+        local queue="$root_pid" seen=" $root_pid " child
+        while [[ -n "$queue" ]]; do
+            local rest=""
+            for pid in $queue; do
+                kids="$(ps -o pid= --no-headers --ppid "$pid" 2>/dev/null || true)"
+                for child in $kids; do
+                    case "$seen" in
+                        *" $child "*) continue ;;
+                    esac
+                    seen="$seen$child "
+                    walked="$walked $child"
+                    rest="$rest $child"
+                done
+            done
+            queue="$rest"
+        done
+        for pid in $root_pid $walked; do
+            kill -"$sig" "$pid" 2>/dev/null || true
+        done
+        waited=0
+        while [[ "$waited" -lt "$grace" ]] && { kill -0 "$root_pid" 2>/dev/null || [[ -n "$walked" ]]; }; do
+            # Wait until the root is gone and the walked tree is drained.
+            local alive=0 probe
+            for probe in $root_pid $walked; do
+                if kill -0 "$probe" 2>/dev/null; then alive=1; fi
+            done
+            if [[ "$alive" -eq 0 ]]; then break; fi
+            sleep 1
+            waited=$((waited + 1))
+        done
+        if ! kill -0 "$root_pid" 2>/dev/null; then
+            local any_alive=0 probe
+            for probe in $walked; do
+                if kill -0 "$probe" 2>/dev/null; then any_alive=1; fi
+            done
+            if [[ "$any_alive" -eq 0 ]]; then return 0; fi
+        fi
+    done
+}
+
+# One bounded read-only gh api call. GNU timeout/gtimeout is preferred; without
+# it a shell watchdog enforces the same hard limit, so a hung gh can never hang
+# doctor. Output is file-backed so a killed child cannot block the run.
+# PK_DOCTOR_FORCE_WATCHDOG=1 forces the watchdog path (test seam: lets the
+# regression suite exercise the fallback on hosts that have GNU timeout).
 gh_api_get() {
-    local gh_cmd="$1" endpoint="$2" err_file=""
+    local gh_cmd="$1" endpoint="$2" timeout_sec out_file err_file flag_file
+    local timeout_bin="" rc=0 pid watchdog
+    if gh_cache_lookup "$endpoint"; then
+        return 0
+    fi
     GH_API_OUT=""
     GH_API_ERR=""
     GH_API_RC=0
-    err_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh.XXXXXX" 2>/dev/null || true)"
-    if [[ -n "$err_file" ]]; then
-        GH_API_OUT="$("$gh_cmd" api "$endpoint" 2>"$err_file")" || GH_API_RC=$?
-        GH_API_ERR="$(head -n 1 "$err_file" 2>/dev/null || true)"
-        rm -f -- "$err_file"
-    else
-        GH_API_OUT="$("$gh_cmd" api "$endpoint" 2>/dev/null)" || GH_API_RC=$?
+    timeout_sec="$(gh_timeout_sec)"
+    REL_GH_TIMEOUT_SEC="$timeout_sec"
+    out_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh-out.XXXXXX" 2>/dev/null || true)"
+    err_file="$(mktemp "${TMPDIR:-/tmp}/pk-doctor-gh-err.XXXXXX" 2>/dev/null || true)"
+    if [[ -z "$out_file" || -z "$err_file" ]]; then
+        [[ -n "$out_file" ]] && rm -f -- "$out_file"
+        [[ -n "$err_file" ]] && rm -f -- "$err_file"
+        GH_API_RC=1
+        GH_API_ERR="cannot create temp files for bounded gh api call (stage=release-github)"
+        gh_cache_store "$endpoint"
+        return 0
     fi
+    if [[ "${PK_DOCTOR_FORCE_WATCHDOG:-0}" != "1" ]]; then
+        if command -v gtimeout >/dev/null 2>&1; then
+            timeout_bin="gtimeout"
+        elif command -v timeout >/dev/null 2>&1 && timeout --version 2>/dev/null | grep -q 'GNU coreutils'; then
+            timeout_bin="timeout"
+        fi
+    fi
+    REL_GH_CALLS=$((REL_GH_CALLS + 1))
+    if [[ -n "$timeout_bin" ]]; then
+        rc=0
+        "$timeout_bin" --kill-after=5 "${timeout_sec}s" "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" || rc=$?
+    else
+        # Launch in a new session when setsid is available so the command and
+        # every descendant it spawns share one process group (-$pid); group
+        # signalling still reaches descendants after the wrapper exits and
+        # they are reparented. Without setsid, fall back to the tree walk.
+        local use_setsid=0
+        if command -v setsid >/dev/null 2>&1; then use_setsid=1; fi
+        if [[ "$use_setsid" -eq 1 ]]; then
+            setsid "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" &
+        else
+            "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" &
+        fi
+        pid=$!
+        flag_file="${out_file}.timeout"
+        (
+            sleep "$timeout_sec"
+            : > "$flag_file"
+            if [[ "$use_setsid" -eq 1 ]]; then
+                kill -TERM -- "-$pid" 2>/dev/null || true
+                sleep 5
+                kill -KILL -- "-$pid" 2>/dev/null || true
+            else
+                gh_kill_tree "$pid" 5
+            fi
+        ) &
+        watchdog=$!
+        rc=0
+        wait "$pid" || rc=$?
+        # The command exited first or the watchdog fired: reclaim the timer
+        # so no watchdog or timer-sleep process survives the call. kill -TERM
+        # to a subshell that is running `sleep` only downs the timer itself;
+        # its sleep child is reparented and must be cleared too.
+        local wd_kids=""
+        wd_kids="$(ps -o pid= --no-headers --ppid "$watchdog" 2>/dev/null || true)"
+        kill -TERM "$watchdog" 2>/dev/null || true
+        for kid in $wd_kids; do
+            kill -TERM "$kid" 2>/dev/null || true
+        done
+        wait "$watchdog" 2>/dev/null || true
+        for kid in $wd_kids; do
+            # A second TERM covers a sleep that started after the probe.
+            kill -TERM "$kid" 2>/dev/null || true
+        done
+        if [[ -f "$flag_file" ]]; then
+            rc=124
+        elif [[ "$use_setsid" -eq 1 ]]; then
+            # Sweep any descendant the exited wrapper left in its group.
+            local sweep=0
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            while kill -0 -- "-$pid" 2>/dev/null && [[ "$sweep" -lt 2 ]]; do
+                sleep 1
+                sweep=$((sweep + 1))
+            done
+            kill -KILL -- "-$pid" 2>/dev/null || true
+        else
+            gh_kill_tree "$pid" 2
+        fi
+        rm -f -- "$flag_file"
+    fi
+    GH_API_OUT="$(cat -- "$out_file" 2>/dev/null || true)"
+    GH_API_ERR="$(head -n 1 -- "$err_file" 2>/dev/null || true)"
+    rm -f -- "$out_file" "$err_file"
+    if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
+        GH_API_RC=124
+        GH_API_ERR="timed out after ${timeout_sec}s (stage=release-github, endpoint=$endpoint)"
+    else
+        GH_API_RC="$rc"
+    fi
+    gh_cache_store "$endpoint"
 }
 
 gh_is_not_found_err() {
@@ -2126,6 +2410,8 @@ check_release_consistency() {
     REL_S_TAG_STATUS="INCOMPLETE"; REL_S_TAG_EXPECTED=""; REL_S_TAG_ACTUAL=""; REL_S_TAG_DETAIL=""
     REL_S_GH_STATUS="INCOMPLETE"; REL_S_GH_EXPECTED=""; REL_S_GH_ACTUAL=""; REL_S_GH_DETAIL=""
     REL_S_ASSET_STATUS="INCOMPLETE"; REL_S_ASSET_EXPECTED=""; REL_S_ASSET_ACTUAL=""; REL_S_ASSET_DETAIL=""
+    local offline_mode="$REL_OFFLINE"
+    rel_stage_start
 
     if ! detect_json_parser; then
         REL_WAIVERS_STATUS="SKIP"
@@ -2134,7 +2420,12 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: no JSON parser available"
         REL_S_TAG_DETAIL="skipped: no JSON parser available"
         REL_S_GH_DETAIL="skipped: no JSON parser available"
+        rel_gh_offline_skip "JSON parser unavailable"
         REL_S_ASSET_DETAIL="skipped: no JSON parser available"
+        rel_stage_finish 'release-local' 'incomplete'
+        rel_stage_skip 'release-tag'
+        rel_stage_skip 'release-github'
+        rel_stage_skip 'release-assets'
         emit 'release-consistency' 'INCOMPLETE' 'verdict=INCOMPLETE no JSON parser available (jq, python3, or node required for --release)' 'Install jq, python3, or node and re-run pk:doctor --release'
         return 0
     fi
@@ -2150,7 +2441,12 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: validator unavailable"
         REL_S_TAG_DETAIL="skipped: validator unavailable"
         REL_S_GH_DETAIL="skipped: validator unavailable"
+        rel_gh_offline_skip "validator unavailable"
         REL_S_ASSET_DETAIL="skipped: validator unavailable"
+        rel_stage_finish 'release-local' 'incomplete'
+        rel_stage_skip 'release-tag'
+        rel_stage_skip 'release-github'
+        rel_stage_skip 'release-assets'
         emit 'release-consistency' 'INCOMPLETE' 'verdict=INCOMPLETE scripts/validate-release-manifest.sh not found' 'Restore scripts/validate-release-manifest.sh from the kit and re-run pk:doctor --release'
         return 0
     fi
@@ -2176,7 +2472,12 @@ check_release_consistency() {
         REL_S_PKG_DETAIL="skipped: manifest incomplete"
         REL_S_TAG_DETAIL="skipped: manifest incomplete"
         REL_S_GH_DETAIL="skipped: manifest incomplete"
+        rel_gh_offline_skip "manifest incomplete"
         REL_S_ASSET_DETAIL="skipped: manifest incomplete"
+        rel_stage_finish 'release-local' 'incomplete'
+        rel_stage_skip 'release-tag'
+        rel_stage_skip 'release-github'
+        rel_stage_skip 'release-assets'
         emit 'release-consistency' 'INCOMPLETE' "verdict=INCOMPLETE manifest=$REL_S_MANIFEST_STATUS (${REL_S_MANIFEST_DETAIL})" 'Create or fix docs/releases/<version>.json and re-run pk:doctor --release'
         return 0
     fi
@@ -2194,7 +2495,12 @@ check_release_consistency() {
     fi
 
     if [[ -z "$REL_MANIFEST_PATH" || ! -f "$kit_root/$REL_MANIFEST_PATH" ]]; then
+        rel_gh_offline_skip "manifest missing"
         REL_VERDICT="$REL_S_MANIFEST_STATUS"
+        rel_stage_finish 'release-local' "$(rel_status_for_surface "$REL_S_MANIFEST_STATUS")"
+        rel_stage_skip 'release-tag'
+        rel_stage_skip 'release-github'
+        rel_stage_skip 'release-assets'
         emit 'release-consistency' "$REL_VERDICT" "verdict=$REL_VERDICT manifest=$REL_S_MANIFEST_STATUS ($REL_S_MANIFEST_DETAIL)" 'Fix docs/releases/<version>.json and re-run pk:doctor --release'
         return 0
     fi
@@ -2252,7 +2558,16 @@ check_release_consistency() {
         fi
     fi
 
+    local local_stage_status="incomplete"
+    if [[ "$REL_S_MANIFEST_STATUS" == "STALE" || "$REL_S_PKG_STATUS" == "STALE" ]]; then
+        local_stage_status="stale"
+    elif [[ "$REL_S_MANIFEST_STATUS" == "MATCH" && "$REL_S_PKG_STATUS" == "MATCH" ]]; then
+        local_stage_status="match"
+    fi
+    rel_stage_finish 'release-local' "$local_stage_status"
+
     # Surface 3: git_tag
+    rel_stage_start
     local local_tag="" tag_commit=""
     REL_S_TAG_EXPECTED="$m_tag"
     if [[ -z "$m_tag" ]]; then
@@ -2287,7 +2602,10 @@ check_release_consistency() {
         fi
     fi
 
+    rel_stage_finish 'release-tag' "$(rel_status_for_surface "$REL_S_TAG_STATUS")"
+
     # Surface 4: github_release (read-only via gh; fail-closed UNAVAILABLE)
+    rel_stage_start
     local gh_cmd="${PK_DOCTOR_GH_CMD:-gh}"
     local gh_tag="" gh_asset_digest="" gh_asset_size="" gh_asset_found="0"
     local gh_parsed="" gh_parse_status=""
@@ -2296,10 +2614,10 @@ check_release_consistency() {
         asset_name="$(basename -- "$m_asset_path")"
     fi
     REL_S_GH_EXPECTED="$m_tag"
-    if [[ "${PK_DOCTOR_OFFLINE:-0}" == "1" ]]; then
-        REL_S_GH_STATUS="UNAVAILABLE"
+    if [[ "$offline_mode" -eq 1 ]]; then
+        REL_S_GH_STATUS="SKIP(network)"
         REL_S_GH_ACTUAL=""
-        REL_S_GH_DETAIL="offline mode (PK_DOCTOR_OFFLINE=1); GitHub release unverified"
+        REL_S_GH_DETAIL="offline mode (--offline or PK_DOCTOR_OFFLINE=1); GitHub release and tag skipped and unverified"
     elif [[ ! -x "$gh_cmd" ]] && ! command -v "$gh_cmd" >/dev/null 2>&1; then
         REL_S_GH_STATUS="UNAVAILABLE"
         REL_S_GH_ACTUAL=""
@@ -2335,7 +2653,7 @@ check_release_consistency() {
             if [[ "$gh_parse_status" != "OK" ]]; then
                 REL_S_GH_STATUS="UNAVAILABLE"
                 REL_S_GH_ACTUAL=""
-                REL_S_GH_DETAIL="gh api returned unparseable JSON for releases/latest"
+                REL_S_GH_DETAIL="gh api returned unparseable JSON for releases/latest (stage=release-github)"
             elif [[ -z "$gh_tag" ]]; then
                 REL_S_GH_STATUS="INCOMPLETE"
                 REL_S_GH_DETAIL="GitHub release response missing tag_name"
@@ -2369,7 +2687,7 @@ check_release_consistency() {
                     obj_sha="$(printf '%s\n' "$obj_parsed" | sed -n '3p' | tr -d '[:space:]')"
                     if [[ "$obj_status" == "INVALID_JSON" ]]; then
                         REL_S_GH_STATUS="UNAVAILABLE"
-                        REL_S_GH_DETAIL="gh api returned unparseable JSON for git/ref/tags/$m_tag"
+                        REL_S_GH_DETAIL="gh api returned unparseable JSON for git/ref/tags/$m_tag (stage=release-github)"
                     elif [[ "$obj_status" != "OK" ]]; then
                         REL_S_GH_STATUS="INCOMPLETE"
                         REL_S_GH_DETAIL="remote GitHub tag ref $m_tag returned unresolvable object"
@@ -2405,7 +2723,7 @@ check_release_consistency() {
                             obj_sha="$(printf '%s\n' "$obj_parsed" | sed -n '3p' | tr -d '[:space:]')"
                             if [[ "$obj_status" == "INVALID_JSON" ]]; then
                                 REL_S_GH_STATUS="UNAVAILABLE"
-                                REL_S_GH_DETAIL="gh api returned unparseable JSON for git/tags/$obj_sha"
+                                REL_S_GH_DETAIL="gh api returned unparseable JSON for git/tags/$obj_sha (stage=release-github)"
                                 deref_fail=1
                                 break
                             fi
@@ -2444,7 +2762,10 @@ check_release_consistency() {
         fi
     fi
 
+    rel_stage_finish 'release-github' "$(rel_status_for_surface "$REL_S_GH_STATUS")"
+
     # Surface 5: asset_hash
+    rel_stage_start
     local gh_asset_sha="" local_sha="" local_size="" asset_stale="" asset_verified="" asset_actual=""
     REL_S_ASSET_EXPECTED="$m_asset_sha256"
     if [[ -z "$m_asset_sha256" ]]; then
@@ -2492,6 +2813,9 @@ check_release_consistency() {
         elif [[ -n "$asset_verified" ]]; then
             REL_S_ASSET_STATUS="MATCH"
             REL_S_ASSET_DETAIL="asset_sha256 verified ($asset_verified)"
+        elif [[ "$offline_mode" -eq 1 ]]; then
+            REL_S_ASSET_STATUS="SKIP(network)"
+            REL_S_ASSET_DETAIL="GitHub asset digest skipped (offline) and local asset ${m_asset_path:-<none>} not present; asset hash unverified"
         elif [[ "$REL_S_GH_STATUS" == "UNAVAILABLE" ]]; then
             REL_S_ASSET_STATUS="UNAVAILABLE"
             REL_S_ASSET_DETAIL="GitHub unavailable and local asset ${m_asset_path:-<none>} not present"
@@ -2501,7 +2825,10 @@ check_release_consistency() {
         fi
     fi
 
-    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH
+    rel_stage_finish 'release-assets' "$(rel_status_for_surface "$REL_S_ASSET_STATUS")"
+
+    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH. An offline run can
+    # never certify: a clean local result degrades to INCOMPLETE (exit 1).
     local st has_stale=0 has_unavail=0 has_incomp=0
     for st in "$REL_S_MANIFEST_STATUS" "$REL_S_PKG_STATUS" "$REL_S_TAG_STATUS" "$REL_S_GH_STATUS" "$REL_S_ASSET_STATUS"; do
         case "$st" in
@@ -2516,6 +2843,8 @@ check_release_consistency() {
         REL_VERDICT="UNAVAILABLE"
     elif [[ "$has_incomp" -eq 1 ]]; then
         REL_VERDICT="INCOMPLETE"
+    elif [[ "$offline_mode" -eq 1 ]]; then
+        REL_VERDICT="INCOMPLETE"
     else
         REL_VERDICT="MATCH"
     fi
@@ -2528,6 +2857,9 @@ check_release_consistency() {
     if [[ "$REL_S_ASSET_STATUS" != "MATCH" ]]; then reasons="${reasons:+$reasons; }asset_hash: $REL_S_ASSET_DETAIL"; fi
 
     rel_detail="verdict=$REL_VERDICT manifest=$REL_S_MANIFEST_STATUS package_version=$REL_S_PKG_STATUS git_tag=$REL_S_TAG_STATUS github_release=$REL_S_GH_STATUS asset_hash=$REL_S_ASSET_STATUS"
+    if [[ "$offline_mode" -eq 1 ]]; then
+        rel_detail="$rel_detail offline=1"
+    fi
     if (( REL_WAIVERS_COUNT > 0 )); then
         rel_detail="$rel_detail waived=$REL_WAIVERS_COUNT not_passed=$REL_WAIVERS_GATES"
     fi
@@ -2545,7 +2877,11 @@ check_release_consistency() {
             rel_remediation="Ensure network access and an authenticated gh CLI, then re-run pk:doctor --release"
             ;;
         *)
-            rel_remediation="Provide the missing release manifest, package version, local tag, or asset evidence and re-run pk:doctor --release"
+            if [[ "$offline_mode" -eq 1 ]]; then
+                rel_remediation="Local surfaces checked with GitHub skipped; re-run pk:doctor --release without --offline (network plus authenticated gh) to certify"
+            else
+                rel_remediation="Provide the missing release manifest, package version, local tag, or asset evidence and re-run pk:doctor --release"
+            fi
             ;;
     esac
     emit 'release-consistency' "$REL_VERDICT" "$rel_detail" "$rel_remediation"

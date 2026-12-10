@@ -1,6 +1,6 @@
 ﻿# Read-only pk:doctor health detector for a PromptKit OS install (#547, #886).
 #
-# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict] [-Release] [-Manifest <path>] [-Json]
+# Usage: scripts/check-doctor.ps1 [-KitRoot <path>] [-Fix] [-Strict] [-Release] [-Offline] [-Manifest <path>] [-Json]
 #
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift and freshness/size guard, intake record-path
@@ -11,6 +11,17 @@
 # directive block into an installed host file (the profile-appropriate template
 # with $ENGINE_VERSION/$ENGINE_SHA substituted exactly as init.ps1 does). No
 # other write ever happens.
+#
+# -Offline (issue #899) implies -Release and runs every local release surface
+# (release-local, release-tag, release-assets) without invoking gh. The
+# github_release surface reports SKIP(network) and the verdict is forced to
+# INCOMPLETE (exit 1), so an offline run never certifies a release.
+# $env:PK_DOCTOR_OFFLINE=1 applies offline mode when -Release is active; it
+# does not imply -Release. Every gh api call is bounded by
+# $env:PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600); a timeout or
+# unparseable response fails the release-github stage closed as UNAVAILABLE.
+# Four timed stages print one stderr progress line each in human mode and are
+# reported in -Json under release.stages with release.gh status/call count.
 #
 # Machine-readable output: exactly one TAB-separated row per check, stable field
 # order `<scope>\t<STATUS>\t<detail>\t<remediation>` (or a single JSON object
@@ -38,6 +49,7 @@ param(
     [switch]$Fix,
     [switch]$Strict,
     [switch]$Release,
+    [switch]$Offline,
     [string]$Manifest = '',
     [switch]$Json
 )
@@ -45,6 +57,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+if ($Offline) { $Release = $true }
+# Keep a real Boolean: a [switch] value serializes as {"IsPresent":true} in JSON.
+$script:offlineMode = ([bool]$Offline -or $env:PK_DOCTOR_OFFLINE -eq '1')
 $script:fail = $false
 $script:gitStatus = 0
 $script:strict = ($Strict -or $Release)
@@ -52,6 +67,14 @@ $script:checks = [System.Collections.Generic.List[object]]::new()
 $script:releaseData = $null
 $script:branchFreshnessStatus = ''
 $script:courierInstall = $false
+$script:releaseStages = [System.Collections.Generic.List[object]]::new()
+foreach ($stageName in @('release-local', 'release-tag', 'release-github', 'release-assets')) {
+    $script:releaseStages.Add([ordered]@{ name = $stageName; elapsed_ms = [long]0; status = 'skipped' })
+}
+$script:releaseStageTimer = $null
+$script:ghCallCount = 0
+$script:ghTimeoutSec = 30
+$script:ghCache = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
 $script:pwshBin = ''
 try { $script:pwshBin = (Get-Process -Id $PID -ErrorAction Stop).Path } catch { $script:pwshBin = '' }
 if ([string]::IsNullOrWhiteSpace($script:pwshBin)) { $script:pwshBin = 'pwsh' }
@@ -59,6 +82,54 @@ if ([string]::IsNullOrWhiteSpace($script:pwshBin)) { $script:pwshBin = 'pwsh' }
 function ConvertTo-Sanitized {
     param([string]$Value)
     return ($Value -replace '[\r\n\t]', ' ')
+}
+
+function Set-ReleaseStage {
+    param([string]$Name, [long]$ElapsedMs, [string]$Status)
+    foreach ($stage in $script:releaseStages) {
+        if ($stage.name -eq $Name) {
+            $stage.elapsed_ms = $ElapsedMs
+            $stage.status = $Status
+        }
+    }
+    # In -Json mode the structured release.stages array is the progress surface;
+    # keep stdout a single JSON object and stderr quiet.
+    if (-not $Json) {
+        [Console]::Error.WriteLine(('stage {0}: {1} ({2}ms)' -f $Name, $Status, $ElapsedMs))
+    }
+}
+
+function Start-ReleaseStage {
+    $script:releaseStageTimer = [Diagnostics.Stopwatch]::StartNew()
+}
+
+function Complete-ReleaseStage {
+    param([string]$Name, [string]$Status)
+    $elapsed = [long]$script:releaseStageTimer.ElapsedMilliseconds
+    if ($elapsed -lt 0) { $elapsed = [long]0 }
+    Set-ReleaseStage -Name $Name -ElapsedMs $elapsed -Status $Status
+}
+
+function Skip-ReleaseStage {
+    param([string]$Name)
+    Set-ReleaseStage -Name $Name -ElapsedMs ([long]0) -Status 'skipped'
+}
+
+function Get-ReleaseStageStatus {
+    param([string]$Status)
+    if ($Status -eq 'MATCH') { return 'match' }
+    if ($Status -like 'STALE*') { return 'stale' }
+    if ($Status -like 'UNAVAILABLE*') { return 'unavailable' }
+    if ($Status -like 'SKIP*') { return 'skipped' }
+    return 'incomplete'
+}
+
+function Get-ReleaseGhTimeoutSec {
+    $t = 0
+    if ([int]::TryParse([string]$env:PK_DOCTOR_GH_TIMEOUT, [ref]$t) -and $t -ge 1 -and $t -le 600) {
+        return $t
+    }
+    return 30
 }
 
 function Complete-Doctor {
@@ -1916,50 +1987,87 @@ function Get-ProjectPackageVersion {
     return [ordered]@{ Source = ''; Version = '' }
 }
 
+function Cache-GhResult {
+    param([string]$Endpoint, [object]$Result)
+    $script:ghCache[$Endpoint] = $Result
+    return $Result
+}
+
+function Quote-GhProcessArg {
+    param([string]$Value)
+    return ('"' + $Value.Replace('"', '\"') + '"')
+}
+
 function Invoke-GhReadOnlyApi {
+    <#
+    .SYNOPSIS
+    One cached, hard-bounded read-only gh api call. A timeout or launch failure
+    is returned as data so the caller can fail the release-github stage closed.
+    #>
     param([string]$Endpoint)
+    if ($script:ghCache.ContainsKey($Endpoint)) {
+        return $script:ghCache[$Endpoint]
+    }
     $ghCmd = $env:PK_DOCTOR_GH_CMD
     if ([string]::IsNullOrWhiteSpace($ghCmd)) {
         $cmdObj = Get-Command gh -ErrorAction SilentlyContinue
         if ($null -eq $cmdObj) {
-            return [ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = 'gh CLI is not installed or not on PATH' }
+            return (Cache-GhResult $Endpoint ([ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = 'gh CLI is not installed or not on PATH' }))
         }
         $ghCmd = $cmdObj.Source
     } elseif (-not (Test-Path -LiteralPath $ghCmd -PathType Leaf)) {
         $cmdObj = Get-Command $ghCmd -ErrorAction SilentlyContinue
         if ($null -eq $cmdObj) {
-            return [ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = "configured PK_DOCTOR_GH_CMD not found: $ghCmd" }
+            return (Cache-GhResult $Endpoint ([ordered]@{ Available = $false; ExitCode = 127; Stdout = ''; Stderr = "configured PK_DOCTOR_GH_CMD not found: $ghCmd" }))
         }
         $ghCmd = $cmdObj.Source
     }
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+    $timeoutSec = Get-ReleaseGhTimeoutSec
+    $script:ghTimeoutSec = $timeoutSec
+    $psi = [Diagnostics.ProcessStartInfo]::new()
+    if ($ghCmd.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase)) {
+        $psi.FileName = $script:pwshBin
+        $psi.Arguments = '-NoProfile -File ' + (Quote-GhProcessArg $ghCmd) + ' api ' + (Quote-GhProcessArg $Endpoint)
+    } else {
+        $psi.FileName = $ghCmd
+        $psi.Arguments = 'api ' + (Quote-GhProcessArg $Endpoint)
+    }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $script:ghCallCount++
     try {
-        if ($ghCmd.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase)) {
-            $rawOut = @(& $script:pwshBin -NoProfile -File $ghCmd 'api' $Endpoint 2>&1)
-        } else {
-            $rawOut = @(& $ghCmd 'api' $Endpoint 2>&1)
-        }
-        $code = $LASTEXITCODE
+        $proc = [Diagnostics.Process]::Start($psi)
     } catch {
-        $ErrorActionPreference = $prevEap
-        return [ordered]@{ Available = $true; ExitCode = 1; Stdout = ''; Stderr = $_.Exception.Message }
+        return (Cache-GhResult $Endpoint ([ordered]@{ Available = $true; ExitCode = 1; Stdout = ''; Stderr = $_.Exception.Message }))
     }
-    $ErrorActionPreference = $prevEap
-    $stdoutLines = [System.Collections.Generic.List[string]]::new()
-    $stderrLines = [System.Collections.Generic.List[string]]::new()
-    foreach ($item in $rawOut) {
-        if ($item -is [System.Management.Automation.ErrorRecord]) {
-            $stderrLines.Add($item.ToString())
-        } else {
-            $stdoutLines.Add([string]$item)
+    try {
+        # Read asynchronously so a large response cannot fill the pipe and
+        # deadlock the child while WaitForExit is waiting.
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit($timeoutSec * 1000)) {
+            try { $proc.Kill($true) } catch { try { $proc.Kill() } catch { } }
+            [void]$proc.WaitForExit(5000)
+            return (Cache-GhResult $Endpoint ([ordered]@{
+                Available = $true
+                ExitCode  = 124
+                Stdout    = ''
+                Stderr    = "timed out after ${timeoutSec}s (stage=release-github, endpoint=$Endpoint)"
+            }))
         }
-    }
-    return [ordered]@{
-        Available = $true
-        ExitCode  = $code
-        Stdout    = ($stdoutLines -join "`n").Trim()
-        Stderr    = ($stderrLines -join "`n").Trim()
+        $stdoutText = ''
+        $stderrText = ''
+        try { $stdoutText = $outTask.GetAwaiter().GetResult().Trim() } catch { }
+        try { $stderrText = $errTask.GetAwaiter().GetResult().Trim() } catch { }
+        return (Cache-GhResult $Endpoint ([ordered]@{
+            Available = $true
+            ExitCode  = $proc.ExitCode
+            Stdout    = $stdoutText
+            Stderr    = $stderrText
+        }))
+    } finally {
+        try { $proc.Dispose() } catch { }
     }
 }
 
@@ -2018,7 +2126,7 @@ function Invoke-GhGitObjectQuery {
             $doc.Dispose()
         }
     } catch {
-        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api returned unparseable JSON from ${Endpoint}: $($_.Exception.Message)") }
+        return [ordered]@{ Ok = $false; Surface = (New-ReleaseSurface 'UNAVAILABLE' $Expected '' "gh api returned unparseable JSON from ${Endpoint} (stage=release-github): $($_.Exception.Message)") }
     }
 }
 
@@ -2068,9 +2176,17 @@ function Check-ReleaseConsistency {
     $script:waivedCount = 0
     $script:waivedGates = ''
     $script:waivedDefers = ''
+    Start-ReleaseStage
 
     if ($env:PK_DOCTOR_JSON_PARSER -eq 'none') {
         $naSurf = New-ReleaseSurface 'INCOMPLETE' '' '' 'JSON parser unavailable (PK_DOCTOR_JSON_PARSER=none)'
+        $naSurfGh = if ($script:offlineMode) {
+            New-ReleaseSurface 'SKIP(network)' '' '' 'offline mode (-Offline or PK_DOCTOR_OFFLINE=1); JSON parser unavailable; GitHub release and tag not contacted'
+        } else { $naSurf }
+        Complete-ReleaseStage 'release-local' 'incomplete'
+        Skip-ReleaseStage 'release-tag'
+        Skip-ReleaseStage 'release-github'
+        Skip-ReleaseStage 'release-assets'
         $script:releaseData = [ordered]@{
             verdict       = 'INCOMPLETE'
             manifest_path = $manifestRel
@@ -2078,15 +2194,18 @@ function Check-ReleaseConsistency {
                 manifest        = $naSurf
                 package_version = $naSurf
                 git_tag         = $naSurf
-                github_release  = $naSurf
+                github_release  = $naSurfGh
                 asset_hash      = $naSurf
             }
+            stages        = $script:releaseStages
+            gh            = [ordered]@{ status = $naSurfGh.status; calls = $script:ghCallCount; timeout_seconds = $script:ghTimeoutSec }
+            offline       = $script:offlineMode
             edge_cases    = [ordered]@{
                 branch_freshness = $script:branchFreshnessStatus
                 courier_install  = $script:courierInstall
             }
         }
-        Emit 'release-consistency' 'INCOMPLETE' 'manifest=INCOMPLETE package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; JSON parser unavailable' 'Install jq, python3, or node (or PowerShell System.Text.Json) to run --release checks'
+        Emit 'release-consistency' 'INCOMPLETE' "manifest=INCOMPLETE package_version=INCOMPLETE git_tag=INCOMPLETE github_release=$($naSurfGh.status) asset_hash=INCOMPLETE; JSON parser unavailable" 'Install jq, python3, or node (or PowerShell System.Text.Json) to run --release checks'
         return
     }
 
@@ -2127,9 +2246,17 @@ function Check-ReleaseConsistency {
         $unavailMsg = if (-not [string]::IsNullOrEmpty($resolved.Error)) { $resolved.Error } else { 'manifest unreadable or invalid JSON' }
         $surfPkg = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
         $surfTag = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
-        $surfGh = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        $surfGh = if ($script:offlineMode) {
+            New-ReleaseSurface 'SKIP(network)' '' '' "offline mode (-Offline or PK_DOCTOR_OFFLINE=1); manifest unavailable: $unavailMsg; GitHub release and tag not contacted"
+        } else {
+            New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
+        }
         $surfAsset = New-ReleaseSurface 'INCOMPLETE' '' '' "manifest unavailable: $unavailMsg"
         $verdict = if ($surfManifest.status -eq 'STALE') { 'STALE' } else { 'INCOMPLETE' }
+        Complete-ReleaseStage 'release-local' (Get-ReleaseStageStatus $surfManifest.status)
+        Skip-ReleaseStage 'release-tag'
+        Skip-ReleaseStage 'release-github'
+        Skip-ReleaseStage 'release-assets'
         $script:releaseData = [ordered]@{
             verdict       = $verdict
             manifest_path = $manifestRel
@@ -2140,12 +2267,15 @@ function Check-ReleaseConsistency {
                 github_release  = $surfGh
                 asset_hash      = $surfAsset
             }
+            stages        = $script:releaseStages
+            gh            = [ordered]@{ status = $surfGh.status; calls = $script:ghCallCount; timeout_seconds = $script:ghTimeoutSec }
+            offline       = $script:offlineMode
             edge_cases    = [ordered]@{
                 branch_freshness = $script:branchFreshnessStatus
                 courier_install  = $script:courierInstall
             }
         }
-        $detail = "manifest=$($surfManifest.status) package_version=INCOMPLETE git_tag=INCOMPLETE github_release=INCOMPLETE asset_hash=INCOMPLETE; $unavailMsg"
+        $detail = "manifest=$($surfManifest.status) package_version=INCOMPLETE git_tag=INCOMPLETE github_release=$($surfGh.status) asset_hash=INCOMPLETE; $unavailMsg"
         Emit 'release-consistency' $verdict $detail 'Create or fix docs/releases/<version>.json and re-run validate-release-manifest.ps1'
         return
     }
@@ -2185,7 +2315,16 @@ function Check-ReleaseConsistency {
         $surfPkg = New-ReleaseSurface 'STALE' $mVersion $pkg.Version "$($pkg.Source) version '$($pkg.Version)' disagrees with manifest '$mVersion'"
     }
 
+    $localStageStatus = 'incomplete'
+    if ($surfManifest.status -eq 'STALE' -or $surfPkg.status -eq 'STALE') {
+        $localStageStatus = 'stale'
+    } elseif ($surfManifest.status -eq 'MATCH' -and $surfPkg.status -eq 'MATCH') {
+        $localStageStatus = 'match'
+    }
+    Complete-ReleaseStage 'release-local' $localStageStatus
+
     # Surface 3: git_tag
+    Start-ReleaseStage
     $null = Invoke-LocalGit -Dir $kitRoot @('rev-parse', '--git-dir')
     if ($script:gitStatus -ne 0) {
         $surfTag = New-ReleaseSurface 'INCOMPLETE' "$mTag@$mCommit" '' 'not a git repository; cannot inspect local git tags'
@@ -2212,11 +2351,14 @@ function Check-ReleaseConsistency {
         }
     }
 
+    Complete-ReleaseStage 'release-tag' (Get-ReleaseStageStatus $surfTag.status)
+
     # Surface 4: github_release (read-only gh api)
+    Start-ReleaseStage
     $ghAssets = @()
     $ghAvailable = $false
-    if ($env:PK_DOCTOR_OFFLINE -eq '1') {
-        $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' 'offline mode enabled (PK_DOCTOR_OFFLINE=1); GitHub release unverified'
+    if ($script:offlineMode) {
+        $surfGh = New-ReleaseSurface 'SKIP(network)' $mTag '' 'offline mode (-Offline or PK_DOCTOR_OFFLINE=1); GitHub release and tag skipped and unverified'
     } elseif ([string]::IsNullOrWhiteSpace($mRepo)) {
         $surfGh = New-ReleaseSurface 'INCOMPLETE' $mTag '' 'manifest repository is empty'
     } else {
@@ -2266,12 +2408,15 @@ function Check-ReleaseConsistency {
                     $ghDoc.Dispose()
                 }
             } catch {
-                $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' "gh api returned unparseable JSON: $($_.Exception.Message)"
+                $surfGh = New-ReleaseSurface 'UNAVAILABLE' $mTag '' "gh api returned unparseable JSON (stage=release-github): $($_.Exception.Message)"
             }
         }
     }
 
+    Complete-ReleaseStage 'release-github' (Get-ReleaseStageStatus $surfGh.status)
+
     # Surface 5: asset_hash (GitHub release asset digest and/or local asset_path SHA-256)
+    Start-ReleaseStage
     if ([string]::IsNullOrWhiteSpace($mAssetSha)) {
         $surfAsset = New-ReleaseSurface 'INCOMPLETE' '' '' 'manifest asset_sha256 is empty'
     } else {
@@ -2337,6 +2482,8 @@ function Check-ReleaseConsistency {
             $surfAsset = New-ReleaseSurface 'STALE' $mAssetSha $actualDigestReport ($staleReasons -join '; ')
         } elseif ($verifiedSources.Count -gt 0) {
             $surfAsset = New-ReleaseSurface 'MATCH' $mAssetSha $actualDigestReport ("asset_sha256 verified via $($verifiedSources -join '+')")
+        } elseif ($script:offlineMode) {
+            $surfAsset = New-ReleaseSurface 'SKIP(network)' $mAssetSha '' 'GitHub release asset digest skipped (offline) and local asset is absent; asset hash unverified'
         } elseif ($surfGh.status -eq 'UNAVAILABLE') {
             $surfAsset = New-ReleaseSurface 'UNAVAILABLE' $mAssetSha '' 'cannot verify asset hash while GitHub release is unavailable and local asset is absent'
         } else {
@@ -2344,14 +2491,23 @@ function Check-ReleaseConsistency {
         }
     }
 
-    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH
+    Complete-ReleaseStage 'release-assets' (Get-ReleaseStageStatus $surfAsset.status)
+
+    # Precedence: STALE > UNAVAILABLE > INCOMPLETE > MATCH. An offline run can
+    # never certify: a clean local result degrades to INCOMPLETE (exit 1).
     $allStatuses = @($surfManifest.status, $surfPkg.status, $surfTag.status, $surfGh.status, $surfAsset.status)
     $verdict = 'MATCH'
+    $hasUnexpected = $false
+    foreach ($statusValue in $allStatuses) {
+        if ($statusValue -ne 'MATCH' -and $statusValue -notlike 'SKIP*') { $hasUnexpected = $true }
+    }
     if ($allStatuses -contains 'STALE') {
         $verdict = 'STALE'
     } elseif ($allStatuses -contains 'UNAVAILABLE') {
         $verdict = 'UNAVAILABLE'
-    } elseif ($allStatuses -contains 'INCOMPLETE') {
+    } elseif ($allStatuses -contains 'INCOMPLETE' -or $hasUnexpected) {
+        $verdict = 'INCOMPLETE'
+    } elseif ($script:offlineMode) {
         $verdict = 'INCOMPLETE'
     }
 
@@ -2369,6 +2525,9 @@ function Check-ReleaseConsistency {
         verdict       = $verdict
         manifest_path = $manifestRel
         surfaces      = $surfaces
+        stages        = $script:releaseStages
+        gh            = [ordered]@{ status = $surfGh.status; calls = $script:ghCallCount; timeout_seconds = $script:ghTimeoutSec }
+        offline       = $script:offlineMode
         edge_cases    = [ordered]@{
             branch_freshness = $script:branchFreshnessStatus
             courier_install  = $script:courierInstall
@@ -2395,6 +2554,7 @@ function Check-ReleaseConsistency {
         }
     }
     $detail = $summaryParts -join ' '
+    if ($script:offlineMode) { $detail = "$detail offline=1" }
     if ($script:waivedCount -gt 0) {
         $detail = "$detail waived=$($script:waivedCount) not_passed=$($script:waivedGates)"
     }
@@ -2402,8 +2562,11 @@ function Check-ReleaseConsistency {
     $remediation = switch ($verdict) {
         'MATCH' { '-' }
         'STALE' { 'Reconcile the disagreeing release surface(s) with docs/releases/<version>.json and regenerate status owner blocks via validate-release-manifest.ps1 -PrintBlock' }
-        'UNAVAILABLE' { 'Restore network access and authenticated gh CLI (without PK_DOCTOR_OFFLINE=1), then re-run pk:doctor --release' }
-        default { 'Populate missing release evidence (manifest, package version, local tag, GitHub release, or asset hash) and re-run pk:doctor --release' }
+        'UNAVAILABLE' { 'Restore network access and authenticated gh CLI (PK_DOCTOR_GH_TIMEOUT per-call timeout, default 30s), then re-run pk:doctor --release' }
+        default {
+            if ($script:offlineMode) { 'Local surfaces checked with GitHub skipped; re-run pk:doctor --release without -Offline (network plus authenticated gh) to certify' }
+            else { 'Populate missing release evidence (manifest, package version, local tag, GitHub release, or asset hash) and re-run pk:doctor --release' }
+        }
     }
     Emit 'release-consistency' $verdict $detail $remediation
 }

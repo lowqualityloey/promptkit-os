@@ -1767,7 +1767,17 @@ write_mock_gh() {
 mode="$mode"
 tag_mode="$tag_mode"
 endpoint="\${2:-}"
+if [[ -n "\${GH_CALL_LOG:-}" ]]; then printf '%s\\n' "\$endpoint" >> "\$GH_CALL_LOG"; fi
+if [[ -n "\${GH_CHILD_PID_FILE:-}" ]]; then sleep 30 & printf '%s\\n' "\$!" >> "\$GH_CHILD_PID_FILE"; fi
 case "\$mode" in
+  slow)
+    sleep 5
+    exit 0
+    ;;
+  malformed)
+    printf '{"tag_name": broken\\n'
+    exit 0
+    ;;
   ok)
     case "\$endpoint" in
       */releases/latest)
@@ -1852,9 +1862,8 @@ EOF
 # - mock gh at $root/.mock-gh (kept outside kit_root in $TMP)
 make_release_kit() {
     local name="$1"
-    local root engine_sha commit_sha asset_sha asset_size
+    local root commit_sha asset_sha asset_size
     root="$(make_healthy "$name" balanced)"
-    engine_sha="$(git -C "$root/.promptkit" rev-parse --short HEAD)"
 
     mkdir -p "$root/dist" "$root/docs/releases"
     printf 'promptkit-release-artifact-1.2.3\n' > "$root/dist/app-1.2.3.tar.gz"
@@ -2060,11 +2069,13 @@ r7() {
     local root mock_gh
     root="$(make_release_kit r7)"
 
-    # (a) PK_DOCTOR_OFFLINE=1
+    # (a) PK_DOCTOR_OFFLINE=1 runs local checks, reports GitHub as SKIP(network),
+    # and still exits 1 (an offline run can never certify a release).
     PK_DOCTOR_OFFLINE=1 run_doctor_env "$root" --release
     want_status 1
-    want_contains $'release-consistency\tUNAVAILABLE\t'
-    want_contains 'github_release=UNAVAILABLE'
+    want_contains $'release-consistency\tINCOMPLETE\t'
+    want_contains 'github_release=SKIP(network)'
+    want_contains 'offline=1'
 
     # (b) missing gh binary
     PK_DOCTOR_GH_CMD="$TMP/no-such-gh-binary" run_doctor_env "$root" --release
@@ -2374,6 +2385,227 @@ EOF
     want_contains $'release-consistency\tMATCH\t'
 }
 
+# R21 (#899): --release --offline runs all local surfaces without gh, reports
+# github_release SKIP(network), and exits 1; PK_DOCTOR_OFFLINE=1 adds offline
+# mode only when --release is explicit and does not force release mode alone.
+r21() {
+    local root root2 root3 mock_gh log json_ok json_ok2
+    root="$(make_release_kit r21)"
+    mock_gh="$TMP/r21-mock-gh"
+    write_mock_gh "$mock_gh" ok
+    log="$TMP/r21-gh.log"
+    : > "$log"
+    export GH_CALL_LOG="$log"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --offline
+    unset GH_CALL_LOG
+    want_status 1
+    want_contains $'release-consistency\tINCOMPLETE\t'
+    want_contains 'github_release=SKIP(network)'
+    want_contains 'offline=1'
+    want_contains 'stage release-local: match'
+    want_contains 'stage release-tag: match'
+    want_contains 'stage release-github: skipped'
+    want_contains 'stage release-assets: match'
+    scenario_check "$([[ ! -s "$log" ]] && printf 1 || printf 0)" '--release --offline invoked gh'
+
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --offline --json
+    want_status 1
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+assert d["exit_code"] == 1 and d["ok"] is False
+r=d["release"]
+assert r["offline"] is True
+assert r["verdict"] == "INCOMPLETE"
+assert r["gh"]["status"] == "SKIP(network)", r["gh"]
+assert r["gh"]["calls"] == 0, r["gh"]
+assert [s["name"] for s in r["stages"]] == ["release-local","release-tag","release-github","release-assets"]
+assert all(isinstance(s["elapsed_ms"], int) and s["elapsed_ms"] >= 0 for s in r["stages"])
+assert [s["status"] for s in r["stages"]] == ["match","match","skipped","match"]
+' && json_ok=1
+    fi
+    scenario_check "$json_ok" "offline --release --json is missing offline/stage evidence: $OUT"
+
+    # The documented environment switch behaves identically.
+    : > "$log"
+    export GH_CALL_LOG="$log"
+    PK_DOCTOR_OFFLINE=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    unset GH_CALL_LOG
+    want_status 1
+    want_contains 'github_release=SKIP(network)'
+    want_contains 'offline=1'
+    scenario_check "$([[ ! -s "$log" ]] && printf 1 || printf 0)" 'PK_DOCTOR_OFFLINE=1 invoked gh'
+
+    # Alone, the env switch must leave normal health mode (and --fix) intact.
+    root3="$(make_healthy r21-healthy balanced)"
+    PK_DOCTOR_OFFLINE=1 run_doctor_env "$root3"
+    want_status 0
+    want_not_contains 'release-consistency'
+    PK_DOCTOR_OFFLINE=1 run_doctor_env "$root3" --fix
+    want_status 0
+    want_not_contains $'prereq\tINCOMPLETE'
+
+    # Offline with no manifest must still name the network surface as skipped,
+    # never as INCOMPLETE, so gh.status and the release-github stage agree.
+    root2="$(make_healthy r21-nomanifest balanced)"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root2" --offline --json
+    want_status 1
+    json_ok2=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+r=d["release"]
+assert r["gh"]["status"] == "SKIP(network)", r["gh"]
+assert r["stages"][2]["status"] == "skipped", r["stages"]
+assert r["offline"] is True
+' && json_ok2=1
+    fi
+    scenario_check "$json_ok2" "offline missing-manifest JSON is inconsistent: $OUT"
+}
+
+# R22 (#899): human stage lines with elapsed ms precede the verdict; --json
+# carries the same four stages plus gh status/calls; no endpoint is fetched twice.
+r22() {
+    local root mock_gh log calls duplicates stage_line row_line name json_ok
+    root="$(make_release_kit r22)"
+    mock_gh="$TMP/r22-mock-gh"
+    log="$TMP/r22-gh.log"
+    : > "$log"
+    export GH_CALL_LOG="$log"
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    unset GH_CALL_LOG
+    want_status 0
+    for name in release-local release-tag release-github release-assets; do
+        if printf '%s\n' "$OUT" | grep -Eq "stage $name: (match|stale|incomplete|unavailable|skipped) \\([0-9]+ms\\)"; then
+            scenario_check 1 "stage $name"
+        else
+            scenario_check 0 "missing or malformed stage line for $name: $OUT"
+        fi
+    done
+    stage_line="$(printf '%s\n' "$OUT" | grep -n '^stage ' | tail -n 1 | cut -d: -f1)"
+    row_line="$(printf '%s\n' "$OUT" | grep -n '^release-consistency' | head -n 1 | cut -d: -f1)"
+    scenario_check "$([[ -n "$stage_line" && -n "$row_line" && "$stage_line" -lt "$row_line" ]] && printf 1 || printf 0)" 'stage lines did not precede the release verdict'
+    calls="$(wc -l < "$log" | tr -d '[:space:]')"
+    duplicates="$(sort "$log" | uniq -d)"
+    scenario_check "$([[ "$calls" -eq 2 && -z "$duplicates" ]] && printf 1 || printf 0)" "expected 2 unique gh calls, got $calls with duplicates: $duplicates"
+
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --json
+    want_status 0
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+r=d["release"]
+assert r["verdict"] == "MATCH"
+assert r["offline"] is False
+assert r["gh"]["status"] == "MATCH", r["gh"]
+assert r["gh"]["calls"] == 2, r["gh"]
+assert isinstance(r["gh"]["timeout_seconds"], int) and r["gh"]["timeout_seconds"] >= 1
+assert [s["name"] for s in r["stages"]] == ["release-local","release-tag","release-github","release-assets"]
+assert all(isinstance(s["elapsed_ms"], int) and s["elapsed_ms"] >= 0 for s in r["stages"])
+assert [s["status"] for s in r["stages"]] == ["match","match","match","match"]
+' && json_ok=1
+    fi
+    scenario_check "$json_ok" "--release --json is missing stage or gh evidence: $OUT"
+}
+
+# R23 (#899): a gh call that outlives PK_DOCTOR_GH_TIMEOUT is killed and fails
+# closed as a stage-specific UNAVAILABLE instead of hanging.
+r23() {
+    local root mock_gh started elapsed
+    root="$(make_release_kit r23)"
+    mock_gh="$TMP/r23-slow-gh"
+    write_mock_gh "$mock_gh" slow
+    started="$(date +%s)"
+    PK_DOCTOR_GH_TIMEOUT=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    elapsed=$(( $(date +%s) - started ))
+    want_status 1
+    want_contains $'release-consistency\tUNAVAILABLE\t'
+    want_contains 'github_release=UNAVAILABLE'
+    want_contains 'timed out after 1s'
+    want_contains 'stage=release-github'
+    want_contains 'stage release-github: unavailable'
+    scenario_check "$([[ "$elapsed" -le 15 ]] && printf 1 || printf 0)" "bounded gh timeout took ${elapsed}s (expected <= 15s)"
+}
+
+# R24 (#899): malformed gh JSON fails closed as a stage-specific UNAVAILABLE.
+r24() {
+    local root mock_gh
+    root="$(make_release_kit r24)"
+    mock_gh="$TMP/r24-malformed-gh"
+    write_mock_gh "$mock_gh" malformed
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 1
+    want_contains $'release-consistency\tUNAVAILABLE\t'
+    want_contains 'unparseable JSON'
+    want_contains 'stage=release-github'
+    want_contains 'stage release-github: unavailable'
+}
+
+# R25 (#899): the forced shell-watchdog fallback (PK_DOCTOR_FORCE_WATCHDOG=1
+# bypasses GNU timeout even when it is installed) still bounds a slow gh,
+# kills its descendant sleep, and leaves no watchdog or mock child behind;
+# a fast gh under the same fallback also leaves nothing behind.
+r25() {
+    local root mock_gh started elapsed child_file child_pid waited alive
+    root="$(make_release_kit r25)"
+    mock_gh="$TMP/r25-slow-gh"
+    write_mock_gh "$mock_gh" slow
+    child_file="$TMP/r25-child-pids.txt"
+    : > "$child_file"
+    started="$(date +%s)"
+    GH_CHILD_PID_FILE="$child_file" PK_DOCTOR_GH_TIMEOUT=1 PK_DOCTOR_FORCE_WATCHDOG=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    elapsed=$(( $(date +%s) - started ))
+    want_status 1
+    want_contains $'release-consistency\tUNAVAILABLE\t'
+    want_contains 'timed out after 1s'
+    want_contains 'stage=release-github'
+    scenario_check "$([[ "$elapsed" -le 15 ]] && printf 1 || printf 0)" "watchdog fallback timeout took ${elapsed}s (expected <= 15s)"
+    # No watchdog timer (sleep 1) or mock child (sleep 30) may survive.
+    waited=0
+    alive=1
+    while [[ "$waited" -lt 3 ]]; do
+        alive=0
+        while read -r child_pid; do
+            [[ -n "$child_pid" ]] || continue
+            if kill -0 "$child_pid" 2>/dev/null; then alive=1; fi
+        done < "$child_file"
+        if ps ax -o args= 2>/dev/null | grep -q '^sleep 30$'; then alive=1; fi
+        if [[ "$alive" -eq 0 ]]; then break; fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    scenario_check "$([[ "$alive" -eq 0 ]] && printf 1 || printf 0)" "watchdog fallback left a mock child process behind"
+    # Fast path: a returning gh under the forced fallback leaves nothing too.
+    local root2 mock_gh2 child_file2 child_pid2 waited2 alive2 commit_sha asset_size asset_sha
+    root2="$(make_release_kit r25fast)"
+    commit_sha="$(git -C "$root2" rev-parse HEAD)"
+    asset_size="$(wc -c < "$root2/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root2/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+    mock_gh2="$TMP/r25-fast-gh"
+    write_mock_gh "$mock_gh2" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha"
+    child_file2="$TMP/r25-fast-child-pids.txt"
+    : > "$child_file2"
+    GH_CHILD_PID_FILE="$child_file2" PK_DOCTOR_GH_TIMEOUT=30 PK_DOCTOR_FORCE_WATCHDOG=1 PK_DOCTOR_GH_CMD="$mock_gh2" run_doctor_env "$root2" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    waited2=0
+    alive2=1
+    while [[ "$waited2" -lt 3 ]]; do
+        alive2=0
+        while read -r child_pid2; do
+            [[ -n "$child_pid2" ]] || continue
+            if kill -0 "$child_pid2" 2>/dev/null; then alive2=1; fi
+        done < "$child_file2"
+        if ps ax -o args= 2>/dev/null | grep -q '^sleep 30$'; then alive2=1; fi
+        if [[ "$alive2" -eq 0 ]]; then break; fi
+        sleep 1
+        waited2=$((waited2 + 1))
+    done
+    scenario_check "$([[ "$alive2" -eq 0 ]] && printf 1 || printf 0)" "watchdog fallback fast path left a mock child process behind"
+}
+
 # R20 (#898): a waived gate is a distinct WAIVED signal, never a pass.
 r20() {
     local root mock_gh commit_sha asset_size asset_sha
@@ -2558,6 +2790,11 @@ run_cases=(
     'r18|R18 mandatory README omitted from status_owners -> STALE with OWNER_MISSING'
     'r19|R19 stale CHECKLIST visible line -> STALE; historical note + STATE-ARCHIVE stay MATCH'
     'r20|R20 waived gate -> distinct WAIVED row, never a pass'
+    'r21|R21 --release --offline runs local checks, skips gh, exits 1; env offline needs --release, env alone stays normal'
+    'r22|R22 stage lines + elapsed ms in human/--json, gh status, no duplicate calls'
+    'r23|R23 slow gh is killed at PK_DOCTOR_GH_TIMEOUT -> stage-specific UNAVAILABLE, no hang'
+    'r24|R24 malformed gh JSON -> stage-specific UNAVAILABLE'
+    'r25|R25 forced watchdog fallback bounds slow gh, kills descendants, leaves no process behind; fast gh clean'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

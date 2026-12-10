@@ -68,18 +68,19 @@
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-08-900-plan-handoff-digest`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-08 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Await human review of the committed branch; push/PR/merge only on explicit human authorization.`
+- **Next Action**: `None — PR #905 merged into main at 0928354; no further action on #900.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Scoped issue #900 with clarifying comment` | `feat/900-plan-handoff-digest` |
 | `planned` | `in_progress` | `2026-12-08 00:00 UTC` | `Field Engineer` | `Validator twins, test twins, and workflow edits complete; both suites green` | `run-plan-handoff-tests.sh/ps1` |
+| `in_progress` | `completed` | `2026-12-09 00:00 UTC` | `Field Engineer` | `PR #905 reviewed and merged by the human owner` | `da4c4b9; run 48207777704; merge 0928354` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -105,14 +106,14 @@
 
 ## Execution-Control Evidence
 - **Verification Evidence**: `All Phase 2 gates listed above pass on the 91121d5 tree; ceremony --strict passes directly with no restatement (no ceremony template touched); docs/BENCHMARKS.md restated at the 91121d5 anchor (full set 140,810; pk:plan 21,960/21,017; pk:ship 21,491/20,548; turbo ranges; plan.md/ship.md tokenizer rows; §11 row).`
-- **CI Evidence**: `N/A — branch not yet pushed; no PR CI run exists. Local Phase 2 gates are the evidence until a PR run is recorded.`
-- **Review Evidence**: `N/A — no reviewer findings yet; pre-PR author verification only.`
-- **Commit Evidence**: `84a5770 (12 scoped implementation paths) + c2c321b (record-evidence refresh, digest case wording) + 91121d5 (pre-push review hardening: legacy-symlink gate ordering, fail-closed resolution, chained-link/ancestor walk, whitespace-identity and strict-Bytes parity, tests T12–T14) on feat/900-plan-handoff-digest, explicit paths, no AI attribution trailer; HEAD SHA reported in handoff, never cited by the record itself.`
-- **Pull Request Evidence**: `N/A — PR not opened (per remote-action boundary, opening the PR requires explicit human authorization).`
+- **CI Evidence**: `PR #905 head da4c4b9: 12/12 GitHub Actions checks pass (run 48207777704), including both plan-handoff suites on Ubuntu and Windows.`
+- **Review Evidence**: `Human owner reviewed PR #905 and merged it; the pre-push review fixes are the T12–T14 regressions committed at 91121d5.`
+- **Commit Evidence**: `91121d5 (validator/test hardening) + da4c4b9 (BENCHMARKS restatement at the 91121d5 anchor) on feat/900-plan-handoff-digest, explicit paths, no AI attribution trailer; merged to main at 0928354.`
+- **Pull Request Evidence**: `PR #905 (https://github.com/lowqualityloey/promptkit-os/pull/905) merged into main at 0928354 on 2026-12-09.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete (all Phase 2 gates green in the clean worktree).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete (all Phase 2 gates green in the clean worktree; PR #905 CI 12/12 and merged at 0928354).`
 - **Changed-File Summary**: `13 files: Bash and PowerShell plan-handoff validators, Bash and PowerShell plan-handoff test suites, workflows/plan.md, workflows/tasks.md, workflows/auto.md, workflows/ship.md, .github/workflows/ci.yml, CHANGELOG.md, docs/BENCHMARKS.md, the merged #898 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Phase 2 gates green and implementation committed (commits cited in Commit Evidence); delivery completes at human review (push/PR/merge only on explicit authorization).`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-09. PR #905 merged into main at 0928354 with 12/12 CI checks green on da4c4b9; no open action remains on #900.`
