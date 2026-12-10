@@ -2633,6 +2633,12 @@ r26() {
     good_sha="$(printf 'a%.0s' $(seq 64))"
     root="$(make_release_kit r26)"
     mock_gh="$TMP/r26-mock-gh"
+
+    # (a0) a git install emits no engine-identity row: the new row is scoped to
+    # courier installs and must not change git-install output.
+    run_doctor "$root"
+    want_not_contains $'engine-identity\t'
+
     rm -rf "$root/.promptkit/.git"
 
     # (a) valid identity in normal mode: engine-identity OK naming the exact
@@ -2692,6 +2698,17 @@ r26() {
     want_status 1
     want_contains $'engine-identity\tINCOMPLETE\t'
 
+    # (e4) trailing comma: invalid JSON even though all five fields extract.
+    # The dependency-free awk gate rejects it, matching the strict PowerShell
+    # parser (ConvertFrom-Json alone would accept it).
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    sed '$d' "$root/.promptkit/engine.json" > "$root/.promptkit/engine.json.tmp"
+    printf ',\n}\n' >> "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
     # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
     write_engine_identity "$root" 1.2.3 "abc123"
     run_doctor "$root"
@@ -2707,6 +2724,13 @@ r26() {
     want_contains $'engine-identity\tDIVERGED\t'
     want_contains 'version 9.9.9'
     want_contains "tarball_sha256 $good_sha"
+
+    # (h) the reserved expected-sha pin disagrees with a valid record:
+    # DIVERGED, so the documented cross-check path can never report OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    ENGINE_ID_EXPECTED_SHA="$(printf 'b%.0s' $(seq 64))" run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tDIVERGED\t'
 }
 
 r20() {

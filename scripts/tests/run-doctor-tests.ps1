@@ -2667,6 +2667,12 @@ try {
     if ($Shard -eq 0 -or $Shard -eq 4) {
     Begin-Scenario
     $fxR26 = New-ReleaseKit 'r26'
+
+    # (a0) a git install emits no engine-identity row: the new row is scoped to
+    # courier installs and must not change git-install output.
+    Invoke-Doctor -Root $fxR26.Root
+    Want-NotContains "engine-identity`t"
+
     Remove-Item -LiteralPath (Join-Path $fxR26.Root '.promptkit/.git') -Recurse -Force
     $goodShaR26 = 'a' * 64
     $recPathR26 = Join-Path $fxR26.Root '.promptkit/engine.json'
@@ -2725,6 +2731,20 @@ try {
     Want-Status 1
     Want-Contains "engine-identity`tINCOMPLETE`t"
 
+    # (e4) trailing comma: ConvertFrom-Json alone would accept it; the strict
+    # System.Text.Json parse and the bash awk gate both reject it.
+    $recTrailingR26 = $recJsonR26.TrimEnd()
+    [IO.File]::WriteAllText($recPathR26, ($recTrailingR26.Substring(0, $recTrailingR26.Length - 1) + ",`n}`n"), $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+
+    # (e5) a leading UTF-8 BOM is invalid in both twins.
+    [IO.File]::WriteAllText($recPathR26, ("`u{FEFF}" + $recJsonR26), $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+
     # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
     $recBadR26 = $recJsonR26.Replace($goodShaR26, 'abc123')
     [IO.File]::WriteAllText($recPathR26, $recBadR26, $utf8)
@@ -2742,6 +2762,13 @@ try {
     Want-Contains "engine-identity`tDIVERGED`t"
     Want-Contains 'version 9.9.9'
     Want-Contains "tarball_sha256 $goodShaR26"
+
+    # (h) the reserved expected-sha pin disagrees with a valid record:
+    # DIVERGED, so the documented cross-check path can never report OK.
+    [IO.File]::WriteAllText($recPathR26, $recJsonR26, $utf8)
+    Invoke-Doctor -Root $fxR26.Root -EnvOverrides @{ PK_DOCTOR_ENGINE_ID_EXPECTED_SHA = ('b' * 64) }
+    Want-Status 1
+    Want-Contains "engine-identity`tDIVERGED`t"
     Report-Scenario 'R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered; provenance-only wording'
     }
 

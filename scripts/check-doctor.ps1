@@ -954,13 +954,29 @@ function Read-EngineIdentity {
     $script:engineIdSha = $sha
     # Syntax gate before the field checks: regex extraction can pull all five
     # fields out of syntactically broken JSON, which must still be INCOMPLETE.
-    # ConvertFrom-Json mirrors the bash twin's awk framing/balance gate, so both
-    # twins reject a missing closing brace or trailing garbage.
+    # ConvertFrom-Json is too lenient for twins parity (it accepts trailing
+    # commas and a leading BOM, which the bash gate rejects), so parse strictly
+    # with System.Text.Json. ReadAllText strips a UTF-8 preamble by itself, so
+    # the BOM is detected on the raw bytes to match the bash framing check.
     try {
-        $parsedEngineId = $raw | ConvertFrom-Json -ErrorAction Stop
-        if ($parsedEngineId -isnot [System.Management.Automation.PSCustomObject]) {
-            $script:engineIdStatus = 'malformed'
-            return
+        $engineIdBytes = [IO.File]::ReadAllBytes($rec)
+    } catch {
+        $script:engineIdStatus = 'incomplete'
+        return
+    }
+    if ($engineIdBytes.Length -ge 3 -and $engineIdBytes[0] -eq 0xEF -and $engineIdBytes[1] -eq 0xBB -and $engineIdBytes[2] -eq 0xBF) {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    try {
+        $engineIdDoc = [System.Text.Json.JsonDocument]::Parse($raw)
+        try {
+            if ($engineIdDoc.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                $script:engineIdStatus = 'malformed'
+                return
+            }
+        } finally {
+            $engineIdDoc.Dispose()
         }
     } catch {
         $script:engineIdStatus = 'malformed'

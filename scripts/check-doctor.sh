@@ -1168,13 +1168,13 @@ resolve_upstream() {
 # so the normal-mode zero-dependency contract holds; when jq, python3, or node is
 # present the whole document must also parse as one JSON object.
 engine_identity_syntax_ok() {
-    local raw="$1"
+    local raw="$1" saved_parser="${JSON_PARSER:-}" ok=1
     printf '%s' "$raw" | awk '
         { buf = buf $0 "\n" }
         END {
             if (buf !~ /^[ \t\r\n]*\{/) { exit 1 }
             if (buf !~ /\}[ \t\r\n]*$/) { exit 1 }
-            depth = 0; instr = 0; esc = 0; endpos = 0
+            depth = 0; instr = 0; esc = 0; endpos = 0; pend_comma = 0
             n = length(buf)
             for (i = 1; i <= n; i++) {
                 c = substr(buf, i, 1)
@@ -1184,23 +1184,32 @@ engine_identity_syntax_ok() {
                     else if (c == "\"") { instr = 0 }
                     continue
                 }
+                # A comma may not precede a closing brace or bracket, so a
+                # trailing comma fails here even with no JSON parser installed.
+                if (pend_comma) {
+                    if (c == " " || c == "\t" || c == "\r" || c == "\n") { continue }
+                    if (c == "}" || c == "]") { exit 1 }
+                    pend_comma = 0
+                }
                 if (c == "\"") { instr = 1; continue }
                 if (c == "{" || c == "[") { depth++; continue }
                 if (c == "}" || c == "]") {
                     depth--
                     if (depth < 0) { exit 1 }
                     if (depth == 0 && endpos == 0) { endpos = i }
+                    continue
                 }
+                if (c == ",") { pend_comma = 1 }
             }
             if (instr || depth != 0 || endpos == 0) { exit 1 }
             if (substr(buf, endpos + 1) !~ /^[ \t\r\n]*$/) { exit 1 }
             exit 0
         }
-    ' 2>/dev/null || return 1
-    if detect_json_parser 2>/dev/null; then
+    ' 2>/dev/null || ok=0
+    if [[ "$ok" -eq 1 ]] && detect_json_parser 2>/dev/null; then
         case "$JSON_PARSER" in
             jq)
-                printf '%s' "$raw" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
+                printf '%s' "$raw" | jq -e 'type == "object"' >/dev/null 2>&1 || ok=0
                 ;;
             python3)
                 printf '%s' "$raw" | python3 -c 'import json, sys
@@ -1208,14 +1217,17 @@ try:
     doc = json.load(sys.stdin)
 except Exception:
     sys.exit(1)
-sys.exit(0 if isinstance(doc, dict) else 1)' >/dev/null 2>&1 || return 1
+sys.exit(0 if isinstance(doc, dict) else 1)' >/dev/null 2>&1 || ok=0
                 ;;
             node)
-                printf '%s' "$raw" | node -e 'try { const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(d && typeof d === "object" && !Array.isArray(d) ? 0 : 1); } catch (e) { process.exit(1); }' >/dev/null 2>&1 || return 1
+                printf '%s' "$raw" | node -e 'try { const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(d && typeof d === "object" && !Array.isArray(d) ? 0 : 1); } catch (e) { process.exit(1); }' >/dev/null 2>&1 || ok=0
                 ;;
         esac
     fi
-    return 0
+    # Restore the caller's parser selection: this gate must not change what a
+    # later release-mode check sees.
+    JSON_PARSER="$saved_parser"
+    [[ "$ok" -eq 1 ]]
 }
 
 read_engine_identity() {
