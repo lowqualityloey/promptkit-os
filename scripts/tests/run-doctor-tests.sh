@@ -2674,6 +2674,24 @@ r26() {
     want_contains $'engine-identity\tINCOMPLETE\t'
     want_contains 'archive provenance unverified'
 
+    # (e2) malformed syntax with all five fields present: field extraction
+    # alone cannot see a missing closing brace, so the JSON syntax gate must
+    # still report INCOMPLETE (the PowerShell twin rejects it too).
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    grep -v '^}$' "$root/.promptkit/engine.json" > "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    want_contains "tarball_sha256 '$good_sha'"
+
+    # (e3) trailing garbage after a complete object: also INCOMPLETE, never OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    printf 'garbage\n' >> "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
     # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
     write_engine_identity "$root" 1.2.3 "abc123"
     run_doctor "$root"

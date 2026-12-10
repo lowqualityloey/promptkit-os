@@ -1161,11 +1161,68 @@ resolve_upstream() {
 # files on disk are unmodified: installed-tree drift stays unmeasured and every
 # verdict wording says so. Manifest asset_sha256 (consumer project release
 # artifact) is a separate signal, consumed only under --release.
+# JSON syntax gate for engine.json. Targeted field extraction is not JSON
+# validation: a record that carries all five fields but has a missing closing
+# brace or trailing garbage must fail closed exactly like the PowerShell twin's
+# ConvertFrom-Json. Framing and string-aware brace balance are checked with awk
+# so the normal-mode zero-dependency contract holds; when jq, python3, or node is
+# present the whole document must also parse as one JSON object.
+engine_identity_syntax_ok() {
+    local raw="$1"
+    printf '%s' "$raw" | awk '
+        { buf = buf $0 "\n" }
+        END {
+            if (buf !~ /^[ \t\r\n]*\{/) { exit 1 }
+            if (buf !~ /\}[ \t\r\n]*$/) { exit 1 }
+            depth = 0; instr = 0; esc = 0; endpos = 0
+            n = length(buf)
+            for (i = 1; i <= n; i++) {
+                c = substr(buf, i, 1)
+                if (instr) {
+                    if (esc) { esc = 0 }
+                    else if (c == "\\") { esc = 1 }
+                    else if (c == "\"") { instr = 0 }
+                    continue
+                }
+                if (c == "\"") { instr = 1; continue }
+                if (c == "{" || c == "[") { depth++; continue }
+                if (c == "}" || c == "]") {
+                    depth--
+                    if (depth < 0) { exit 1 }
+                    if (depth == 0 && endpos == 0) { endpos = i }
+                }
+            }
+            if (instr || depth != 0 || endpos == 0) { exit 1 }
+            if (substr(buf, endpos + 1) !~ /^[ \t\r\n]*$/) { exit 1 }
+            exit 0
+        }
+    ' 2>/dev/null || return 1
+    if detect_json_parser 2>/dev/null; then
+        case "$JSON_PARSER" in
+            jq)
+                printf '%s' "$raw" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
+                ;;
+            python3)
+                printf '%s' "$raw" | python3 -c 'import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+sys.exit(0 if isinstance(doc, dict) else 1)' >/dev/null 2>&1 || return 1
+                ;;
+            node)
+                printf '%s' "$raw" | node -e 'try { const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(d && typeof d === "object" && !Array.isArray(d) ? 0 : 1); } catch (e) { process.exit(1); }' >/dev/null 2>&1 || return 1
+                ;;
+        esac
+    fi
+    return 0
+}
+
 read_engine_identity() {
     # Sets ENGINE_ID_* globals and emits the `engine-identity` row. Pure local
     # file read: no network, no writes, no JSON parser dependency in normal
-    # mode (a small targeted reader is used outside --release so a missing
-    # parser never hides the identity).
+    # mode (targeted extraction plus an awk framing/balance gate; a parser is
+    # used only as an optional cross-check, never as a hard requirement).
     ENGINE_ID_STATUS=""
     ENGINE_ID_VERSION=""
     ENGINE_ID_TAG=""
@@ -1193,6 +1250,12 @@ read_engine_identity() {
     ENGINE_ID_VERSION="$ver"
     ENGINE_ID_TAG="$tag"
     ENGINE_ID_SHA="$sha"
+    # Syntax gate before the field checks: all five fields can be extractable
+    # from syntactically broken JSON, which must still be INCOMPLETE.
+    if ! engine_identity_syntax_ok "$raw"; then
+        ENGINE_ID_STATUS="malformed"
+        return 0
+    fi
     if [[ -z "$ver" || -z "$chan" || -z "$tag" || -z "$sha" || -z "$at" ]] ||
        [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]] ||
        [[ "$chan" != "courier" ]] ||

@@ -952,6 +952,20 @@ function Read-EngineIdentity {
     $script:engineIdVersion = $ver
     $script:engineIdTag = $tag
     $script:engineIdSha = $sha
+    # Syntax gate before the field checks: regex extraction can pull all five
+    # fields out of syntactically broken JSON, which must still be INCOMPLETE.
+    # ConvertFrom-Json mirrors the bash twin's awk framing/balance gate, so both
+    # twins reject a missing closing brace or trailing garbage.
+    try {
+        $parsedEngineId = $raw | ConvertFrom-Json -ErrorAction Stop
+        if ($parsedEngineId -isnot [System.Management.Automation.PSCustomObject]) {
+            $script:engineIdStatus = 'malformed'
+            return
+        }
+    } catch {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
     if ([string]::IsNullOrEmpty($ver) -or [string]::IsNullOrEmpty($chan) -or [string]::IsNullOrEmpty($tag) -or [string]::IsNullOrEmpty($sha) -or [string]::IsNullOrEmpty($at) -or
         $sha -notmatch '^[0-9a-f]{64}$' -or $chan -cne 'courier' -or $tag -cne "v$ver") {
         $script:engineIdStatus = 'malformed'

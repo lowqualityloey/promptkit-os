@@ -2710,6 +2710,21 @@ try {
     Want-Contains "engine-identity`tINCOMPLETE`t"
     Want-Contains 'archive provenance unverified'
 
+    # (e2) malformed syntax with all five fields present: field extraction
+    # alone cannot see a missing closing brace, so ConvertFrom-Json must still
+    # make the row INCOMPLETE (the bash twin's awk gate does the same).
+    [IO.File]::WriteAllText($recPathR26, $recJsonR26.TrimEnd().TrimEnd('}'), $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+    Want-Contains "tarball_sha256 '$goodShaR26'"
+
+    # (e3) trailing garbage after a complete object: also INCOMPLETE, never OK.
+    [IO.File]::WriteAllText($recPathR26, ($recJsonR26 + "garbage`n"), $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tINCOMPLETE`t"
+
     # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
     $recBadR26 = $recJsonR26.Replace($goodShaR26, 'abc123')
     [IO.File]::WriteAllText($recPathR26, $recBadR26, $utf8)
