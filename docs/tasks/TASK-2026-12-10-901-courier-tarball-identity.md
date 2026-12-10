@@ -22,6 +22,9 @@
   - `scripts/tests/run-doctor-tests.sh`
   - `scripts/tests/run-doctor-tests.ps1`
   - `scripts/tests/run-courier-integrity-pin-fixtures.sh`
+  - `scripts/tests/run-release-archive-export-tests.sh`
+  - `scripts/tests/run-release-archive-export-tests.ps1`
+  - `.github/workflows/ci.yml`
   - `package/test/smoke.sh`
   - `workflows/doctor.md`
   - `CHANGELOG.md`
@@ -93,7 +96,7 @@
   - `docs/BENCHMARKS.md` - `restated at the implementation anchor`
   - `docs/tasks/TASK-2026-12-09-899-release-observable-bounded.md` - `merged #899 record reconciled to completed with PR #906 evidence`
   - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md` - `this record`
-- **Scope Change Records**: `None`
+- **Scope Change Records**: `CI fixture follow-up (2026-12-10)`: CI proved that two release-archive export harnesses and the `pk:doctor` self-audit fixture install a git-less kit and then demand a clean doctor run, which the new fail-closed `engine-identity` row correctly refuses. Both harnesses now assert `engine-identity MISSING` for that install and a clean run once the courier record exists, and the self-audit fixture seeds the matching record. No other scope widened.
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
 
