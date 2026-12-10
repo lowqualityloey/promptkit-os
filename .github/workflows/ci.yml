@@ -185,6 +185,9 @@ jobs:
           cp templates/agent-directive-template.md "$audit_root/.promptkit/templates/"
           printf 'profile: balanced\n' > "$audit_root/PROMPTKIT.md"
           printf '<!-- PROMPTKIT_START -->\nEngine: v0.0.0 (unverified)\n<!-- PROMPTKIT_END -->\n' > "$audit_root/AGENTS.md"
+          # #901: a kit without .git is a courier install, so doctor requires the
+          # identity record the courier writes; seed it to keep this a clean run.
+          printf '{\n  "version": "0.0.0",\n  "channel": "courier",\n  "release_tag": "v0.0.0",\n  "tarball_sha256": "%064d",\n  "installed_at": "2026-01-01T00:00:00.000Z"\n}\n' 0 > "$audit_root/.promptkit/engine.json"
           bash "$audit_root/.promptkit/scripts/check-doctor.sh" "$audit_root"
 
       - name: Assert No Fragile Math Labels (Bash)

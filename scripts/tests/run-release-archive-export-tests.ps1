@@ -116,10 +116,25 @@ try {
         Fail "check-setup-assert.ps1 did not report a passing install door"
     }
 
+    $MissingDoctorLog = Join-Path $TempRoot "doctor-missing.log"
+    & $HostExe -NoProfile -File (Join-Path $Project ".promptkit/scripts/check-doctor.ps1") -KitRoot $Project *> $MissingDoctorLog
+    if ($LASTEXITCODE -ne 0 -and (Select-String -LiteralPath $MissingDoctorLog -Pattern "engine-identity`tMISSING`t" -Quiet)) {
+        Pass "check-doctor.ps1 fails closed with engine-identity MISSING when the courier record is absent"
+    } else {
+        Fail "check-doctor.ps1 did not report engine-identity MISSING for a git-less install"
+        Get-Content -LiteralPath $MissingDoctorLog -TotalCount 40 | Write-Host
+    }
+
+    # #901: the courier writes .promptkit/engine.json at install time, which
+    # makes the same git-less install healthy. The record here is a fixture with
+    # version 0.0.0 so the archive smoke keeps asserting a clean doctor run.
+    $engineRecord = "{`n  `"version`": `"0.0.0`",`n  `"channel`": `"courier`",`n  `"release_tag`": `"v0.0.0`",`n  `"tarball_sha256`": `"$('0' * 64)`",`n  `"installed_at`": `"2026-01-01T00:00:00.000Z`"`n}`n"
+    [IO.File]::WriteAllText((Join-Path $Project ".promptkit/engine.json"), $engineRecord, (New-Object System.Text.UTF8Encoding($false)))
+
     $DoctorLog = Join-Path $TempRoot "doctor.log"
     & $HostExe -NoProfile -File (Join-Path $Project ".promptkit/scripts/check-doctor.ps1") -KitRoot $Project *> $DoctorLog
     if ($LASTEXITCODE -eq 0) {
-        Pass "check-doctor.ps1 reported a healthy install"
+        Pass "check-doctor.ps1 reported a healthy install once the identity record exists"
     } else {
         Fail "check-doctor.ps1 reported an unhealthy install"
         Get-Content -LiteralPath $DoctorLog -TotalCount 40 | Write-Host

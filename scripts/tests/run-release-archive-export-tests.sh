@@ -123,8 +123,23 @@ else
     fail 'check-setup-assert.sh did not report a passing install door'
 fi
 
+if bash "$PROJECT/.promptkit/scripts/check-doctor.sh" "$PROJECT" >"$TEMP_ROOT/doctor-missing.log" 2>&1; then
+    fail 'check-doctor.sh certified a git-less install with no engine.json'
+else
+    if grep -q $'engine-identity\tMISSING\t' "$TEMP_ROOT/doctor-missing.log"; then
+        pass 'check-doctor.sh fails closed with engine-identity MISSING when the courier record is absent'
+    else
+        fail 'check-doctor.sh did not report engine-identity MISSING for a git-less install'
+        sed -n '1,40p' "$TEMP_ROOT/doctor-missing.log" >&2
+    fi
+fi
+
+# #901: the courier writes .promptkit/engine.json at install time, which makes
+# the same git-less install healthy. The record here is a fixture with version
+# 0.0.0 so the archive smoke keeps asserting a clean doctor run.
+printf '{\n  "version": "0.0.0",\n  "channel": "courier",\n  "release_tag": "v0.0.0",\n  "tarball_sha256": "%064d",\n  "installed_at": "2026-01-01T00:00:00.000Z"\n}\n' 0 > "$PROJECT/.promptkit/engine.json"
 if bash "$PROJECT/.promptkit/scripts/check-doctor.sh" "$PROJECT" >"$TEMP_ROOT/doctor.log" 2>&1; then
-    pass 'check-doctor.sh reported a healthy install'
+    pass 'check-doctor.sh reported a healthy install once the identity record exists'
 else
     fail 'check-doctor.sh reported an unhealthy install'
     sed -n '1,40p' "$TEMP_ROOT/doctor.log" >&2

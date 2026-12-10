@@ -85,6 +85,9 @@
   - `scripts/tests/run-doctor-tests.ps1` - `R26 engine-identity coverage`
   - `scripts/tests/run-courier-integrity-pin-fixtures.sh` - `engine.json record assertions on success/failure cases`
   - `package/test/smoke.sh` - `engine.json shape and pin assertions`
+  - `scripts/tests/run-release-archive-export-tests.sh` - `engine-identity MISSING for a git-less archive install, healthy run once the record exists`
+  - `scripts/tests/run-release-archive-export-tests.ps1` - `same two assertions through the PowerShell twin`
+  - `.github/workflows/ci.yml` - `pk:doctor self-audit fixture seeds the courier engine.json record`
   - `workflows/doctor.md` - `§2a engine-identity contract and manifest-hash-verified clarification`
   - `CHANGELOG.md` - `Unreleased #901 entry`
   - `docs/BENCHMARKS.md` - `restated at the implementation anchor`
@@ -96,13 +99,13 @@
 
 ## Phase 2 Verification
 - **Planned gates**: `doctor suites (both shells); init-safety suites (both shells); behavioral contract suites (both shells); package/test/smoke.sh; run-courier-integrity-pin-fixtures.sh; validate-references --strict; validate-execution-control --strict; scan-staged-secrets; check-changelog-entry; shellcheck -S warning; lint-powershell; git diff --check.`
-- **Results**: `Bash doctor suite 110 passed / 0 failed / 0 skipped (R8, R10, R15, R26 green, including the malformed-syntax and trailing-garbage cases); PowerShell doctor shard 4 (R8-R26, the only shard with courier installs) 27/0 with R26 green, after a full-suite 111/0 run before the syntax gate. Bash init-safety suite passed. PowerShell init-safety suite passed in WSL (EXIT=0). Bash behavioral 1231/0 and PowerShell behavioral 1231/0 after the BENCHMARKS restatement at 0bd257a. Courier fixtures 27/27. package/test/smoke.sh SKIP (PROMPTKIT_VERSION unset; the network path runs in the release job). validate-references --strict exit 0; validate-execution-control --strict --authorization-baseline origin/main VALID|RECORDS=118; scan-staged-secrets exit 0; check-changelog-entry PASS; shellcheck -S warning clean on the edited shells; lint-powershell.ps1 0 findings across 91 scripts; git diff --check clean; measure-tokens, measure-per-task-tokens, measure-turbo-overhead, and measure-ceremony-overhead --strict PASS.`
+- **Results**: `Release-archive export harnesses (Bash and PowerShell) 33/33 each: they assert the new engine-identity MISSING expectation for a git-less install and a healthy run once the courier record exists; the CI pk:doctor self-audit fixture seeds a matching record. Bash doctor suite 110 passed / 0 failed / 0 skipped (R8, R10, R15, R26 green, including the malformed-syntax and trailing-garbage cases); PowerShell doctor shard 4 (R8-R26, the only shard with courier installs) 27/0 with R26 green, after a full-suite 111/0 run before the syntax gate. Bash init-safety suite passed. PowerShell init-safety suite passed in WSL (EXIT=0). Bash behavioral 1231/0 and PowerShell behavioral 1231/0 after the BENCHMARKS restatement at 0bd257a. Courier fixtures 27/27. package/test/smoke.sh SKIP (PROMPTKIT_VERSION unset; the network path runs in the release job). validate-references --strict exit 0; validate-execution-control --strict --authorization-baseline origin/main VALID|RECORDS=118; scan-staged-secrets exit 0; check-changelog-entry PASS; shellcheck -S warning clean on the edited shells; lint-powershell.ps1 0 findings across 91 scripts; git diff --check clean; measure-tokens, measure-per-task-tokens, measure-turbo-overhead, and measure-ceremony-overhead --strict PASS.`
 
 ## Execution-Control Evidence
 - **Verification Evidence**: `Local gate sweep at the record commit: Bash doctor 110/0, PowerShell doctor shard 4 27/0 (R26 green), PowerShell init-safety EXIT=0, Bash init-safety passed, behavioral suites 1231/0 in both shells, courier fixtures 27/27, smoke SKIP (no PROMPTKIT_VERSION), and every static gate green (see Phase 2 Verification).`
 - **CI Evidence**: `Pending PR #5 CI.`
 - **Review Evidence**: `Human review pending; no reviewer findings yet.`
-- **Commit Evidence**: `0bd257a (courier writer, doctor twins, tests, docs, CHANGELOG, #899 reconciliation) + 919f2dd (BENCHMARKS restatement at 0bd257a) + 665f724 (JSON syntax parity in both twins) + this record commit, explicit paths, no AI attribution trailer.`
+- **Commit Evidence**: `0bd257a (courier writer, doctor twins, tests, docs, CHANGELOG, #899 reconciliation) + 919f2dd (BENCHMARKS restatement at 0bd257a) + 665f724 (JSON syntax parity in both twins) + the record and archive-fixture commits, explicit paths, no AI attribution trailer.`
 - **Pull Request Evidence**: `PR #5 to be opened against main from feat/901-courier-tarball-identity, referencing #901.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
