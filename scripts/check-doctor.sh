@@ -14,7 +14,9 @@
 # INCOMPLETE (exit 1), so an offline run never certifies a release.
 # PK_DOCTOR_OFFLINE=1 applies offline mode when --release is active; it does
 # not imply --release. Every `gh api` call is
-# bounded by PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600); a timeout or
+# bounded by PK_DOCTOR_GH_TIMEOUT seconds (default 30, max 600; GNU timeout
+# sends TERM, then KILL after 5s). The shell-watchdog fallback sends the same
+# TERM-then-KILL pair to the child process tree. A timeout or
 # unparseable response fails the release-github stage closed as UNAVAILABLE.
 # Four timed stages print one stderr progress line each (human mode) and are
 # reported in --json under release.stages with release.gh status/call count.
@@ -2224,9 +2226,62 @@ gh_cache_store() {
     GH_CACHE_COUNT=$((GH_CACHE_COUNT + 1))
 }
 
+# Terminate a process tree: signal the root, then every descendant found by a
+# ps-tree walk, so a wrapper cannot orphan its own children. The tree is
+# re-walked before the KILL pass, so a descendant spawned during the TERM
+# grace is still caught. PIDs are also re-checked before each signal. This
+# function is called only from the watchdog subshell or after the command
+# has exited (the root may already be gone; descendants are still reaped).
+gh_kill_tree() {
+    local root_pid="$1" grace="$2"
+    local sig walked pid kids waited
+    for sig in TERM KILL; do
+        walked=""
+        local queue="$root_pid" seen=" $root_pid " child
+        while [[ -n "$queue" ]]; do
+            local rest=""
+            for pid in $queue; do
+                kids="$(ps -o pid= --no-headers --ppid "$pid" 2>/dev/null || true)"
+                for child in $kids; do
+                    case "$seen" in
+                        *" $child "*) continue ;;
+                    esac
+                    seen="$seen$child "
+                    walked="$walked $child"
+                    rest="$rest $child"
+                done
+            done
+            queue="$rest"
+        done
+        for pid in $root_pid $walked; do
+            kill -"$sig" "$pid" 2>/dev/null || true
+        done
+        waited=0
+        while [[ "$waited" -lt "$grace" ]] && { kill -0 "$root_pid" 2>/dev/null || [[ -n "$walked" ]]; }; do
+            # Wait until the root is gone and the walked tree is drained.
+            local alive=0 probe
+            for probe in $root_pid $walked; do
+                if kill -0 "$probe" 2>/dev/null; then alive=1; fi
+            done
+            if [[ "$alive" -eq 0 ]]; then break; fi
+            sleep 1
+            waited=$((waited + 1))
+        done
+        if ! kill -0 "$root_pid" 2>/dev/null; then
+            local any_alive=0 probe
+            for probe in $walked; do
+                if kill -0 "$probe" 2>/dev/null; then any_alive=1; fi
+            done
+            if [[ "$any_alive" -eq 0 ]]; then return 0; fi
+        fi
+    done
+}
+
 # One bounded read-only gh api call. GNU timeout/gtimeout is preferred; without
 # it a shell watchdog enforces the same hard limit, so a hung gh can never hang
 # doctor. Output is file-backed so a killed child cannot block the run.
+# PK_DOCTOR_FORCE_WATCHDOG=1 forces the watchdog path (test seam: lets the
+# regression suite exercise the fallback on hosts that have GNU timeout).
 gh_api_get() {
     local gh_cmd="$1" endpoint="$2" timeout_sec out_file err_file flag_file
     local timeout_bin="" rc=0 pid watchdog
@@ -2248,32 +2303,74 @@ gh_api_get() {
         gh_cache_store "$endpoint"
         return 0
     fi
-    if command -v gtimeout >/dev/null 2>&1; then
-        timeout_bin="gtimeout"
-    elif command -v timeout >/dev/null 2>&1 && timeout --version 2>/dev/null | grep -q 'GNU coreutils'; then
-        timeout_bin="timeout"
+    if [[ "${PK_DOCTOR_FORCE_WATCHDOG:-0}" != "1" ]]; then
+        if command -v gtimeout >/dev/null 2>&1; then
+            timeout_bin="gtimeout"
+        elif command -v timeout >/dev/null 2>&1 && timeout --version 2>/dev/null | grep -q 'GNU coreutils'; then
+            timeout_bin="timeout"
+        fi
     fi
     REL_GH_CALLS=$((REL_GH_CALLS + 1))
     if [[ -n "$timeout_bin" ]]; then
         rc=0
         "$timeout_bin" --kill-after=5 "${timeout_sec}s" "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" || rc=$?
     else
-        "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" &
+        # Launch in a new session when setsid is available so the command and
+        # every descendant it spawns share one process group (-$pid); group
+        # signalling still reaches descendants after the wrapper exits and
+        # they are reparented. Without setsid, fall back to the tree walk.
+        local use_setsid=0
+        if command -v setsid >/dev/null 2>&1; then use_setsid=1; fi
+        if [[ "$use_setsid" -eq 1 ]]; then
+            setsid "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" &
+        else
+            "$gh_cmd" api "$endpoint" >"$out_file" 2>"$err_file" &
+        fi
         pid=$!
         flag_file="${out_file}.timeout"
         (
             sleep "$timeout_sec"
             : > "$flag_file"
-            kill -TERM "$pid" 2>/dev/null || exit 0
-            sleep 2
-            kill -KILL "$pid" 2>/dev/null || true
+            if [[ "$use_setsid" -eq 1 ]]; then
+                kill -TERM -- "-$pid" 2>/dev/null || true
+                sleep 5
+                kill -KILL -- "-$pid" 2>/dev/null || true
+            else
+                gh_kill_tree "$pid" 5
+            fi
         ) &
         watchdog=$!
         rc=0
         wait "$pid" || rc=$?
+        # The command exited first or the watchdog fired: reclaim the timer
+        # so no watchdog or timer-sleep process survives the call. kill -TERM
+        # to a subshell that is running `sleep` only downs the timer itself;
+        # its sleep child is reparented and must be cleared too.
+        local wd_kids=""
+        wd_kids="$(ps -o pid= --no-headers --ppid "$watchdog" 2>/dev/null || true)"
         kill -TERM "$watchdog" 2>/dev/null || true
+        for kid in $wd_kids; do
+            kill -TERM "$kid" 2>/dev/null || true
+        done
         wait "$watchdog" 2>/dev/null || true
-        if [[ -f "$flag_file" ]]; then rc=124; fi
+        for kid in $wd_kids; do
+            # A second TERM covers a sleep that started after the probe.
+            kill -TERM "$kid" 2>/dev/null || true
+        done
+        if [[ -f "$flag_file" ]]; then
+            rc=124
+        elif [[ "$use_setsid" -eq 1 ]]; then
+            # Sweep any descendant the exited wrapper left in its group.
+            local sweep=0
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            while kill -0 -- "-$pid" 2>/dev/null && [[ "$sweep" -lt 2 ]]; do
+                sleep 1
+                sweep=$((sweep + 1))
+            done
+            kill -KILL -- "-$pid" 2>/dev/null || true
+        else
+            gh_kill_tree "$pid" 2
+        fi
         rm -f -- "$flag_file"
     fi
     GH_API_OUT="$(cat -- "$out_file" 2>/dev/null || true)"

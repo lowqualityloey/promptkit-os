@@ -1768,6 +1768,7 @@ mode="$mode"
 tag_mode="$tag_mode"
 endpoint="\${2:-}"
 if [[ -n "\${GH_CALL_LOG:-}" ]]; then printf '%s\\n' "\$endpoint" >> "\$GH_CALL_LOG"; fi
+if [[ -n "\${GH_CHILD_PID_FILE:-}" ]]; then sleep 30 & printf '%s\\n' "\$!" >> "\$GH_CHILD_PID_FILE"; fi
 case "\$mode" in
   slow)
     sleep 5
@@ -2542,6 +2543,69 @@ r24() {
     want_contains 'stage release-github: unavailable'
 }
 
+# R25 (#899): the forced shell-watchdog fallback (PK_DOCTOR_FORCE_WATCHDOG=1
+# bypasses GNU timeout even when it is installed) still bounds a slow gh,
+# kills its descendant sleep, and leaves no watchdog or mock child behind;
+# a fast gh under the same fallback also leaves nothing behind.
+r25() {
+    local root mock_gh started elapsed child_file child_pid waited alive
+    root="$(make_release_kit r25)"
+    mock_gh="$TMP/r25-slow-gh"
+    write_mock_gh "$mock_gh" slow
+    child_file="$TMP/r25-child-pids.txt"
+    : > "$child_file"
+    started="$(date +%s)"
+    GH_CHILD_PID_FILE="$child_file" PK_DOCTOR_GH_TIMEOUT=1 PK_DOCTOR_FORCE_WATCHDOG=1 PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    elapsed=$(( $(date +%s) - started ))
+    want_status 1
+    want_contains $'release-consistency\tUNAVAILABLE\t'
+    want_contains 'timed out after 1s'
+    want_contains 'stage=release-github'
+    scenario_check "$([[ "$elapsed" -le 15 ]] && printf 1 || printf 0)" "watchdog fallback timeout took ${elapsed}s (expected <= 15s)"
+    # No watchdog timer (sleep 1) or mock child (sleep 30) may survive.
+    waited=0
+    alive=1
+    while [[ "$waited" -lt 3 ]]; do
+        alive=0
+        while read -r child_pid; do
+            [[ -n "$child_pid" ]] || continue
+            if kill -0 "$child_pid" 2>/dev/null; then alive=1; fi
+        done < "$child_file"
+        if ps ax -o args= 2>/dev/null | grep -q '^sleep 30$'; then alive=1; fi
+        if [[ "$alive" -eq 0 ]]; then break; fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    scenario_check "$([[ "$alive" -eq 0 ]] && printf 1 || printf 0)" "watchdog fallback left a mock child process behind"
+    # Fast path: a returning gh under the forced fallback leaves nothing too.
+    local root2 mock_gh2 child_file2 child_pid2 waited2 alive2 commit_sha asset_size asset_sha
+    root2="$(make_release_kit r25fast)"
+    commit_sha="$(git -C "$root2" rev-parse HEAD)"
+    asset_size="$(wc -c < "$root2/dist/app-1.2.3.tar.gz" | tr -d '[:space:]')"
+    asset_sha="$(sha256sum "$root2/dist/app-1.2.3.tar.gz" | awk '{print $1}')"
+    mock_gh2="$TMP/r25-fast-gh"
+    write_mock_gh "$mock_gh2" ok 'v1.2.3' "$commit_sha" 'app-1.2.3.tar.gz' "$asset_size" "$asset_sha"
+    child_file2="$TMP/r25-fast-child-pids.txt"
+    : > "$child_file2"
+    GH_CHILD_PID_FILE="$child_file2" PK_DOCTOR_GH_TIMEOUT=30 PK_DOCTOR_FORCE_WATCHDOG=1 PK_DOCTOR_GH_CMD="$mock_gh2" run_doctor_env "$root2" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    waited2=0
+    alive2=1
+    while [[ "$waited2" -lt 3 ]]; do
+        alive2=0
+        while read -r child_pid2; do
+            [[ -n "$child_pid2" ]] || continue
+            if kill -0 "$child_pid2" 2>/dev/null; then alive2=1; fi
+        done < "$child_file2"
+        if ps ax -o args= 2>/dev/null | grep -q '^sleep 30$'; then alive2=1; fi
+        if [[ "$alive2" -eq 0 ]]; then break; fi
+        sleep 1
+        waited2=$((waited2 + 1))
+    done
+    scenario_check "$([[ "$alive2" -eq 0 ]] && printf 1 || printf 0)" "watchdog fallback fast path left a mock child process behind"
+}
+
 # R20 (#898): a waived gate is a distinct WAIVED signal, never a pass.
 r20() {
     local root mock_gh commit_sha asset_size asset_sha
@@ -2730,6 +2794,7 @@ run_cases=(
     'r22|R22 stage lines + elapsed ms in human/--json, gh status, no duplicate calls'
     'r23|R23 slow gh is killed at PK_DOCTOR_GH_TIMEOUT -> stage-specific UNAVAILABLE, no hang'
     'r24|R24 malformed gh JSON -> stage-specific UNAVAILABLE'
+    'r25|R25 forced watchdog fallback bounds slow gh, kills descendants, leaves no process behind; fast gh clean'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"
