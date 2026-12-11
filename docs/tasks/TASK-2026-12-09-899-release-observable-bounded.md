@@ -70,18 +70,19 @@
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-09-899-release-observable-bounded`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-09 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Human owner review and merge of PR #906; merge only on explicit authorization.`
+- **Next Action**: `None.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-09 00:00 UTC` | `Field Engineer` | `Scoped issue #899 and its clarifying comment` | `perf/899-release-observable-bounded` |
 | `planned` | `in_progress` | `2026-12-09 00:00 UTC` | `Field Engineer` | `Both twins, tests, and documentation implemented; local verification in progress` | `run-doctor-tests.sh/ps1` |
+| `in_progress` | `completed` | `2026-12-10 00:00 UTC` | `Field Engineer` | `PR #906 merged into main at dc797d6; issue #899 closed; record reconciled so strict execution-control sees exactly one active task (#901)` | `PR #906 head a85d2d6, CI run 48527626194 12/12` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -107,11 +108,11 @@
 - **CI Evidence**: `PR #906 head 1a99970b35b6f7274034f53e6d529b023ea289a5: 12/12 GitHub Actions checks pass (run 48229861072). This includes Linux and Windows docs/contracts, all code shards, both lint/validate gates, and the staged-secret scan. Earlier heads 3e276a6 (run 48225748285), 4cfb460 (run 48221652960), and a9c0593 (run 48222792046) were also 12/12.`
 - **Review Evidence**: `Human review pending; no reviewer findings yet.`
 - **Commit Evidence**: `fb64b4d (implementation and tests) + 47de839 (BENCHMARKS restatement at fb64b4d) + f87c1db (CHANGELOG heading merge) + 4cfb460/a9c0593 (record evidence) + c3232bb (offline env and early-return fix) + 3e276a6 (audit-fix record) + b79751c (offline env scoping to explicit release) + 1a99970 (BENCHMARKS restated at b79751c) on perf/899-release-observable-bounded, explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #906 (https://github.com/lowqualityloey/promptkit-os/pull/906) opened against main from perf/899-release-observable-bounded; green head 1a99970b35b6f7274034f53e6d529b023ea289a5 (run 48229861072, 12/12); not merged. Execution state stays in_progress until human review and merge.`
+- **Pull Request Evidence**: `PR #906 (https://github.com/lowqualityloey/promptkit-os/pull/906) merged into main at dc797d6 from perf/899-release-observable-bounded; final head a85d2d6, 12/12 GitHub Actions checks pass (run 48527626194). Issue #899 closed.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete.`
 - **Changed-File Summary**: `9 files: both doctor twins, both doctor suites, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #900 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-09. Local verification and PR #906 CI are green (12/12 at 1a99970b35b6f7274034f53e6d529b023ea289a5, run 48229861072); the watchdog hardening, CI-budget correction, and this reconciliation are recorded here and execution stays in_progress until the human owner reviews and merges.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-10. PR #906 merged into main at dc797d6 (final head a85d2d6, CI run 48527626194, 12/12); issue #899 closed. This record is reconciled to completed with a None active-task pointer so strict execution-control sees exactly one active task (#901).`

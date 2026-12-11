@@ -2100,6 +2100,7 @@ r8() {
     root="$(make_release_kit r8)"
     mock_gh="$TMP/r8-mock-gh"
     rm -rf "$root/.promptkit/.git"
+    write_engine_identity "$root" 1.2.3 "$(printf 'a%.0s' $(seq 64))"
 
     # (a) local asset present and matches manifest -> explicit limitation + hash verified
     PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
@@ -2607,6 +2608,185 @@ r25() {
 }
 
 # R20 (#898): a waived gate is a distinct WAIVED signal, never a pass.
+# R26 (#901): courier engine identity record (.promptkit/engine.json).
+# Option A contract: the record is archive provenance only. Doctor reports the
+# exact version and tarball_sha256 and states that extracted-file drift inside
+# .promptkit is unmeasured; manifest-hash-verified stays a consumer-asset
+# signal, distinct from engine provenance. Covers valid (normal + --release +
+# --json), missing, malformed, and mismatched identity, all with zero network
+# (the gh call log must stay empty in normal mode).
+write_engine_identity() {
+    local dir="$1" ver="$2" sha="$3"
+    cat > "$dir/.promptkit/engine.json" <<EOF
+{
+  "version": "$ver",
+  "channel": "courier",
+  "release_tag": "v$ver",
+  "tarball_sha256": "$sha",
+  "installed_at": "2026-12-10T00:00:00.000Z"
+}
+EOF
+}
+
+r26() {
+    local root mock_gh good_sha
+    good_sha="$(printf 'a%.0s' $(seq 64))"
+    root="$(make_release_kit r26)"
+    mock_gh="$TMP/r26-mock-gh"
+
+    # (a0) a git install emits no engine-identity row: the new row is scoped to
+    # courier installs and must not change git-install output.
+    run_doctor "$root"
+    want_not_contains $'engine-identity\t'
+
+    rm -rf "$root/.promptkit/.git"
+
+    # (a) valid identity in normal mode: engine-identity OK naming the exact
+    # version and hash, no network call (no gh command exists in normal mode).
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'engine-identity\tOK\t'
+    want_contains "version 1.2.3"
+    want_contains "tarball_sha256 $good_sha"
+    want_contains 'a tarball cannot carry its own hash'
+    want_contains 'ENGINE_ID_EXPECTED_SHA'
+    want_contains 'extracted-file drift inside .promptkit is unmeasured'
+    want_contains $'version\tSKIP(not-a-git-install)\t'
+
+    # (b) valid identity under --release with the consumer asset present:
+    # manifest-hash-verified stays distinct from engine provenance.
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'engine-identity\tOK\t'
+    want_contains $'version\tSKIP(not-a-git-install: manifest-hash-verified)\t'
+    want_contains 'engine archive provenance is reported separately in the engine-identity row'
+
+    # (c) valid identity under --json: the row detail carries the exact hash.
+    PK_DOCTOR_GH_CMD="$mock_gh" run_doctor_env "$root" --release --json
+    want_status 0
+    want_contains "\"scope\": \"engine-identity\""
+    want_contains "$good_sha"
+
+    # (d) missing identity: MISSING, fail-closed exit 1.
+    rm -f "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tMISSING\t'
+    want_contains 'archive provenance unmeasured'
+
+    # (e) malformed identity (non-JSON): INCOMPLETE naming what was found.
+    printf 'not json at all\n' > "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    want_contains 'archive provenance unverified'
+
+    # (e2) malformed syntax with all five fields present: field extraction
+    # alone cannot see a missing closing brace, so the JSON syntax gate must
+    # still report INCOMPLETE (the PowerShell twin rejects it too).
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    grep -v '^}$' "$root/.promptkit/engine.json" > "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    want_contains "tarball_sha256 '$good_sha'"
+
+    # (e3) trailing garbage after a complete object: also INCOMPLETE, never OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    printf 'garbage\n' >> "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
+    # (e4) trailing comma: invalid JSON even though all five fields extract.
+    # The dependency-free awk gate rejects it, matching the strict PowerShell
+    # parser (ConvertFrom-Json alone would accept it).
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    sed '$d' "$root/.promptkit/engine.json" > "$root/.promptkit/engine.json.tmp"
+    printf ',\n}\n' >> "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
+    # (e5) a leading UTF-8 BOM is invalid JSON in both twins.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    { printf '\357\273\277'; cat "$root/.promptkit/engine.json"; } > "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
+    # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
+    write_engine_identity "$root" 1.2.3 "abc123"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    want_contains "tarball_sha256 'abc123'"
+
+    # (g) tampered identity: record version disagrees with the host Engine
+    # stamp (v1.2.3) -> DIVERGED naming expected stamp and actual record.
+    write_engine_identity "$root" 9.9.9 "$good_sha"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tDIVERGED\t'
+    want_contains 'version 9.9.9'
+    want_contains "tarball_sha256 $good_sha"
+
+    # (h) the reserved expected-sha pin disagrees with a valid record:
+    # DIVERGED, so the documented cross-check path can never report OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    ENGINE_ID_EXPECTED_SHA="$(printf 'b%.0s' $(seq 64))" run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tDIVERGED\t'
+
+    # (i) engine VERSION cross-check: when .promptkit/VERSION exists, its
+    # first token (optional leading v, optional trailing short sha) must agree
+    # with engine.json.version, so a stale or hand-edited record cannot say OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    printf 'v1.2.3 (deadbee)\n' > "$root/.promptkit/VERSION"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'engine-identity\tOK\t'
+    printf 'v9.9.9 (deadbee)\n' > "$root/.promptkit/VERSION"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tDIVERGED\t'
+    rm -f "$root/.promptkit/VERSION"
+
+    # (j) mismatched nested delimiters with all five fields present must fail
+    # closed with no JSON parser installed: a bare depth counter returns to
+    # zero for [..} and {..], so the awk gate keeps an opener/closer stack.
+    cat > "$root/.promptkit/engine.json" <<EOF
+{
+  "version": "1.2.3",
+  "channel": "courier",
+  "release_tag": "v1.2.3",
+  "tarball_sha256": "$good_sha",
+  "installed_at": "2026-12-10T00:00:00.000Z",
+  "extra": [1, 2}
+}
+EOF
+    PK_DOCTOR_JSON_PARSER=none run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    cat > "$root/.promptkit/engine.json" <<EOF
+{
+  "version": "1.2.3",
+  "channel": "courier",
+  "release_tag": "v1.2.3",
+  "tarball_sha256": "$good_sha",
+  "installed_at": "2026-12-10T00:00:00.000Z",
+  "extra": {"a": 1]
+}
+EOF
+    PK_DOCTOR_JSON_PARSER=none run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+}
+
 r20() {
     local root mock_gh commit_sha asset_size asset_sha
     root="$(make_release_kit r20)"
@@ -2795,6 +2975,7 @@ run_cases=(
     'r23|R23 slow gh is killed at PK_DOCTOR_GH_TIMEOUT -> stage-specific UNAVAILABLE, no hang'
     'r24|R24 malformed gh JSON -> stage-specific UNAVAILABLE'
     'r25|R25 forced watchdog fallback bounds slow gh, kills descendants, leaves no process behind; fast gh clean'
+    'r26|R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered; provenance-only wording'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

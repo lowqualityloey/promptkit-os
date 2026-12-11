@@ -5,6 +5,14 @@
 // GitHub release tarball that matches its own package version, extracts it into
 // ./.promptkit/, and executes the canonical init.sh (POSIX) or init.ps1 (Windows).
 // All installation logic lives in the fetched repository; nothing is reimplemented here.
+//
+// Issue #901: after the downloaded tarball passes the SHA-256 pin check, the
+// courier writes an installer-owned identity record at .promptkit/engine.json
+// (atomically: temp file in the same directory, then rename). The record proves
+// archive provenance only: it names the exact release tarball that was installed.
+// It does NOT prove that the files currently on disk inside .promptkit/ are
+// unmodified; doctor states that installed-tree drift is unmeasured. pk:doctor
+// therefore never uses this record as a tree-integrity digest.
 
 "use strict";
 
@@ -285,6 +293,36 @@ function extract(tarball, root, dest, options = {}) {
   }
 }
 
+// Issue #901: build the engine identity record for .promptkit/engine.json.
+// `tarballSha256` is the verified lowercase hex digest of the downloaded release
+// tarball (the pin that verifyTarballIntegrity already checked). `installedAt`
+// is injectable so fixtures can pin a fixed timestamp; production uses UTC now.
+function engineIdentityRecord(version, tarballSha256, installedAt) {
+  return {
+    version,
+    channel: "courier",
+    release_tag: `v${version}`,
+    tarball_sha256: tarballSha256,
+    installed_at: installedAt || new Date().toISOString(),
+  };
+}
+
+// Atomic publish: write a temp file beside engine.json on the same filesystem
+// and rename it over the destination in one step. A crash mid-write leaves the
+// previous record intact instead of a torn file. The temp name carries the pid
+// so two concurrent courier runs never share it.
+function writeEngineIdentity(kitDir, record) {
+  const dest = path.join(kitDir, "engine.json");
+  const tmp = path.join(kitDir, `.engine.json.tmp-${process.pid}`);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", "utf8");
+    fs.renameSync(tmp, dest);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch (_) { /* best effort */ }
+    throw err;
+  }
+}
+
 function runInstaller(kitDir, args) {
   const isWindows = process.platform === "win32";
   if (isWindows) {
@@ -383,6 +421,21 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   process.stderr.write(`[promptkit-os] verified release tarball integrity (sha256) for v${version}
 `);
   extract(tarball, root, kitDir, { replace: update });
+  // Issue #901: record archive provenance (.promptkit/engine.json) BEFORE the
+  // canonical installer runs, using the digest the pin check already verified.
+  // On --update the whole tree was just replaced, so no stale record survives;
+  // on a fresh install the tree did not exist. User project files (PROMPTKIT.md,
+  // docs/STATE.md) live outside the kit dir and are never touched here. A write
+  // failure aborts loudly instead of shipping a kit doctor cannot identify.
+  try {
+    writeEngineIdentity(kitDir, engineIdentityRecord(version, expectedDigest));
+  } catch (err) {
+    die(
+      `failed to write ${KIT_DIR}/engine.json: ${err && err.message ? err.message : String(err)} — ` +
+        "refusing to hide the failure; the installed kit has no reportable engine identity"
+    );
+  }
+  process.stderr.write(`[promptkit-os] wrote ${KIT_DIR}/engine.json (archive provenance for v${version})\n`);
   process.stderr.write(`[promptkit-os] extracted release v${version} into ${KIT_DIR}/
 `);
 
@@ -414,5 +467,5 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
 if (require.main === module) {
   main().catch((err) => die(err && err.message ? err.message : String(err)));
 } else {
-  module.exports = { verifyTarballIntegrity, expectedTarballDigest, TARBALL_SHA256_BY_VERSION, installerArgs };
+  module.exports = { verifyTarballIntegrity, expectedTarballDigest, TARBALL_SHA256_BY_VERSION, installerArgs, engineIdentityRecord, writeEngineIdentity };
 }

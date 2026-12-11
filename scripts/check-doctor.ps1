@@ -5,7 +5,21 @@
 # Reports host directive blocks, engine version/drift, managed-path ignore
 # state, docs state-store drift and freshness/size guard, intake record-path
 # health, invocation adapters, and (under -Release) the #886 release-consistency
-# verdict consuming the #884 consumer release manifest. Read-only by default: it
+# verdict consuming the #884 consumer release manifest. Issue #901: on a courier
+# install (no engine .git), doctor also reads the installer-owned
+# .promptkit/engine.json record and reports its exact version and
+# tarball_sha256, or clearly reports missing/malformed/mismatched identity.
+# tarball_sha256 is recorded install-time archive provenance: a release tarball
+# cannot carry its own digest, so an offline doctor run cannot independently
+# verify it without an external pin. OK therefore means the record is readable,
+# complete, syntactically valid, and internally consistent with
+# .promptkit/VERSION (when that file exists) and the host Engine stamp. Only
+# PK_DOCTOR_ENGINE_ID_EXPECTED_SHA turns the row into an independent archive
+# cross-check (mismatch => DIVERGED); the record does not prove the extracted
+# files on disk are unchanged, and this wording says so. It is a different
+# signal from manifest asset_sha256, which verifies the consumer project's own
+# release artifact under -Release. Zero network
+# calls: the record is a local file read in every mode. Read-only by default: it
 # never stages, commits, edits, or runs an upgrade. The only permitted write is
 # -Fix (never combined with -Release), which re-emits a MISSING managed
 # directive block into an installed host file (the profile-appropriate template
@@ -878,6 +892,176 @@ function Test-LocalManifestAssetHash {
     return [ordered]@{ Verified = $true; AssetPath = $assetRel; Reason = 'verified' }
 }
 
+# --- Courier engine identity record (issue #901, Option A: archive
+# provenance only) ---------------------------------------------------------
+# .promptkit/engine.json is written atomically by package/bin/promptkit-os.js
+# at install and --update time. It carries version, channel, release_tag,
+# tarball_sha256 (the verified digest of the downloaded release tarball), and
+# installed_at. Doctor checks schema/completeness, the 64-hex digest shape,
+# and consistency with the host Engine stamp, .promptkit/VERSION when present,
+# and the PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pin when set; only the pin is an
+# independent archive cross-check, because a tarball cannot carry its own
+# digest. It NEVER claims tarball_sha256 proves the extracted .promptkit/ files
+# on disk are unmodified: installed-tree drift stays unmeasured and every
+# verdict wording says so. Manifest asset_sha256 (consumer project release
+# artifact) is a separate signal, consumed only under -Release.
+$script:engineIdStatus = ''
+$script:engineIdVersion = ''
+$script:engineIdTag = ''
+$script:engineIdSha = ''
+
+function Read-EngineIdentity {
+    # Sets the $script:engineId* globals. Pure local file read: no network, no
+    # writes. Mirrors the bash twin's targeted string reader so verdicts match
+    # in every mode (normal, -Release, -Json).
+    $script:engineIdStatus = ''
+    $script:engineIdVersion = ''
+    $script:engineIdTag = ''
+    $script:engineIdSha = ''
+    $rec = Join-Path $engineDir 'engine.json'
+    if (-not (Test-Path -LiteralPath $rec)) {
+        $script:engineIdStatus = 'missing'
+        return
+    }
+    try {
+        $item = Get-Item -LiteralPath $rec -Force -ErrorAction Stop
+        if ($item.LinkType -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or $item.PSIsContainer) {
+            $script:engineIdStatus = 'incomplete'
+            return
+        }
+        if (-not (Test-FileReadable $rec)) {
+            $script:engineIdStatus = 'incomplete'
+            return
+        }
+        $raw = [IO.File]::ReadAllText($rec)
+    } catch {
+        $script:engineIdStatus = 'incomplete'
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    $ver = ''
+    $chan = ''
+    $tag = ''
+    $sha = ''
+    $at = ''
+    $m = [regex]::Match($raw, '"version"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $ver = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"channel"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $chan = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"release_tag"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $tag = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"tarball_sha256"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $sha = $m.Groups[1].Value }
+    $m = [regex]::Match($raw, '"installed_at"\s*:\s*"([^"]*)"')
+    if ($m.Success) { $at = $m.Groups[1].Value }
+    $script:engineIdVersion = $ver
+    $script:engineIdTag = $tag
+    $script:engineIdSha = $sha
+    # Syntax gate before the field checks: regex extraction can pull all five
+    # fields out of syntactically broken JSON, which must still be INCOMPLETE.
+    # ConvertFrom-Json is too lenient for twins parity (it accepts trailing
+    # commas and a leading BOM, which the bash gate rejects), so parse strictly
+    # with System.Text.Json. ReadAllText strips a UTF-8 preamble by itself, so
+    # the BOM is detected on the raw bytes to match the bash framing check.
+    try {
+        $engineIdBytes = [IO.File]::ReadAllBytes($rec)
+    } catch {
+        $script:engineIdStatus = 'incomplete'
+        return
+    }
+    if ($engineIdBytes.Length -ge 3 -and $engineIdBytes[0] -eq 0xEF -and $engineIdBytes[1] -eq 0xBB -and $engineIdBytes[2] -eq 0xBF) {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    try {
+        $engineIdDoc = [System.Text.Json.JsonDocument]::Parse($raw)
+        try {
+            if ($engineIdDoc.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                $script:engineIdStatus = 'malformed'
+                return
+            }
+        } finally {
+            $engineIdDoc.Dispose()
+        }
+    } catch {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    if ([string]::IsNullOrEmpty($ver) -or [string]::IsNullOrEmpty($chan) -or [string]::IsNullOrEmpty($tag) -or [string]::IsNullOrEmpty($sha) -or [string]::IsNullOrEmpty($at) -or
+        $sha -notmatch '^[0-9a-f]{64}$' -or $chan -cne 'courier' -or $tag -cne "v$ver") {
+        $script:engineIdStatus = 'malformed'
+        return
+    }
+    # External pin: the only independent archive cross-check. A release tarball
+    # cannot carry its own SHA-256, so the recorded digest is trusted as
+    # install-time provenance unless a caller supplies the expected digest. A
+    # mismatch is DIVERGED, never OK.
+    if (-not [string]::IsNullOrEmpty($env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) -and $sha -cne $env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) {
+        $script:engineIdStatus = 'mismatched'
+        return
+    }
+    if (-not [string]::IsNullOrEmpty($stampVer) -and $stampVer.StartsWith('v') -and $stampVer -cne $tag) {
+        $script:engineIdStatus = 'mismatched'
+        return
+    }
+    # Extended cross-check when the extracted tree ships .promptkit/VERSION
+    # (first token is the version, optionally prefixed with v; a short sha may
+    # follow). The record must agree with the tree it describes, which catches
+    # a stale or hand-edited record. It is still not an archive check: both
+    # files are local and neither measures extracted-file drift.
+    $verFile = Join-Path $engineDir 'VERSION'
+    if (Test-Path -LiteralPath $verFile -PathType Leaf) {
+        try {
+            $verItem = Get-Item -LiteralPath $verFile -Force -ErrorAction Stop
+            if (-not $verItem.LinkType -and -not $verItem.PSIsContainer -and (Test-FileReadable $verFile)) {
+                $verRaw = ''
+                foreach ($verLine in [IO.File]::ReadAllLines($verFile)) {
+                    if (-not [string]::IsNullOrWhiteSpace($verLine)) { $verRaw = $verLine.Trim(); break }
+                }
+                $verToken = ($verRaw -split '\s+')[0]
+                if ($verToken.StartsWith('v')) { $verToken = $verToken.Substring(1) }
+                if (-not [string]::IsNullOrEmpty($verToken) -and $verToken -cne $ver) {
+                    $script:engineIdStatus = 'mismatched'
+                    return
+                }
+            }
+        } catch {
+            # An unreadable VERSION is not itself an identity failure; the
+            # record checks above already passed.
+        }
+    }
+    $script:engineIdStatus = 'ok'
+}
+
+function Check-EngineIdentity {
+    # Only courier installs carry engine.json. Git installs keep the version
+    # row's git drift verdict; no extra row is emitted for them.
+    if (-not $script:courierInstall) { return }
+    Read-EngineIdentity
+    switch ($script:engineIdStatus) {
+        'ok' {
+            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (recorded install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
+        }
+        'missing' {
+            Emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'
+        }
+        'malformed' {
+            $dispVer = if ([string]::IsNullOrEmpty($script:engineIdVersion)) { '<missing>' } else { $script:engineIdVersion }
+            $dispSha = if ([string]::IsNullOrEmpty($script:engineIdSha)) { '<missing>' } else { $script:engineIdSha }
+            Emit 'engine-identity' 'INCOMPLETE' "courier identity record malformed (version '$dispVer', tarball_sha256 '$dispSha'): archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+        'mismatched' {
+            Emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version $($script:engineIdVersion) release_tag $($script:engineIdTag) tarball_sha256 $($script:engineIdSha) disagrees with the installed stamp, .promptkit/VERSION, or PK_DOCTOR_ENGINE_ID_EXPECTED_SHA; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+        default {
+            Emit 'engine-identity' 'INCOMPLETE' 'courier identity record unreadable: archive provenance unverified' 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+        }
+    }
+}
+
 function Check-Version {
     if (-not (Test-Path -LiteralPath (Join-Path $engineDir '.git'))) {
         $script:courierInstall = $true
@@ -895,7 +1079,11 @@ function Check-Version {
         if ($Release) {
             $assetCheck = Test-LocalManifestAssetHash
             if ($assetCheck.Verified) {
-                Emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "no .git in engine dir (courier install); git drift is unmeasured, but local release asset $($assetCheck.AssetPath) matches manifest asset_sha256" 'Git version drift cannot be measured on a courier install; verify releases via manifest and asset SHA-256'
+                # Issue #901 wording clarity: manifest-hash-verified checks the
+                # CONSUMER PROJECT's release artifact (asset_sha256 in the
+                # project's release manifest). It is not engine provenance;
+                # the engine identity is the engine-identity row above.
+                Emit 'version' 'SKIP(not-a-git-install: manifest-hash-verified)' "no .git in engine dir (courier install); git drift is unmeasured, but local release asset $($assetCheck.AssetPath) matches manifest asset_sha256 (consumer release asset verified; engine archive provenance is reported separately in the engine-identity row)" 'Git version drift cannot be measured on a courier install; verify consumer releases via manifest and asset SHA-256 (not engine provenance)'
             } else {
                 Emit 'version' 'PARTIAL(not-a-git-install)' "no .git in engine dir (courier install); git drift is unmeasured and no local manifest asset hash was verified ($($assetCheck.Reason))" 'Provide the local release asset matching docs/releases/<version>.json asset_path/asset_sha256 or run from a git checkout'
             }
@@ -1053,6 +1241,7 @@ function Check-BranchFreshness {
 }
 
 Check-Version
+Check-EngineIdentity
 
 Check-BranchFreshness
 
