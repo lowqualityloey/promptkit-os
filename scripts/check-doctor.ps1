@@ -898,9 +898,11 @@ function Test-LocalManifestAssetHash {
 # at install and --update time. It carries version, channel, release_tag,
 # tarball_sha256 (the verified digest of the downloaded release tarball), and
 # installed_at. Doctor checks schema/completeness, the 64-hex digest shape,
-# and consistency between version, release_tag, and the host Engine stamp when
-# one exists. It NEVER claims tarball_sha256 proves the extracted .promptkit/
-# files on disk are unmodified: installed-tree drift stays unmeasured and every
+# and consistency with the host Engine stamp, .promptkit/VERSION when present,
+# and the PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pin when set; only the pin is an
+# independent archive cross-check, because a tarball cannot carry its own
+# digest. It NEVER claims tarball_sha256 proves the extracted .promptkit/ files
+# on disk are unmodified: installed-tree drift stays unmeasured and every
 # verdict wording says so. Manifest asset_sha256 (consumer project release
 # artifact) is a separate signal, consumed only under -Release.
 $script:engineIdStatus = ''
@@ -1041,7 +1043,7 @@ function Check-EngineIdentity {
     Read-EngineIdentity
     switch ($script:engineIdStatus) {
         'ok' {
-            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
+            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (recorded install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
         }
         'missing' {
             Emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'

@@ -1162,10 +1162,12 @@ resolve_upstream() {
 # at install and --update time. It carries version, channel, release_tag,
 # tarball_sha256 (the verified digest of the downloaded release tarball), and
 # installed_at. Doctor checks schema/completeness, the 64-hex digest shape,
-# and consistency between version, release_tag, and the host Engine stamp when
-# one exists. It NEVER claims tarball_sha256 proves the extracted .promptkit/
-# files on disk are unmodified: installed-tree drift stays unmeasured and every
-# verdict wording says so. Manifest asset_sha256 (consumer project release
+# and consistency with the host Engine stamp, .promptkit/VERSION when present,
+# and the ENGINE_ID_EXPECTED_SHA pin when set; only the pin is an independent
+# archive cross-check, because a tarball cannot carry its own digest. It NEVER
+# claims tarball_sha256 proves the extracted .promptkit/ files on disk are
+# unmodified: installed-tree drift stays unmeasured and every verdict wording
+# says so. Manifest asset_sha256 (consumer project release
 # artifact) is a separate signal, consumed only under --release.
 # JSON syntax gate for engine.json. Targeted field extraction is not JSON
 # validation: a record that carries all five fields but has a missing closing
@@ -1330,7 +1332,7 @@ check_engine_identity() {
     read_engine_identity
     case "$ENGINE_ID_STATUS" in
         ok)
-            emit 'engine-identity' 'OK' "courier archive provenance: version $ENGINE_ID_VERSION, release_tag $ENGINE_ID_TAG, tarball_sha256 $ENGINE_ID_SHA (install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
+            emit 'engine-identity' 'OK' "courier archive provenance: version $ENGINE_ID_VERSION, release_tag $ENGINE_ID_TAG, tarball_sha256 $ENGINE_ID_SHA (recorded install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
             ;;
         missing)
             emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'

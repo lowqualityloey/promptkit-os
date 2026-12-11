@@ -2779,8 +2779,8 @@ EOF
   "release_tag": "v1.2.3",
   "tarball_sha256": "$good_sha",
   "installed_at": "2026-12-10T00:00:00.000Z",
-  "extra": [1, 2]
-]
+  "extra": {"a": 1]
+}
 EOF
     PK_DOCTOR_JSON_PARSER=none run_doctor "$root"
     want_status 1
