@@ -9,10 +9,16 @@
 # install (no engine .git), doctor also reads the installer-owned
 # .promptkit/engine.json record and reports its exact version and
 # tarball_sha256, or clearly reports missing/malformed/mismatched identity.
-# The record is archive provenance only (which release tarball was installed);
-# it does not prove the extracted files on disk are unchanged, and this wording
-# says so. It is a different signal from manifest asset_sha256, which verifies
-# the consumer project's own release artifact under -Release. Zero network
+# tarball_sha256 is recorded install-time archive provenance: a release tarball
+# cannot carry its own digest, so an offline doctor run cannot independently
+# verify it without an external pin. OK therefore means the record is readable,
+# complete, syntactically valid, and internally consistent with
+# .promptkit/VERSION (when that file exists) and the host Engine stamp. Only
+# PK_DOCTOR_ENGINE_ID_EXPECTED_SHA turns the row into an independent archive
+# cross-check (mismatch => DIVERGED); the record does not prove the extracted
+# files on disk are unchanged, and this wording says so. It is a different
+# signal from manifest asset_sha256, which verifies the consumer project's own
+# release artifact under -Release. Zero network
 # calls: the record is a local file read in every mode. Read-only by default: it
 # never stages, commits, edits, or runs an upgrade. The only permitted write is
 # -Fix (never combined with -Release), which re-emits a MISSING managed
@@ -987,10 +993,10 @@ function Read-EngineIdentity {
         $script:engineIdStatus = 'malformed'
         return
     }
-    # Reserved cross-check hook (manifest pin / courier pin): a mismatch
-    # between the record and another provenance source is a DIVERGED verdict.
-    # No second source is consulted in normal mode, so this stays unset; the
-    # seam exists so a future pin check reuses this one verdict path.
+    # External pin: the only independent archive cross-check. A release tarball
+    # cannot carry its own SHA-256, so the recorded digest is trusted as
+    # install-time provenance unless a caller supplies the expected digest. A
+    # mismatch is DIVERGED, never OK.
     if (-not [string]::IsNullOrEmpty($env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) -and $sha -cne $env:PK_DOCTOR_ENGINE_ID_EXPECTED_SHA) {
         $script:engineIdStatus = 'mismatched'
         return
@@ -998,6 +1004,32 @@ function Read-EngineIdentity {
     if (-not [string]::IsNullOrEmpty($stampVer) -and $stampVer.StartsWith('v') -and $stampVer -cne $tag) {
         $script:engineIdStatus = 'mismatched'
         return
+    }
+    # Extended cross-check when the extracted tree ships .promptkit/VERSION
+    # (first token is the version, optionally prefixed with v; a short sha may
+    # follow). The record must agree with the tree it describes, which catches
+    # a stale or hand-edited record. It is still not an archive check: both
+    # files are local and neither measures extracted-file drift.
+    $verFile = Join-Path $engineDir 'VERSION'
+    if (Test-Path -LiteralPath $verFile -PathType Leaf) {
+        try {
+            $verItem = Get-Item -LiteralPath $verFile -Force -ErrorAction Stop
+            if (-not $verItem.LinkType -and -not $verItem.PSIsContainer -and (Test-FileReadable $verFile)) {
+                $verRaw = ''
+                foreach ($verLine in [IO.File]::ReadAllLines($verFile)) {
+                    if (-not [string]::IsNullOrWhiteSpace($verLine)) { $verRaw = $verLine.Trim(); break }
+                }
+                $verToken = ($verRaw -split '\s+')[0]
+                if ($verToken.StartsWith('v')) { $verToken = $verToken.Substring(1) }
+                if (-not [string]::IsNullOrEmpty($verToken) -and $verToken -cne $ver) {
+                    $script:engineIdStatus = 'mismatched'
+                    return
+                }
+            }
+        } catch {
+            # An unreadable VERSION is not itself an identity failure; the
+            # record checks above already passed.
+        }
     }
     $script:engineIdStatus = 'ok'
 }
@@ -1009,7 +1041,7 @@ function Check-EngineIdentity {
     Read-EngineIdentity
     switch ($script:engineIdStatus) {
         'ok' {
-            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (which release tarball was installed; extracted-file drift inside .promptkit is unmeasured)" '-'
+            Emit 'engine-identity' 'OK' "courier archive provenance: version $($script:engineIdVersion), release_tag $($script:engineIdTag), tarball_sha256 $($script:engineIdSha) (install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless PK_DOCTOR_ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
         }
         'missing' {
             Emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'
@@ -1020,7 +1052,7 @@ function Check-EngineIdentity {
             Emit 'engine-identity' 'INCOMPLETE' "courier identity record malformed (version '$dispVer', tarball_sha256 '$dispSha'): archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
         }
         'mismatched' {
-            Emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version $($script:engineIdVersion) release_tag $($script:engineIdTag) tarball_sha256 $($script:engineIdSha) disagrees with the installed stamp; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+            Emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version $($script:engineIdVersion) release_tag $($script:engineIdTag) tarball_sha256 $($script:engineIdSha) disagrees with the installed stamp, .promptkit/VERSION, or PK_DOCTOR_ENGINE_ID_EXPECTED_SHA; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
         }
         default {
             Emit 'engine-identity' 'INCOMPLETE' 'courier identity record unreadable: archive provenance unverified' 'Reinstall or update with the courier to rewrite .promptkit/engine.json'

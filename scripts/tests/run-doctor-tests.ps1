@@ -2685,6 +2685,8 @@ try {
     Want-Contains "engine-identity`tOK`t"
     Want-Contains 'version 1.2.3'
     Want-Contains "tarball_sha256 $goodShaR26"
+    Want-Contains 'a tarball cannot carry its own hash'
+    Want-Contains 'PK_DOCTOR_ENGINE_ID_EXPECTED_SHA'
     Want-Contains 'extracted-file drift inside .promptkit is unmeasured'
     Want-Contains "version`tSKIP(not-a-git-install)`t"
 
@@ -2769,7 +2771,22 @@ try {
     Invoke-Doctor -Root $fxR26.Root -EnvOverrides @{ PK_DOCTOR_ENGINE_ID_EXPECTED_SHA = ('b' * 64) }
     Want-Status 1
     Want-Contains "engine-identity`tDIVERGED`t"
-    Report-Scenario 'R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered; provenance-only wording'
+
+    # (i) engine VERSION cross-check: when .promptkit/VERSION exists, its
+    # first token (optional leading v, optional trailing short sha) must agree
+    # with engine.json.version, so a stale or hand-edited record cannot say OK.
+    [IO.File]::WriteAllText($recPathR26, $recJsonR26, $utf8)
+    $verFileR26 = Join-Path $fxR26.Root '.promptkit/VERSION'
+    [IO.File]::WriteAllText($verFileR26, "v1.2.3 (deadbee)`n", $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 0
+    Want-Contains "engine-identity`tOK`t"
+    [IO.File]::WriteAllText($verFileR26, "v9.9.9 (deadbee)`n", $utf8)
+    Invoke-Doctor -Root $fxR26.Root
+    Want-Status 1
+    Want-Contains "engine-identity`tDIVERGED`t"
+    Remove-Item -LiteralPath $verFileR26 -Force
+    Report-Scenario 'R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered/VERSION; provenance-only wording'
     }
 
 } finally {

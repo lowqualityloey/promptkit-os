@@ -10,11 +10,17 @@
 # Issue #901: on a courier install (no engine .git), doctor also reads the
 # installer-owned .promptkit/engine.json record and reports its exact version
 # and tarball_sha256, or clearly reports missing/malformed/mismatched identity.
-# The record is archive provenance only (which release tarball was installed);
-# it does not prove the extracted files on disk are unchanged, and this
-# wording says so. It is a different signal from manifest asset_sha256, which
-# verifies the consumer project's own release artifact under --release.
-# Zero network calls: the record is a local file read in every mode.
+# tarball_sha256 is recorded install-time archive provenance: a release tarball
+# cannot carry its own digest, so an offline doctor run cannot independently
+# verify it without an external pin. OK therefore means the record is readable,
+# complete, syntactically valid, and internally consistent with
+# .promptkit/VERSION (when that file exists) and the host Engine stamp. Only
+# ENGINE_ID_EXPECTED_SHA turns the row into an independent archive cross-check
+# (mismatch => DIVERGED); the record does not prove the extracted files on disk
+# are unchanged, and this wording says so. It is a different signal from
+# manifest asset_sha256, which verifies the consumer project's own release
+# artifact under --release. Zero network calls: the record is a local file read
+# in every mode.
 #
 # --release --offline (issue #899) runs every local release surface
 # (release-local, release-tag, release-assets) without invoking `gh`. The
@@ -1164,9 +1170,11 @@ resolve_upstream() {
 # JSON syntax gate for engine.json. Targeted field extraction is not JSON
 # validation: a record that carries all five fields but has a missing closing
 # brace or trailing garbage must fail closed exactly like the PowerShell twin's
-# ConvertFrom-Json. Framing and string-aware brace balance are checked with awk
-# so the normal-mode zero-dependency contract holds; when jq, python3, or node is
-# present the whole document must also parse as one JSON object.
+# strict System.Text.Json parse. Framing and string-aware delimiter matching are
+# checked with awk so the normal-mode zero-dependency contract holds; when jq,
+# python3, or node is present the whole document must also parse as one JSON
+# object. The gate keeps an opener/closer stack, not a bare depth counter, so
+# mismatched delimiters such as [..} or {..] fail even with no parser installed.
 engine_identity_syntax_ok() {
     local raw="$1" saved_parser="${JSON_PARSER:-}" ok=1
     printf '%s' "$raw" | awk '
@@ -1192,10 +1200,17 @@ engine_identity_syntax_ok() {
                     pend_comma = 0
                 }
                 if (c == "\"") { instr = 1; continue }
-                if (c == "{" || c == "[") { depth++; continue }
+                # Delimiter stack: each opener records the closer it needs, so
+                # [..} or {..] is rejected instead of merely keeping the depth
+                # balanced. This is the parserless JSON contract.
+                if (c == "{" || c == "[") {
+                    depth++
+                    stack[depth] = (c == "{") ? "}" : "]"
+                    continue
+                }
                 if (c == "}" || c == "]") {
+                    if (depth == 0 || stack[depth] != c) { exit 1 }
                     depth--
-                    if (depth < 0) { exit 1 }
                     if (depth == 0 && endpos == 0) { endpos = i }
                     continue
                 }
@@ -1275,10 +1290,10 @@ read_engine_identity() {
         ENGINE_ID_STATUS="malformed"
         return 0
     fi
-    # Reserved cross-check hook (manifest pin / courier pin): a mismatch
-    # between the record and another provenance source is a DIVERGED verdict.
-    # No second source is consulted in normal mode, so this stays empty; the
-    # seam exists so a future pin check reuses this one verdict path.
+    # External pin: the only independent archive cross-check. A release tarball
+    # cannot carry its own SHA-256, so the recorded digest is trusted as
+    # install-time provenance unless a caller supplies the expected digest. A
+    # mismatch is DIVERGED, never OK.
     if [[ -n "${ENGINE_ID_EXPECTED_SHA:-}" && "$sha" != "$ENGINE_ID_EXPECTED_SHA" ]]; then
         ENGINE_ID_STATUS="mismatched"
         return 0
@@ -1286,6 +1301,21 @@ read_engine_identity() {
     if [[ -n "$stamp_ver" && "$stamp_ver" == v* && "$stamp_ver" != "$tag" ]]; then
         ENGINE_ID_STATUS="mismatched"
         return 0
+    fi
+    # Extended cross-check when the extracted tree ships .promptkit/VERSION
+    # (first token is the version, optionally prefixed with v; a short sha may
+    # follow). The record must agree with the tree it describes, which catches
+    # a stale or hand-edited record. It is still not an archive check: both
+    # files are local and neither measures extracted-file drift.
+    local vfile="$engine_dir/VERSION" vtok=""
+    if [[ -f "$vfile" && ! -L "$vfile" && -r "$vfile" ]]; then
+        vtok="$(awk 'NF { sub(/\r$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$vfile" 2>/dev/null || true)"
+        vtok="${vtok%%[[:space:]]*}"
+        vtok="${vtok#v}"
+        if [[ -n "$vtok" && "$vtok" != "$ENGINE_ID_VERSION" ]]; then
+            ENGINE_ID_STATUS="mismatched"
+            return 0
+        fi
     fi
     ENGINE_ID_STATUS="ok"
     return 0
@@ -1300,7 +1330,7 @@ check_engine_identity() {
     read_engine_identity
     case "$ENGINE_ID_STATUS" in
         ok)
-            emit 'engine-identity' 'OK' "courier archive provenance: version $ENGINE_ID_VERSION, release_tag $ENGINE_ID_TAG, tarball_sha256 $ENGINE_ID_SHA (which release tarball was installed; extracted-file drift inside .promptkit is unmeasured)" '-'
+            emit 'engine-identity' 'OK' "courier archive provenance: version $ENGINE_ID_VERSION, release_tag $ENGINE_ID_TAG, tarball_sha256 $ENGINE_ID_SHA (install-time digest of the verified release tarball; a tarball cannot carry its own hash, so OK is not an independent archive check unless ENGINE_ID_EXPECTED_SHA pins it; extracted-file drift inside .promptkit is unmeasured)" '-'
             ;;
         missing)
             emit 'engine-identity' 'MISSING' 'courier install (.promptkit/engine.json absent): archive provenance unmeasured; tarball identity unknown' 'Reinstall or update with the courier (npx promptkit-os@latest --update) to write .promptkit/engine.json'
@@ -1309,7 +1339,7 @@ check_engine_identity() {
             emit 'engine-identity' 'INCOMPLETE' "courier identity record malformed (version '${ENGINE_ID_VERSION:-<missing>}', tarball_sha256 '${ENGINE_ID_SHA:-<missing>}'): archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
             ;;
         mismatched)
-            emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version ${ENGINE_ID_VERSION:-<missing>} release_tag ${ENGINE_ID_TAG:-<missing>} tarball_sha256 ${ENGINE_ID_SHA:-<missing>} disagrees with the installed stamp; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
+            emit 'engine-identity' 'DIVERGED' "courier identity mismatch: engine.json version ${ENGINE_ID_VERSION:-<missing>} release_tag ${ENGINE_ID_TAG:-<missing>} tarball_sha256 ${ENGINE_ID_SHA:-<missing>} disagrees with the installed stamp, .promptkit/VERSION, or ENGINE_ID_EXPECTED_SHA; archive provenance unverified" 'Reinstall or update with the courier to rewrite .promptkit/engine.json'
             ;;
         *)
             emit 'engine-identity' 'INCOMPLETE' 'courier identity record unreadable: archive provenance unverified' 'Reinstall or update with the courier to rewrite .promptkit/engine.json'

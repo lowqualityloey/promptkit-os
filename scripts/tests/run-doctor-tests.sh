@@ -2649,6 +2649,8 @@ r26() {
     want_contains $'engine-identity\tOK\t'
     want_contains "version 1.2.3"
     want_contains "tarball_sha256 $good_sha"
+    want_contains 'a tarball cannot carry its own hash'
+    want_contains 'ENGINE_ID_EXPECTED_SHA'
     want_contains 'extracted-file drift inside .promptkit is unmeasured'
     want_contains $'version\tSKIP(not-a-git-install)\t'
 
@@ -2709,6 +2711,14 @@ r26() {
     want_status 1
     want_contains $'engine-identity\tINCOMPLETE\t'
 
+    # (e5) a leading UTF-8 BOM is invalid JSON in both twins.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    { printf '\357\273\277'; cat "$root/.promptkit/engine.json"; } > "$root/.promptkit/engine.json.tmp"
+    mv "$root/.promptkit/engine.json.tmp" "$root/.promptkit/engine.json"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+
     # (f) malformed identity (short digest): INCOMPLETE naming the bad digest.
     write_engine_identity "$root" 1.2.3 "abc123"
     run_doctor "$root"
@@ -2731,6 +2741,50 @@ r26() {
     ENGINE_ID_EXPECTED_SHA="$(printf 'b%.0s' $(seq 64))" run_doctor "$root"
     want_status 1
     want_contains $'engine-identity\tDIVERGED\t'
+
+    # (i) engine VERSION cross-check: when .promptkit/VERSION exists, its
+    # first token (optional leading v, optional trailing short sha) must agree
+    # with engine.json.version, so a stale or hand-edited record cannot say OK.
+    write_engine_identity "$root" 1.2.3 "$good_sha"
+    printf 'v1.2.3 (deadbee)\n' > "$root/.promptkit/VERSION"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'engine-identity\tOK\t'
+    printf 'v9.9.9 (deadbee)\n' > "$root/.promptkit/VERSION"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tDIVERGED\t'
+    rm -f "$root/.promptkit/VERSION"
+
+    # (j) mismatched nested delimiters with all five fields present must fail
+    # closed with no JSON parser installed: a bare depth counter returns to
+    # zero for [..} and {..], so the awk gate keeps an opener/closer stack.
+    cat > "$root/.promptkit/engine.json" <<EOF
+{
+  "version": "1.2.3",
+  "channel": "courier",
+  "release_tag": "v1.2.3",
+  "tarball_sha256": "$good_sha",
+  "installed_at": "2026-12-10T00:00:00.000Z",
+  "extra": [1, 2}
+}
+EOF
+    PK_DOCTOR_JSON_PARSER=none run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
+    cat > "$root/.promptkit/engine.json" <<EOF
+{
+  "version": "1.2.3",
+  "channel": "courier",
+  "release_tag": "v1.2.3",
+  "tarball_sha256": "$good_sha",
+  "installed_at": "2026-12-10T00:00:00.000Z",
+  "extra": [1, 2]
+]
+EOF
+    PK_DOCTOR_JSON_PARSER=none run_doctor "$root"
+    want_status 1
+    want_contains $'engine-identity\tINCOMPLETE\t'
 }
 
 r20() {
