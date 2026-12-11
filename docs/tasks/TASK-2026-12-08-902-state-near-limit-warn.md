@@ -113,18 +113,18 @@
 
 ## Phase 2 Verification
 - **Planned gates**: `doctor suites (both shells); behavioral contract suites (both shells); validate-references --strict; validate-execution-control --root . --strict --authorization-baseline origin/main; scan-staged-secrets; check-changelog-entry; shellcheck -S warning; lint-powershell; git diff --check; measurement gates.`
-- **Results**: `Recorded in Verification Evidence below after the gate sweep.`
+- **Results**: `Bash doctor suite 125 passed / 0 failed / 0 skipped (W1-W15 green). PowerShell doctor suite 126 passed / 0 failed / 0 skipped across the four shards: shard 1 24/0, shard 2 30/0, shard 3 44/0 after the line-padding fix, and shard 4 28/0 (W14 and R24 green). Shard 4 was run under Windows pwsh because the WSL host's release-local stage alone takes 9-12s, which pushes the pre-existing total-run R24 bound over 15s; the test assertions were not changed. Bash behavioral 1235/0 and PowerShell behavioral 1235/0. validate-references --strict exit 0; validate-execution-control --strict --authorization-baseline origin/main VALID|RECORDS=119; scan-staged-secrets exit 0; check-changelog-entry PASS; git diff --check clean; shellcheck -S warning clean on the non-test scripts CI scans; lint-powershell 0 findings across 91 scripts; measure-tokens, measure-per-task-tokens, measure-turbo-overhead, and measure-ceremony-overhead --strict PASS in both shells. docs/BENCHMARKS.md is restated at b26bc3f.`
 
 ## Execution-Control Evidence
-- **Verification Evidence**: `Pending local gate sweep.`
+- **Verification Evidence**: `Local gate sweep green on the b26bc3f tree: Bash doctor 125/0/0; PowerShell doctor 126/0/0 across shards 1-4 (shard 4 under Windows pwsh; WSL release-local wall time, not logic, pushes the pre-existing R24 bound); Bash and PowerShell behavioral 1235/0 each; references, execution-control (119 records), staged secrets, changelog, diff-check, shellcheck, PSScriptAnalyzer, and all four measurement gates pass. docs/BENCHMARKS.md is restated at b26bc3f (full set 142,534; pk:ship 21,541/20,598; Turbo 24,174-43,332; L3 ceremony 14,313 / band 15,292-19,793; core-six 38,387; release checklist 4,161).`
 - **CI Evidence**: `Pending push and PR CI.`
 - **Review Evidence**: `Pending human review; no reviewer findings yet.`
-- **Commit Evidence**: `Pending commit.`
+- **Commit Evidence**: `b26bc3f (implementation, tests, docs, CHANGELOG, Task Record, ceremony rebaseline) + the follow-up BENCHMARKS/record commit on feat/902-state-near-limit-warn, explicit paths, no AI attribution trailer.`
 - **Pull Request Evidence**: `Pending PR.`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Pending (gate sweep).`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete (all local gates green).`
 - **Changed-File Summary**: `16 files: both doctor twins, both doctor suites, both behavioral-contract suites, both ceremony-measurement twins, doctor/ship/checkpoint/checklist docs, CHANGELOG, BENCHMARKS, the merged #901 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
 - **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-11. Completion decision is recorded after the gate sweep, push, PR, and 12/12 CI confirmation.`
