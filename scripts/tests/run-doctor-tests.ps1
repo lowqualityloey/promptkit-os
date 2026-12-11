@@ -385,6 +385,47 @@ function New-HealthyKit {
     return $dir
 }
 
+# --- Issue #902: shared near-guard fixture helpers -----------------------
+function Add-StateGuard {
+    param([string]$Dir, [string]$Line)
+    [IO.File]::AppendAllText((Join-Path $Dir 'PROMPTKIT.md'), "$Line`n", $utf8)
+}
+
+function Pad-StateToLines {
+    param([string]$Path, [int]$Target)
+    # Every appended filler line ends with a newline, so match the doctor's
+    # newline-based line count directly. ReadAllLines() and the base file's
+    # unterminated last line each count one extra line and would overshoot.
+    $text = [IO.File]::ReadAllText($Path)
+    $current = ([regex]::Matches($text, "`n")).Count
+    while ($current -lt $Target) {
+        [IO.File]::AppendAllText($Path, "- filler row`n", $utf8)
+        $current++
+    }
+}
+
+# One long filler line makes (bytes + 2) / 4 equal the target token count
+# exactly while the line count stays far below 90% of the 500-line guard.
+function Pad-StateToTokens {
+    param([string]$Path, [int]$TargetTokens)
+    $targetBytes = [int64]$TargetTokens * 4 - 2
+    $current = [int64](Get-Item -LiteralPath $Path -Force).Length
+    if ($current -ge $targetBytes) {
+        throw "cannot pad $Path from $current bytes to $targetBytes bytes"
+    }
+    $pad = $targetBytes - $current - 1
+    $filler = if ($pad -gt 0) { [string]::new('x', [int]$pad) } else { '' }
+    [IO.File]::AppendAllText($Path, $filler + "`n", $utf8)
+}
+
+function Invoke-CommitFixture {
+    param([string]$Dir, [string]$Message)
+    Invoke-SetupGit $Dir @('config', 'user.name', 'Fixture')
+    Invoke-SetupGit $Dir @('config', 'user.email', 'fixture@example.invalid')
+    Invoke-SetupGit $Dir @('add', 'PROMPTKIT.md', 'docs')
+    Invoke-SetupGit $Dir @('commit', '-qm', $Message)
+}
+
 $script:SymlinkCapable = $false
 try {
     $probeRoot = Join-Path $tmp 'symlink-probe'
@@ -1677,6 +1718,197 @@ try {
     Want-Contains "state-freshness`tSKIP(guard off)"
     Report-Scenario 'S19 state-guard: off -> SKIP(guard off), exit 0'
 
+    # W1 (#902): 5,399/6,000 tokens (89%) stays below the WARN band -> OK.
+    Begin-Scenario
+    $rootW1 = New-HealthyKit 'w1' 'balanced'
+    Add-StateGuard $rootW1 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW1 'docs/STATE.md') 5399
+    Invoke-CommitFixture $rootW1 'w1 baseline'
+    Invoke-Doctor -Root $rootW1
+    Want-Status 0
+    Want-Contains "state-freshness`tOK"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W1 5,399/6,000 tokens (89%) -> OK, exit 0'
+
+    # W2 (#902): 5,400/6,000 tokens (90%) enters WARN with exact triplets.
+    Begin-Scenario
+    $rootW2 = New-HealthyKit 'w2' 'balanced'
+    Add-StateGuard $rootW2 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW2 'docs/STATE.md') 5400
+    Invoke-CommitFixture $rootW2 'w2 baseline'
+    Invoke-Doctor -Root $rootW2
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'tokens=5400 guard=6000 headroom=600'
+    Want-Contains 'pk:checkpoint'
+    Want-Contains 'advisory; only STALE blocks release closeout'
+    Report-Scenario 'W2 5,400/6,000 tokens (90%) -> WARN with exact triplets'
+
+    # W3 (#902): 5,940/6,000 tokens (99%) -> WARN, exit 0.
+    Begin-Scenario
+    $rootW3 = New-HealthyKit 'w3' 'balanced'
+    Add-StateGuard $rootW3 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW3 'docs/STATE.md') 5940
+    Invoke-CommitFixture $rootW3 'w3 baseline'
+    Invoke-Doctor -Root $rootW3
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'tokens=5940 guard=6000 headroom=60'
+    Report-Scenario 'W3 5,940/6,000 tokens (99%) -> WARN(near guard)'
+
+    # W4 (#902): exactly 6,000/6,000 tokens is WARN, never STALE; -Json
+    # carries the exact status string.
+    Begin-Scenario
+    $rootW4 = New-HealthyKit 'w4' 'balanced'
+    Add-StateGuard $rootW4 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW4 'docs/STATE.md') 6000
+    Invoke-CommitFixture $rootW4 'w4 baseline'
+    Invoke-Doctor -Root $rootW4
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'tokens=6000 guard=6000 headroom=0'
+    Want-NotContains 'STALE(bloat'
+    Invoke-Doctor -Root $rootW4 -ExtraArgs @('-Json')
+    Want-Status 0
+    $parsedW4 = $null
+    try { $parsedW4 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedW4 = $null }
+    $rowW4 = if ($null -ne $parsedW4) { @($parsedW4.checks | Where-Object { $_.scope -eq 'state-freshness' }) } else { @() }
+    Assert-Scenario ($rowW4.Count -eq 1 -and $rowW4[0].status -eq 'WARN(near guard)') '--json did not carry exact state-freshness status WARN(near guard)'
+    Report-Scenario 'W4 6,000/6,000 tokens (100%) -> WARN, headroom 0, not STALE'
+
+    # W5 (#902): 6,001/6,000 tokens preserves the blocking STALE verdict.
+    Begin-Scenario
+    $rootW5 = New-HealthyKit 'w5' 'balanced'
+    Add-StateGuard $rootW5 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW5 'docs/STATE.md') 6001
+    Invoke-CommitFixture $rootW5 'w5 baseline'
+    Invoke-Doctor -Root $rootW5
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    Want-Contains 'tokens 6001 > 6000'
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W5 6,001/6,000 tokens (101%) -> STALE(bloat: irreducible)'
+
+    # W6 (#902): 449/500 lines (89%) stays below the WARN band -> OK.
+    Begin-Scenario
+    $rootW6 = New-HealthyKit 'w6' 'balanced'
+    Pad-StateToLines (Join-Path $rootW6 'docs/STATE.md') 449
+    Invoke-CommitFixture $rootW6 'w6 baseline'
+    Invoke-Doctor -Root $rootW6
+    Want-Status 0
+    Want-Contains "state-freshness`tOK"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W6 449/500 lines (89%) -> OK, exit 0'
+
+    # W7 (#902): 450/500 lines (90%) -> WARN with exact line triplets.
+    Begin-Scenario
+    $rootW7 = New-HealthyKit 'w7' 'balanced'
+    Pad-StateToLines (Join-Path $rootW7 'docs/STATE.md') 450
+    Invoke-CommitFixture $rootW7 'w7 baseline'
+    Invoke-Doctor -Root $rootW7
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'lines=450 guard=500 headroom=50'
+    Report-Scenario 'W7 450/500 lines (90%) -> WARN with exact triplets'
+
+    # W8 (#902): exactly 500/500 lines is WARN, never STALE.
+    Begin-Scenario
+    $rootW8 = New-HealthyKit 'w8' 'balanced'
+    Pad-StateToLines (Join-Path $rootW8 'docs/STATE.md') 500
+    Invoke-CommitFixture $rootW8 'w8 baseline'
+    Invoke-Doctor -Root $rootW8
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'lines=500 guard=500 headroom=0'
+    Want-NotContains 'STALE(bloat'
+    Report-Scenario 'W8 500/500 lines (100%) -> WARN, headroom 0, not STALE'
+
+    # W9 (#902): 501/500 lines preserves the blocking STALE verdict.
+    Begin-Scenario
+    $rootW9 = New-HealthyKit 'w9' 'balanced'
+    Pad-StateToLines (Join-Path $rootW9 'docs/STATE.md') 501
+    Invoke-CommitFixture $rootW9 'w9 baseline'
+    Invoke-Doctor -Root $rootW9
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    Want-Contains 'lines 501 > 500'
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W9 501/500 lines (101%) -> STALE(bloat: irreducible)'
+
+    # W10 (#902): 90%-100% with no commit history still WARNs and says so.
+    Begin-Scenario
+    $rootW10 = New-HealthyKit 'w10' 'balanced'
+    Add-StateGuard $rootW10 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW10 'docs/STATE.md') 5400
+    Invoke-Doctor -Root $rootW10
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    Want-Contains 'commit staleness unverified (git history unavailable)'
+    Report-Scenario 'W10 near guard without git history -> WARN, exit 0'
+
+    # W11 (#902): below 90% with no history keeps the existing SKIP.
+    Begin-Scenario
+    $rootW11 = New-HealthyKit 'w11' 'balanced'
+    Add-StateGuard $rootW11 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW11 'docs/STATE.md') 5399
+    Invoke-Doctor -Root $rootW11
+    Want-Status 0
+    Want-Contains "state-freshness`tSKIP(staleness unverified)"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W11 below 90% without history -> SKIP(staleness unverified)'
+
+    # W12 (#902): commit staleness outranks the near-band WARN -> STALE(+n).
+    Begin-Scenario
+    $rootW12 = New-HealthyKit 'w12' 'balanced'
+    Add-StateGuard $rootW12 'state-guard: lines=500 tokens=6000 commits=2'
+    Pad-StateToTokens (Join-Path $rootW12 'docs/STATE.md') 5400
+    Invoke-CommitFixture $rootW12 'w12 baseline'
+    for ($i = 1; $i -le 3; $i++) {
+        [IO.File]::AppendAllText((Join-Path $rootW12 'notes.txt'), "note $i`n", $utf8)
+        Invoke-SetupGit $rootW12 @('add', 'notes.txt')
+        Invoke-SetupGit $rootW12 @('commit', '-qm', "note $i")
+    }
+    Invoke-Doctor -Root $rootW12
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(+3)"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W12 near band + commit staleness -> STALE(+3)'
+
+    # W13 (#902): over-100% plus commit staleness keeps the bloat+count verdict.
+    Begin-Scenario
+    $rootW13 = New-HealthyKit 'w13' 'balanced'
+    Add-StateGuard $rootW13 'state-guard: lines=100 tokens=100000 commits=2'
+    Pad-StateToLines (Join-Path $rootW13 'docs/STATE.md') 101
+    Invoke-CommitFixture $rootW13 'w13 baseline'
+    for ($i = 1; $i -le 3; $i++) {
+        [IO.File]::AppendAllText((Join-Path $rootW13 'notes.txt'), "note $i`n", $utf8)
+        Invoke-SetupGit $rootW13 @('add', 'notes.txt')
+        Invoke-SetupGit $rootW13 @('commit', '-qm', "note $i")
+    }
+    Invoke-Doctor -Root $rootW13
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible+3)"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W13 over guard + commit staleness -> STALE(bloat: irreducible+3)'
+
+    # W15 (#902): both disablement spellings suppress the warning.
+    Begin-Scenario
+    $rootW15 = New-HealthyKit 'w15' 'balanced'
+    Add-StateGuard $rootW15 'state-guard: off'
+    Pad-StateToLines (Join-Path $rootW15 'docs/STATE.md') 450
+    Invoke-Doctor -Root $rootW15
+    Want-Status 0
+    Want-Contains "state-freshness`tSKIP(guard off)"
+    Want-NotContains 'WARN(near guard)'
+    $profileW15 = Join-Path $rootW15 'PROMPTKIT.md'
+    $profileTextW15 = [IO.File]::ReadAllText($profileW15)
+    [IO.File]::WriteAllText($profileW15, $profileTextW15.Replace('state-guard: off', 'state-guard: disabled'), $utf8)
+    Invoke-Doctor -Root $rootW15
+    Want-Status 0
+    Want-Contains "state-freshness`tSKIP(guard off)"
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W15 state-guard off and disabled -> SKIP(guard off), no warning'
+
     # N22: every installed host directive is audited, not just the first match.
     Begin-Scenario
     $rootN22 = New-HealthyKit 'n22' 'balanced'
@@ -2059,6 +2291,40 @@ try {
     Want-Contains 'manifest=MATCH package_version=MATCH git_tag=MATCH github_release=MATCH asset_hash=MATCH'
     Assert-Scenario ($snapBeforeR1 -eq $snapAfterR1) '-Release modified files in the project tree'
     Report-Scenario 'R1 clean release -> MATCH, exit 0, read-only'
+
+    # W14 (#902): WARN is advisory in normal, -Strict, and -Release (a healthy
+    # release fixture), passes through -Json, and never modifies STATE.md.
+    Begin-Scenario
+    $fxW14 = New-ReleaseKit 'w14'
+    Add-StateGuard $fxW14.Root 'state-guard: lines=500 tokens=6000 commits=25'
+    $stateW14 = Join-Path $fxW14.Root 'docs/STATE.md'
+    Pad-StateToLines $stateW14 450
+    $hashBeforeW14 = (Get-FileHash -LiteralPath $stateW14 -Algorithm SHA256).Hash
+    Invoke-Doctor -Root $fxW14.Root
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    $hashAfterW14 = (Get-FileHash -LiteralPath $stateW14 -Algorithm SHA256).Hash
+    Assert-Scenario ($hashBeforeW14 -eq $hashAfterW14) 'normal run modified docs/STATE.md'
+    Invoke-Doctor -Root $fxW14.Root -ExtraArgs @('-Strict')
+    Want-Status 0
+    Want-Contains "state-freshness`tWARN(near guard)"
+    $hashAfterW14 = (Get-FileHash -LiteralPath $stateW14 -Algorithm SHA256).Hash
+    Assert-Scenario ($hashBeforeW14 -eq $hashAfterW14) '-Strict run modified docs/STATE.md'
+    Invoke-Doctor -Root $fxW14.Root -ExtraArgs @('-Release') -EnvOverrides @{ PK_DOCTOR_GH_CMD = $fxW14.GhMock }
+    Want-Status 0
+    Want-Contains "release-consistency`tMATCH`t"
+    Want-Contains "state-freshness`tWARN(near guard)"
+    $hashAfterW14 = (Get-FileHash -LiteralPath $stateW14 -Algorithm SHA256).Hash
+    Assert-Scenario ($hashBeforeW14 -eq $hashAfterW14) '-Release run modified docs/STATE.md'
+    Invoke-Doctor -Root $fxW14.Root -ExtraArgs @('-Json')
+    Want-Status 0
+    $parsedW14 = $null
+    try { $parsedW14 = $script:OUT | ConvertFrom-Json -ErrorAction Stop } catch { $parsedW14 = $null }
+    $rowW14 = if ($null -ne $parsedW14) { @($parsedW14.checks | Where-Object { $_.scope -eq 'state-freshness' }) } else { @() }
+    Assert-Scenario ($rowW14.Count -eq 1 -and $rowW14[0].status -eq 'WARN(near guard)') '-Json did not carry exact state-freshness status WARN(near guard)'
+    $hashAfterW14 = (Get-FileHash -LiteralPath $stateW14 -Algorithm SHA256).Hash
+    Assert-Scenario ($hashBeforeW14 -eq $hashAfterW14) '-Json run modified docs/STATE.md'
+    Report-Scenario 'W14 WARN advisory in normal/strict/release/json, read-only SHA-256'
 
     # R2: clean release with -Release -Json -> valid JSON matching exact schema
     Begin-Scenario

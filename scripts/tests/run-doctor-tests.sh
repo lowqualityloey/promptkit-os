@@ -1247,6 +1247,300 @@ s19() {
     want_contains $'state-freshness\tSKIP(guard off)'
 }
 
+# --- Issue #902: advisory WARN(near guard) band --------------------------
+pad_state_to_lines() {
+    local file="$1" target="$2" cur
+    cur="$(awk 'END { print NR }' "$file")"
+    while [[ "$cur" -lt "$target" ]]; do
+        printf -- '- filler row\n' >> "$file"
+        cur=$((cur + 1))
+    done
+}
+
+# Pad with one long filler line so (bytes + 2) / 4 equals the target tokens
+# exactly, while keeping the line count far below 90% of the 500-line guard.
+pad_state_to_tokens() {
+    local file="$1" target_tokens="$2" target_bytes current pad
+    target_bytes=$((target_tokens * 4 - 2))
+    current="$(wc -c < "$file" | tr -d '[:space:]')"
+    if [[ ! "$current" =~ ^[0-9]+$ ]] || (( current >= target_bytes )); then
+        scenario_check 0 "cannot pad $file from $current bytes to $target_bytes bytes"
+        return 0
+    fi
+    pad=$((target_bytes - current - 1))
+    if (( pad > 0 )); then
+        head -c "$pad" /dev/zero | tr '\0' 'x' >> "$file"
+    fi
+    printf '\n' >> "$file"
+}
+
+commit_fixture() {
+    local root="$1" msg="$2"
+    git -C "$root" config user.name Fixture
+    git -C "$root" config user.email fixture@example.invalid
+    git -C "$root" add PROMPTKIT.md docs >/dev/null 2>&1
+    git -C "$root" commit -qm "$msg"
+}
+
+json_freshness_status() {
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+print(next(c["status"] for c in d["checks"] if c["scope"] == "state-freshness"))' 2>/dev/null || true
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -r '.checks[] | select(.scope == "state-freshness") | .status' 2>/dev/null || true
+    fi
+}
+
+# W1 (#902): 5,399/6,000 tokens (89%) stays below the WARN band -> OK.
+w1() {
+    local root
+    root="$(make_healthy w1 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5399
+    commit_fixture "$root" 'w1 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tOK'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W2 (#902): 5,400/6,000 tokens (90%) enters WARN with exact triplets.
+w2() {
+    local root
+    root="$(make_healthy w2 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5400
+    commit_fixture "$root" 'w2 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'tokens=5400 guard=6000 headroom=600'
+    want_contains 'pk:checkpoint'
+    want_contains 'advisory; only STALE blocks release closeout'
+}
+
+# W3 (#902): 5,940/6,000 tokens (99%) -> WARN, exit 0.
+w3() {
+    local root
+    root="$(make_healthy w3 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5940
+    commit_fixture "$root" 'w3 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'tokens=5940 guard=6000 headroom=60'
+}
+
+# W4 (#902): exactly 6,000/6,000 tokens (100%) is WARN, never STALE, and
+# --json carries the exact status string.
+w4() {
+    local root status_json
+    root="$(make_healthy w4 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 6000
+    commit_fixture "$root" 'w4 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'tokens=6000 guard=6000 headroom=0'
+    want_not_contains 'STALE(bloat'
+    run_doctor "$root" --json
+    want_status 0
+    status_json="$(json_freshness_status)"
+    if [[ -n "$status_json" ]]; then
+        scenario_check "$([[ "$status_json" == 'WARN(near guard)' ]] && printf 1 || printf 0)" "--json status was $status_json, expected WARN(near guard)"
+    else
+        want_contains 'WARN(near guard)'
+    fi
+}
+
+# W5 (#902): 6,001/6,000 tokens preserves the blocking STALE verdict.
+w5() {
+    local root
+    root="$(make_healthy w5 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 6001
+    commit_fixture "$root" 'w5 baseline'
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains 'tokens 6001 > 6000'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W6 (#902): 449/500 lines (89%) stays below the WARN band -> OK.
+w6() {
+    local root
+    root="$(make_healthy w6 balanced)"
+    pad_state_to_lines "$root/docs/STATE.md" 449
+    commit_fixture "$root" 'w6 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tOK'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W7 (#902): 450/500 lines (90%) -> WARN with exact line triplets.
+w7() {
+    local root
+    root="$(make_healthy w7 balanced)"
+    pad_state_to_lines "$root/docs/STATE.md" 450
+    commit_fixture "$root" 'w7 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'lines=450 guard=500 headroom=50'
+}
+
+# W8 (#902): exactly 500/500 lines is WARN, never STALE.
+w8() {
+    local root
+    root="$(make_healthy w8 balanced)"
+    pad_state_to_lines "$root/docs/STATE.md" 500
+    commit_fixture "$root" 'w8 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'lines=500 guard=500 headroom=0'
+    want_not_contains 'STALE(bloat'
+}
+
+# W9 (#902): 501/500 lines preserves the blocking STALE verdict.
+w9() {
+    local root
+    root="$(make_healthy w9 balanced)"
+    pad_state_to_lines "$root/docs/STATE.md" 501
+    commit_fixture "$root" 'w9 baseline'
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains 'lines 501 > 500'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W10 (#902): 90%-100% with no commit history still WARNs and says so.
+w10() {
+    local root
+    root="$(make_healthy w10 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5400
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    want_contains 'commit staleness unverified (git history unavailable)'
+}
+
+# W11 (#902): below 90% with no history keeps the existing SKIP.
+w11() {
+    local root
+    root="$(make_healthy w11 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5399
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tSKIP(staleness unverified)'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W12 (#902): commit staleness outranks the near-band WARN -> STALE(+n).
+w12() {
+    local root i
+    root="$(make_healthy w12 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=2\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 5400
+    commit_fixture "$root" 'w12 baseline'
+    i=1
+    while [[ "$i" -le 3 ]]; do
+        printf 'note %s\n' "$i" >> "$root/notes.txt"
+        git -C "$root" add notes.txt
+        git -C "$root" commit -qm "note $i"
+        i=$((i + 1))
+    done
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(+3)'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W13 (#902): over-100% plus commit staleness keeps the bloat+count verdict.
+w13() {
+    local root i
+    root="$(make_healthy w13 balanced)"
+    printf 'state-guard: lines=100 tokens=100000 commits=2\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_lines "$root/docs/STATE.md" 101
+    commit_fixture "$root" 'w13 baseline'
+    i=1
+    while [[ "$i" -le 3 ]]; do
+        printf 'note %s\n' "$i" >> "$root/notes.txt"
+        git -C "$root" add notes.txt
+        git -C "$root" commit -qm "note $i"
+        i=$((i + 1))
+    done
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible+3)'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W14 (#902): WARN is advisory in normal, --strict, and --release (a healthy
+# release fixture), passes through --json, and never modifies STATE.md.
+w14() {
+    local root mock before after status_json
+    root="$(make_release_kit w14)"
+    mock="$TMP/w14-mock-gh"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_lines "$root/docs/STATE.md" 450
+    before="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    after="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" 'normal run modified docs/STATE.md'
+
+    run_doctor "$root" --strict
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)'
+    after="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" '--strict run modified docs/STATE.md'
+
+    PK_DOCTOR_GH_CMD="$mock" run_doctor_env "$root" --release
+    want_status 0
+    want_contains $'release-consistency\tMATCH\t'
+    want_contains $'state-freshness\tWARN(near guard)'
+    after="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" '--release run modified docs/STATE.md'
+
+    run_doctor "$root" --json
+    want_status 0
+    status_json="$(json_freshness_status)"
+    if [[ -n "$status_json" ]]; then
+        scenario_check "$([[ "$status_json" == 'WARN(near guard)' ]] && printf 1 || printf 0)" "--json status was $status_json, expected WARN(near guard)"
+    else
+        want_contains 'WARN(near guard)'
+    fi
+    after="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    scenario_check "$([[ "$before" == "$after" ]] && printf 1 || printf 0)" '--json run modified docs/STATE.md'
+}
+
+# W15 (#902): both disablement spellings suppress the warning.
+w15() {
+    local root
+    root="$(make_healthy w15 balanced)"
+    printf 'state-guard: off\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_lines "$root/docs/STATE.md" 450
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tSKIP(guard off)'
+    want_not_contains 'WARN(near guard)'
+    sed -i 's/^state-guard: off$/state-guard: disabled/' "$root/PROMPTKIT.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tSKIP(guard off)'
+    want_not_contains 'WARN(near guard)'
+}
 
 # N9 (#832): a populated 3A projection, a real Task Record, and zero comparable
 # labels must fail closed with INCOMPLETE instead of SKIP(no comparable field).
@@ -2931,6 +3225,21 @@ run_cases=(
     's17|S17 STATE.md stale against HEAD -> STALE(+3), exit 1'
     's18|S18 fresh committed STATE.md -> state-freshness OK, exit 0'
     's19|S19 state-guard: off -> SKIP(guard off), exit 0'
+    'w1|W1 5,399/6,000 tokens (89%) -> OK, exit 0'
+    'w2|W2 5,400/6,000 tokens (90%) -> WARN(near guard) with exact triplets'
+    'w3|W3 5,940/6,000 tokens (99%) -> WARN(near guard)'
+    'w4|W4 6,000/6,000 tokens (100%) -> WARN(near guard), headroom 0, not STALE'
+    'w5|W5 6,001/6,000 tokens (101%) -> STALE(bloat: irreducible), exit 1'
+    'w6|W6 449/500 lines (89%) -> OK, exit 0'
+    'w7|W7 450/500 lines (90%) -> WARN(near guard) with exact triplets'
+    'w8|W8 500/500 lines (100%) -> WARN(near guard), headroom 0, not STALE'
+    'w9|W9 501/500 lines (101%) -> STALE(bloat: irreducible), exit 1'
+    'w10|W10 near guard without git history -> WARN, staleness unverified, exit 0'
+    'w11|W11 below 90% without git history -> SKIP(staleness unverified)'
+    'w12|W12 near band + commit staleness -> STALE(+3), exit 1'
+    'w13|W13 over guard + commit staleness -> STALE(bloat: irreducible+3), exit 1'
+    'w14|W14 WARN advisory in normal/strict/release/json, read-only SHA-256'
+    'w15|W15 state-guard off and disabled -> SKIP(guard off), no warning'
     'h1|H1 dangling symlinked host file -> INCOMPLETE, zero writes'
     'h2|H2 symlinked host file escape -> INCOMPLETE, target unchanged'
     'h3|H3 in-root symlinked host file -> INCOMPLETE, no write-through'

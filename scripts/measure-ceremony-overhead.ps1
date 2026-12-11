@@ -85,13 +85,13 @@ $Baseline = [ordered]@{
     "L0" = 0
     "L1" = 0
     "L2" = 998
-    "L3" = 14295
+    "L3" = 14313
     "SETUP" = 1000
     "REQ:templates/execution-task-record-lite-template.md" = 790
     "REQ:templates/execution-checkpoint-lite-template.md" = 208
     "REQ:templates/execution-task-record-template.md" = 4812
     "REQ:templates/execution-checkpoint-template.md#full" = 560
-    "REQ:templates/release-checklist.md" = 4143
+    "REQ:templates/release-checklist.md" = 4161
     "REQ:templates/release-evaluation-template.md" = 3533
     "REQ:templates/contract-impact-evidence-template.md" = 1247
     "SPEC:templates/tech-spec-template.md" = 5480
@@ -105,8 +105,8 @@ $Baseline = [ordered]@{
     "OPT:templates/code-review-checklist.md" = 1581
     "BAND:L2:min" = 1977
     "BAND:L2:max" = 6478
-    "BAND:L3:min" = 15274
-    "BAND:L3:max" = 19775
+    "BAND:L3:min" = 15292
+    "BAND:L3:max" = 19793
 }
 
 # Policy the artifact model rests on: <file>|<literal fragment>|<sha256 prefix>.

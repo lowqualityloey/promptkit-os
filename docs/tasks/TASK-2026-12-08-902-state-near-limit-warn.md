@@ -1,0 +1,130 @@
+# Task Record: Issue #902 — warn before the 6,000-token guard and prompt archival
+
+<a id="TASK-2026-12-08-902-state-near-limit-warn"></a>
+
+## Identity
+- **Record Type**: `Task Record`
+- **Record Form**: `Lite`
+- **Task ID**: `TASK-2026-12-08-902-state-near-limit-warn`
+- **Ceremony Level**: `Level 2 (Controlled)`
+- **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/902`
+- **Owner / Actor**: `Field Engineer (external coding session)`
+- **Execution Scope**: `The promptkit-os checkout on branch feat/902-state-near-limit-warn cut from origin/main 58636359e49a4b914efd281f3575782a476c2966 for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized. Merge, tag, release, deployment, and issue closure require explicit human authorization.`
+- **Created**: `2026-12-11 00:00 UTC`
+
+## Boundaries
+- **Objective**: `Add an advisory, non-blocking WARN(near guard) band at 90%-100% inclusive of the docs/STATE.md size guards in both doctor twins, with exact measurements, tests, and docs, while preserving the strict >100% STALE(bloat) behavior and commit-staleness precedence.`
+- **In Scope**:
+  - `scripts/check-doctor.sh`
+  - `scripts/check-doctor.ps1`
+  - `scripts/tests/run-doctor-tests.sh`
+  - `scripts/tests/run-doctor-tests.ps1`
+  - `scripts/tests/run-behavioral-contract-tests.sh`
+  - `scripts/tests/run-behavioral-contract-tests.ps1`
+  - `workflows/doctor.md`
+  - `workflows/ship.md`
+  - `workflows/checkpoint.md`
+  - `templates/release-checklist.md`
+  - `scripts/measure-ceremony-overhead.sh`
+  - `scripts/measure-ceremony-overhead.ps1`
+  - `CHANGELOG.md`
+  - `docs/BENCHMARKS.md`
+  - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md`
+  - `docs/tasks/TASK-2026-12-08-902-state-near-limit-warn.md`
+- **Explicit Non-Goals**:
+  - `No change to the 500-line / 6,000-token / 25-commit guard values and no auto-archive from doctor; the check stays strictly read-only.`
+  - `No new WARN semantics for any other row; WARN is scoped to state-freshness size proximity.`
+  - `No merge, tag, release, deployment, or issue closure without explicit human confirmation.`
+- **Dependencies**: `origin/main 5863635 (PR #907 merged, issue #901 closed); the merged #901 Task Record is reconciled to completed in this branch so strict execution-control sees exactly one active task.`
+- **Risk**: `Low - additive advisory status that never sets fail; the strict > comparisons for STALE are unchanged; both twins use identical integer math (tokens = (bytes + 2) / 4, lines).`
+- **Verification Condition**: `bash scripts/tests/run-doctor-tests.sh and pwsh -NoProfile -File scripts/tests/run-doctor-tests.ps1 both report 0 failures; both behavioral contract suites pass; validate-references --strict, validate-execution-control --strict --authorization-baseline origin/main, scan-staged-secrets, check-changelog-entry, shellcheck -S warning, lint-powershell, and git diff --check pass; PR CI is 12/12 green.`
+
+## Acceptance Criteria
+- [x] **AC-1**: `Bands are <90% OK, 90%-100% inclusive WARN(near guard) advisory exit 0, >100% existing STALE(bloat) blocking, in both twins with identical formulas.`
+  - **Result**: `Complete`
+  - **Evidence**: `Both twins compute tokens as (bytes + 2) / 4 and lines; W1-W9 assert 5,399/5,400/5,940/6,000/6,001 tokens and 449/450/500/501 lines in both suites.`
+- [x] **AC-2**: `WARN detail carries exact tokens=/guard=/headroom= and lines=/guard=/headroom= triplets plus a pk:checkpoint recommendation; remediation states WARN is advisory and only STALE blocks release closeout.`
+  - **Result**: `Complete`
+  - **Evidence**: `W2/W4/W7/W8 assert tokens=5400 guard=6000 headroom=600, tokens=6000 guard=6000 headroom=0, lines=450 guard=500 headroom=50, and lines=500 guard=500 headroom=0 in both twins.`
+- [x] **AC-3**: `WARN handling exists in emit()/Emit and --json/-Json: never fails under --strict/--release, status passes through verbatim, and the check stays read-only.`
+  - **Result**: `Complete`
+  - **Evidence**: `WARN arm in both emit twins; W4 and W14 parse the exact WARN(near guard) status from JSON; W14 compares docs/STATE.md SHA-256 before and after normal, --strict, --release, and --json runs.`
+- [x] **AC-4**: `Commit staleness keeps precedence: STALE(+n) in the 90%-100% band and STALE(bloat: ...+n) above 100%, both exit 1.`
+  - **Result**: `Complete`
+  - **Evidence**: `W12 asserts STALE(+3) with a near-band size; W13 asserts STALE(bloat: irreducible+3) above the guard.`
+- [x] **AC-5**: `A 90%-100% file with no readable git history warns and discloses unverified staleness; below 90% keeps SKIP(staleness unverified).`
+  - **Result**: `Complete`
+  - **Evidence**: `W10 asserts WARN(near guard) with "commit staleness unverified (git history unavailable)" and exit 0; W11 asserts SKIP(staleness unverified).`
+- [x] **AC-6**: `state-guard: off and state-guard: disabled both suppress the warning with SKIP(guard off).`
+  - **Result**: `Complete`
+  - **Evidence**: `W15 exercises both spellings and asserts no WARN row.`
+- [x] **AC-7**: `Documentation states WARN is advisory (non-blocking) and only STALE blocks release closeout, and contract suites pin the wording.`
+  - **Result**: `Complete`
+  - **Evidence**: `workflows/doctor.md section 4b, status vocabulary, exit-code table, and completion criteria; workflows/ship.md Steps 1 and 5; workflows/checkpoint.md Phase 4 Step 0; templates/release-checklist.md; both behavioral suites pin WARN(near guard) and the only-STALE rule.`
+- [x] **AC-8**: `Required repo gates pass with zero failures.`
+  - **Result**: `Complete`
+  - **Evidence**: `Recorded in Phase 2 Verification and Execution-Control Evidence below.`
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `Issue #902 implementation on feat/902-state-near-limit-warn: both doctor twins, both doctor suites, both contract suites, doctor/ship/checkpoint/checklist docs, Task Record, changelog, benchmark restatement; then local gates, commit, push, PR, and CI confirmation. No merge/tag/release/issue closure.`
+- **Soft Checkpoint**: `After both doctor test suites pass.`
+- **Hard Checkpoint**: `After the full Phase 2 gate sweep passes, before commit.`
+- **Event-Driven Checkpoints**: `Any twin mismatch or gate failure halts integration until fixed without weakening assertions.`
+- **Stop Conditions**: `A gate that cannot pass without weakening the WARN/STALE contract; any merge, tag, release, issue closure, or deployment without explicit human confirmation.`
+- **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
+
+## State and Ownership
+- **Execution State**: `in_progress`
+- **Mapped `pk:tasks` Status**: `In Progress`
+- **Active Task Pointer**: `TASK-2026-12-08-902-state-near-limit-warn`
+- **Start Time**: `2026-12-11 00:00 UTC`
+- **Current Actor**: `Field Engineer (external coding session)`
+- **Next Action**: `Run the full Phase 2 gate sweep, commit, push, open the PR, and confirm 12/12 CI checks; then stop for human review.`
+
+### Transition History
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+|---|---|---|---|---|---|
+| `N/A` | `planned` | `2026-12-11 00:00 UTC` | `Field Engineer` | `Scoped issue #902 and its clarifying comment (exact 100% boundary plus WARN contract)` | `feat/902-state-near-limit-warn` |
+| `planned` | `in_progress` | `2026-12-11 00:00 UTC` | `Field Engineer` | `Both twins, both doctor suites, docs, and #901 reconciliation implemented; local verification in progress` | `run-doctor-tests.sh/ps1` |
+
+## Evidence and Completion
+- **Changed Files**:
+  - `scripts/check-doctor.sh` - `WARN(near guard) band, advisory emit arm, exact headroom detail, history-unavailable warning`
+  - `scripts/check-doctor.ps1` - `PowerShell twin with identical contract and integer math`
+  - `scripts/tests/run-doctor-tests.sh` - `W1-W15 fixtures: token and line thresholds, no-history, commit precedence, strict/release/json, SHA-256 read-only, off/disabled`
+  - `scripts/tests/run-doctor-tests.ps1` - `W1-W15 fixtures in shard 1 and shard 4`
+  - `scripts/tests/run-behavioral-contract-tests.sh` - `WARN doc-string pins`
+  - `scripts/tests/run-behavioral-contract-tests.ps1` - `WARN doc-string pins`
+  - `workflows/doctor.md` - `section 4b bands, status vocabulary, exit-code advisory row, completion criteria`
+  - `workflows/ship.md` - `Steps 1 and 5 treat WARN(near guard) as an advisory pass; only STALE blocks closeout`
+  - `workflows/checkpoint.md` - `Phase 4 Step 0 near-guard advisory note`
+  - `templates/release-checklist.md` - `State Freshness field records WARN(near guard) as advisory`
+  - `scripts/measure-ceremony-overhead.sh` - `L3 baseline 14,313, release checklist 4,161, band 15,292-19,793 after the checklist documentation line`
+  - `scripts/measure-ceremony-overhead.ps1` - `same rebaseline in the PowerShell twin`
+  - `CHANGELOG.md` - `Unreleased #902 entry`
+  - `docs/BENCHMARKS.md` - `restated at the implementation commit anchor`
+  - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md` - `merged #901 record reconciled to completed with PR #907 evidence`
+  - `docs/tasks/TASK-2026-12-08-902-state-near-limit-warn.md` - `this record`
+- **Scope Change Records**: `The implementation contract names workflows/doctor.md, but WARN must also be non-blocking in the release closeout path. This record therefore includes the narrow ship.md Step 1/Step 5, checkpoint.md preflight, and release-checklist evidence-field updates plus their behavioral-contract pins, so an advisory WARN cannot be read as a release blocker. The release-checklist documentation line moves the measured L3 ceremony baseline by 18 tokens; scripts/measure-ceremony-overhead.{sh,ps1} and docs/BENCHMARKS.md are restated with the exact figures so the strict ceremony gate does not fail over a legitimate documentation change. No guard value, archival behavior, or other row changed.`
+- **Checkpoint Records**: `None`
+- **Handoff Records**: `None`
+
+## Phase 2 Verification
+- **Planned gates**: `doctor suites (both shells); behavioral contract suites (both shells); validate-references --strict; validate-execution-control --root . --strict --authorization-baseline origin/main; scan-staged-secrets; check-changelog-entry; shellcheck -S warning; lint-powershell; git diff --check; measurement gates.`
+- **Results**: `Recorded in Verification Evidence below after the gate sweep.`
+
+## Execution-Control Evidence
+- **Verification Evidence**: `Pending local gate sweep.`
+- **CI Evidence**: `Pending push and PR CI.`
+- **Review Evidence**: `Pending human review; no reviewer findings yet.`
+- **Commit Evidence**: `Pending commit.`
+- **Pull Request Evidence**: `Pending PR.`
+- **Release Evidence**: `N/A - no release action in scope.`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `in_progress`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Pending (gate sweep).`
+- **Changed-File Summary**: `16 files: both doctor twins, both doctor suites, both behavioral-contract suites, both ceremony-measurement twins, doctor/ship/checkpoint/checklist docs, CHANGELOG, BENCHMARKS, the merged #901 record reconciliation, and this Task Record.`
+- **Completion Exception**: `None.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-11. Completion decision is recorded after the gate sweep, push, PR, and 12/12 CI confirmation.`

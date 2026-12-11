@@ -127,7 +127,7 @@ Use release-specific rollback thresholds defined before deployment and recorded 
 1. Confirm all code passed review (`pk:review`) and quality gates (`pk:test`).
 2. Verify that all required environment variables are provisioned in the production dashboard.
 3. For Level 3 releases, confirm the canonical Level 2 Task Record at `docs/tasks/<task-id>.md` and its completed Execution-Control Evidence section exist; a missing record or section blocks release completion, and consumer repository status is not an exemption (`N/A` applies only to Level 0 or Level 1 work).
-4. Run the read-only `bash .promptkit/scripts/check-doctor.sh` (or the PowerShell twin) and record the `state-freshness` row: `OK`, `SKIP(no STATE.md)`, and `SKIP(guard off)` pass; `STALE(bloat: eligible[+n])` blocks closeout until the existing `pk:checkpoint` archival flush is recorded and the row re-run; `STALE(bloat: irreducible[+n])` blocks silent closeout until the bounded human-approved Section 1 compaction path in `workflows/checkpoint.md` Phase 4 Step 0 is recorded and the row re-run. Never weaken the `6,000`-token guard; `pk:doctor` never auto-archives or writes `docs/STATE.md`.
+4. Run the read-only `bash .promptkit/scripts/check-doctor.sh` (or the PowerShell twin) and record the `state-freshness` row: `OK`, `WARN(near guard)` (advisory, non-blocking), `SKIP(no STATE.md)`, and `SKIP(guard off)` pass; `STALE(bloat: eligible[+n])` blocks closeout until the existing `pk:checkpoint` archival flush is recorded and the row re-run; `STALE(bloat: irreducible[+n])` blocks silent closeout until the bounded human-approved Section 1 compaction path in `workflows/checkpoint.md` Phase 4 Step 0 is recorded and the row re-run. Never weaken the `6,000`-token guard; `pk:doctor` never auto-archives or writes `docs/STATE.md`.
 
 ### Step 2: Determine Migration Sequencing (plan only — human executes)
 1. Check if the release contains database migrations and record the sequence as a proposal (Planner: agent | Authorizer: Release Coordinator | Executor: human only — never execute here):
@@ -253,7 +253,7 @@ Record expected results and pass thresholds now; the human-authorized deploy and
 ### Step 5: Monitor Criteria and Release Record
 1. Record the monitoring criteria for the 15-minute post-deploy window (error tracking in Sentry / Datadog / CloudWatch; rollback decision criteria above).
 2. Draft the release record in `./docs/releases/` with revision, verification evidence, and sign-off status. Committing follows `pk:commit` with human confirmation — drafting the record does not approve the release.
-3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green.
+3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `WARN(near guard)` (advisory, non-blocking), `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green. Only `STALE` blocks release closeout.
 
 #### Consumer Release Status Manifest (consumer repositories only)
 

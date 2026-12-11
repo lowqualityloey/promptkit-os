@@ -43,13 +43,14 @@
 # Machine-readable output: exactly one TAB-separated row per check, stable field
 # order `<scope>\t<STATUS>\t<detail>\t<remediation>`, or a single JSON object
 # when `--json` is passed. STATUS is the base token, optionally qualified in
-# parentheses: OK(<n>/<N>) | MATCH | PARTIAL(<n>/<N>) | STALE(+n) | MISSING |
-# IGNORED(<rule source>) | DIVERGED(<n>/<N>: <fields>) | SKIP(<reason>) |
-# INCOMPLETE | UNAVAILABLE. The docs-drift row always carries a stable
-# `coverage=<n>/<N>` token in its detail for release evidence.
+# parentheses: OK(<n>/<N>) | MATCH | PARTIAL(<n>/<N>) | WARN(near guard) |
+# STALE(+n) | MISSING | IGNORED(<rule source>) | DIVERGED(<n>/<N>: <fields>) |
+# SKIP(<reason>) | INCOMPLETE | UNAVAILABLE. The docs-drift row always carries
+# a stable `coverage=<n>/<N>` token in its detail for release evidence.
 #
 # Exit codes (contract):
-#   0  every row is OK, MATCH, PARTIAL (advisory), IGNORED(...), or SKIP(...)
+#   0  every row is OK, MATCH, WARN (advisory), PARTIAL (advisory), IGNORED(...),
+#      or SKIP(...)
 #   1  at least one STALE(...), MISSING, DIVERGED(...), INCOMPLETE, or
 #      UNAVAILABLE; also PARTIAL when --strict or --release is passed
 #   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, invalid flags,
@@ -305,7 +306,8 @@ finish_run() {
 
 # Rows are emitted as they are computed (or buffered when --json is active).
 # `fail` tracks only statuses that make the overall verdict unhealthy;
-# OK, MATCH, IGNORED, and SKIP never set it.
+# OK, MATCH, WARN, IGNORED, and SKIP never set it. WARN is advisory by design
+# (exit 0 unless another row fails) and passes through --json verbatim.
 emit() {
     local scope="$1" status="$2" detail="$3" remediation="$4"
     local s_status s_detail s_remediation
@@ -327,6 +329,7 @@ emit() {
     case "$base" in
         STALE|MISSING|DIVERGED|INCOMPLETE|UNAVAILABLE) fail=1 ;;
         PARTIAL) if [[ "$strict" -eq 1 ]]; then fail=1; fi ;;
+        WARN) : ;; # advisory: never sets fail, even under --strict/--release
     esac
 }
 
@@ -2069,6 +2072,15 @@ check_state_freshness() {
         if [[ -n "$over" ]]; then over="$over; "; fi
         over="${over}tokens $tokens > $max_tokens"
     fi
+    # Near-guard band (#902): 90%-100% inclusive of either size guard is an
+    # advisory WARN. The strict `>` above keeps >100% as the sole blocking
+    # bloat verdict, so exactly-at-guard stays WARN, never STALE.
+    local near=0 tok_headroom=0 line_headroom=0
+    if (( tokens <= max_tokens )); then tok_headroom=$((max_tokens - tokens)); fi
+    if (( lines <= max_lines )); then line_headroom=$((max_lines - lines)); fi
+    if (( tokens <= max_tokens && tokens * 10 >= max_tokens * 9 )); then near=1; fi
+    if (( lines <= max_lines && lines * 10 >= max_lines * 9 )); then near=1; fi
+    local warn_remediation='Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE blocks release closeout)'
     local eligible=0 bloat_kind="irreducible"
     if [[ -n "$over" ]]; then
         eligible="$(state_archivable_count "$state_file")"
@@ -2077,6 +2089,10 @@ check_state_freshness() {
     fi
     if [[ "$history" == "unverified" ]]; then
         if [[ -z "$over" ]]; then
+            if (( near == 1 )); then
+                emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; commit staleness unverified (git history unavailable); run pk:checkpoint before the guard is exceeded" "$warn_remediation"
+                return 0
+            fi
             emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lines lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             return 0
         fi
@@ -2096,6 +2112,10 @@ check_state_freshness() {
     fi
     if [[ -n "$over" ]]; then
         emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" "$(state_bloat_remediation "$eligible")"
+        return 0
+    fi
+    if (( near == 1 )); then
+        emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; $commits_since commits since docs/STATE.md last changed; run pk:checkpoint before the guard is exceeded" "$warn_remediation"
         return 0
     fi
     emit 'state-freshness' 'OK' "within guard: $lines lines / $tokens tok; $commits_since commits since docs/STATE.md last changed" '-'
