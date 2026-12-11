@@ -81,7 +81,7 @@
 - **Active Task Pointer**: `TASK-2026-12-08-902-state-near-limit-warn`
 - **Start Time**: `2026-12-11 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Run the full Phase 2 gate sweep, commit, push, open the PR, and confirm 12/12 CI checks; then stop for human review.`
+- **Next Action**: `Await human review of PR #908. Do not merge, tag, or close issue #902.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -93,8 +93,8 @@
 - **Changed Files**:
   - `scripts/check-doctor.sh` - `WARN(near guard) band, advisory emit arm, exact headroom detail, history-unavailable warning`
   - `scripts/check-doctor.ps1` - `PowerShell twin with identical contract and integer math`
-  - `scripts/tests/run-doctor-tests.sh` - `W1-W15 fixtures: token and line thresholds, no-history, commit precedence, strict/release/json, SHA-256 read-only, off/disabled`
-  - `scripts/tests/run-doctor-tests.ps1` - `W1-W15 fixtures in shard 1 and shard 4`
+  - `scripts/tests/run-doctor-tests.sh` - `W1-W16 fixtures: token and line thresholds, mixed near/over precedence, no-history, commit precedence, strict/release/json, SHA-256 read-only, off/disabled`
+  - `scripts/tests/run-doctor-tests.ps1` - `W1-W16 fixtures in shard 3 plus W14 in shard 4`
   - `scripts/tests/run-behavioral-contract-tests.sh` - `WARN doc-string pins`
   - `scripts/tests/run-behavioral-contract-tests.ps1` - `WARN doc-string pins`
   - `workflows/doctor.md` - `section 4b bands, status vocabulary, exit-code advisory row, completion criteria`
@@ -107,7 +107,7 @@
   - `docs/BENCHMARKS.md` - `restated at the implementation commit anchor`
   - `docs/tasks/TASK-2026-12-10-901-courier-tarball-identity.md` - `merged #901 record reconciled to completed with PR #907 evidence`
   - `docs/tasks/TASK-2026-12-08-902-state-near-limit-warn.md` - `this record`
-- **Scope Change Records**: `The implementation contract names workflows/doctor.md, but WARN must also be non-blocking in the release closeout path. This record therefore includes the narrow ship.md Step 1/Step 5, checkpoint.md preflight, and release-checklist evidence-field updates plus their behavioral-contract pins, so an advisory WARN cannot be read as a release blocker. The release-checklist documentation line moves the measured L3 ceremony baseline by 18 tokens; scripts/measure-ceremony-overhead.{sh,ps1} and docs/BENCHMARKS.md are restated with the exact figures so the strict ceremony gate does not fail over a legitimate documentation change. No guard value, archival behavior, or other row changed.`
+- **Scope Change Records**: `The implementation contract names workflows/doctor.md, but WARN must also be non-blocking in the release closeout path. This record therefore includes the narrow ship.md Step 1/Step 5, checkpoint.md preflight, and release-checklist evidence-field updates plus their behavioral-contract pins, so an advisory WARN cannot be read as a release blocker. The release-checklist documentation line moves the measured L3 ceremony baseline by 18 tokens; scripts/measure-ceremony-overhead.{sh,ps1} and docs/BENCHMARKS.md are restated with the exact figures so the strict ceremony gate does not fail over a legitimate documentation change. The audit pass also scopes "only STALE blocks release closeout" to the state-freshness row (other MISSING/INCOMPLETE rows keep their own blockers), states that over-100% wins over the near band in mixed files, and adds W16 in both doctor suites for 450 lines plus an over-token guard. No guard value, archival behavior, or other row changed.`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
 
@@ -127,4 +127,4 @@
 - **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete (all local gates green).`
 - **Changed-File Summary**: `16 files: both doctor twins, both doctor suites, both behavioral-contract suites, both ceremony-measurement twins, doctor/ship/checkpoint/checklist docs, CHANGELOG, BENCHMARKS, the merged #901 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-11. Completion decision is recorded after the gate sweep, push, PR, and 12/12 CI confirmation.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-11. Implementation, local gates, PR #908, and 12/12 CI are complete; the task stays in_progress until human review. No merge, tag, or issue close was performed.`

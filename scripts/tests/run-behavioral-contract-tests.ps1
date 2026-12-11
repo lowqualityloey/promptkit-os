@@ -475,7 +475,7 @@ Assert-Contains "workflows/doctor.md" "state-freshness" "Doctor workflow documen
 Assert-Contains "workflows/doctor.md" "branch-freshness" "Doctor workflow documents the branch-freshness row"
 Assert-Contains "workflows/doctor.md" "bloat: irreducible" "Doctor workflow distinguishes irreducible state overage"
 Assert-Contains "workflows/doctor.md" 'WARN\(near guard\)' "Doctor workflow documents the advisory near-guard warning"
-Assert-Contains "workflows/doctor.md" 'only `STALE` blocks release closeout' "Doctor workflow makes only STALE blocking"
+Assert-Contains "workflows/doctor.md" 'Only `STALE` on the `state-freshness` row blocks release closeout' "Doctor workflow scopes the closeout block to the state-freshness row"
 Assert-Contains "workflows/ship.md" 'WARN\(near guard\)' "Ship workflow treats the near-guard warning as advisory"
 Assert-Contains "templates/release-checklist.md" 'WARN\(near guard\)' "Release checklist records the advisory near-guard verdict"
 Assert-Contains "protocols/telemetry-cards.md" "Quiet Completion" "Telemetry-cards protocol defines quiet completion when nothing is pending"

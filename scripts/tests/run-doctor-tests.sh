@@ -1317,7 +1317,7 @@ w2() {
     want_contains $'state-freshness\tWARN(near guard)'
     want_contains 'tokens=5400 guard=6000 headroom=600'
     want_contains 'pk:checkpoint'
-    want_contains 'advisory; only STALE blocks release closeout'
+    want_contains 'advisory; only STALE on this row blocks release closeout'
 }
 
 # W3 (#902): 5,940/6,000 tokens (99%) -> WARN, exit 0.
@@ -1539,6 +1539,21 @@ w15() {
     run_doctor "$root"
     want_status 0
     want_contains $'state-freshness\tSKIP(guard off)'
+    want_not_contains 'WARN(near guard)'
+}
+
+# W16 (#902): near one guard but over the other is STALE, never WARN.
+w16() {
+    local root
+    root="$(make_healthy w16 balanced)"
+    printf 'state-guard: lines=500 tokens=6000 commits=25\n' >> "$root/PROMPTKIT.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 6001
+    pad_state_to_lines "$root/docs/STATE.md" 450
+    commit_fixture "$root" 'w16 baseline'
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '> 6000'
     want_not_contains 'WARN(near guard)'
 }
 
@@ -3240,6 +3255,7 @@ run_cases=(
     'w13|W13 over guard + commit staleness -> STALE(bloat: irreducible+3), exit 1'
     'w14|W14 WARN advisory in normal/strict/release/json, read-only SHA-256'
     'w15|W15 state-guard off and disabled -> SKIP(guard off), no warning'
+    'w16|W16 450/500 lines + over-token guard -> STALE(bloat), no WARN'
     'h1|H1 dangling symlinked host file -> INCOMPLETE, zero writes'
     'h2|H2 symlinked host file escape -> INCOMPLETE, target unchanged'
     'h3|H3 in-root symlinked host file -> INCOMPLETE, no write-through'

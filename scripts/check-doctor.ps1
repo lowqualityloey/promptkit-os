@@ -1742,7 +1742,7 @@ function Check-StateFreshness {
              ($tokens -le $maxTokens -and $tokens * 10 -ge $maxTokens * 9))
     $tokHeadroom = $maxTokens - $tokens
     $lineHeadroom = $maxLines - $lineCount
-    $warnRemediation = 'Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE blocks release closeout)'
+    $warnRemediation = 'Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
     $eligible = 0
     $bloatKind = 'irreducible'
     if ($overText -ne '') {

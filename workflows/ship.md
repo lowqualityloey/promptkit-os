@@ -253,7 +253,7 @@ Record expected results and pass thresholds now; the human-authorized deploy and
 ### Step 5: Monitor Criteria and Release Record
 1. Record the monitoring criteria for the 15-minute post-deploy window (error tracking in Sentry / Datadog / CloudWatch; rollback decision criteria above).
 2. Draft the release record in `./docs/releases/` with revision, verification evidence, and sign-off status. Committing follows `pk:commit` with human confirmation — drafting the record does not approve the release.
-3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `WARN(near guard)` (advisory, non-blocking), `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green. Only `STALE` blocks release closeout.
+3. Before declaring the release complete, re-run the read-only `state-freshness` row and record `OK`, `WARN(near guard)` (advisory, non-blocking), `SKIP(no STATE.md)`, or `SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until its recorded remediation (checkpoint archival flush for eligible bloat; bounded, human-approved Section 1 compaction for irreducible bloat) is complete and the row is green. Only `STALE` on the `state-freshness` row adds a closeout block here; the other steps' blockers still apply.
 
 #### Consumer Release Status Manifest (consumer repositories only)
 

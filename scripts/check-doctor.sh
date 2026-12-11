@@ -2080,7 +2080,7 @@ check_state_freshness() {
     if (( lines <= max_lines )); then line_headroom=$((max_lines - lines)); fi
     if (( tokens <= max_tokens && tokens * 10 >= max_tokens * 9 )); then near=1; fi
     if (( lines <= max_lines && lines * 10 >= max_lines * 9 )); then near=1; fi
-    local warn_remediation='Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE blocks release closeout)'
+    local warn_remediation='Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
     local eligible=0 bloat_kind="irreducible"
     if [[ -n "$over" ]]; then
         eligible="$(state_archivable_count "$state_file")"

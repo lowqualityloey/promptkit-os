@@ -1741,7 +1741,7 @@ try {
     Want-Contains "state-freshness`tWARN(near guard)"
     Want-Contains 'tokens=5400 guard=6000 headroom=600'
     Want-Contains 'pk:checkpoint'
-    Want-Contains 'advisory; only STALE blocks release closeout'
+    Want-Contains 'advisory; only STALE on this row blocks release closeout'
     Report-Scenario 'W2 5,400/6,000 tokens (90%) -> WARN with exact triplets'
 
     # W3 (#902): 5,940/6,000 tokens (99%) -> WARN, exit 0.
@@ -1908,6 +1908,20 @@ try {
     Want-Contains "state-freshness`tSKIP(guard off)"
     Want-NotContains 'WARN(near guard)'
     Report-Scenario 'W15 state-guard off and disabled -> SKIP(guard off), no warning'
+
+    # W16 (#902): near one guard but over the other is STALE, never WARN.
+    Begin-Scenario
+    $rootW16 = New-HealthyKit 'w16' 'balanced'
+    Add-StateGuard $rootW16 'state-guard: lines=500 tokens=6000 commits=25'
+    Pad-StateToTokens (Join-Path $rootW16 'docs/STATE.md') 6001
+    Pad-StateToLines (Join-Path $rootW16 'docs/STATE.md') 450
+    Invoke-CommitFixture $rootW16 'w16 baseline'
+    Invoke-Doctor -Root $rootW16
+    Want-Status 1
+    Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+    Want-Contains '> 6000'
+    Want-NotContains 'WARN(near guard)'
+    Report-Scenario 'W16 450/500 lines + over-token guard -> STALE(bloat), no WARN'
 
     # N22: every installed host directive is audited, not just the first match.
     Begin-Scenario
