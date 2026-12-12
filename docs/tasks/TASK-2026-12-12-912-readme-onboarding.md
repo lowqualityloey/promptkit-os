@@ -161,7 +161,7 @@ Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-t
 - **Pull Request Evidence**: `PR #917 open and mergeable, awaiting human review; no auto-merge enabled. https://github.com/lowqualityloey/promptkit-os/pull/917`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
+- **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-912-1 Complete locally; AC-912-2 Complete locally; AC-912-3 Complete locally; AC-912-4 Complete locally; AC-912-5 Complete locally; AC-912-6 Complete locally; AC-912-7 Complete locally (record stays in_progress until human merge).`
 - **Changed-File Summary**: `5 files: README.md, QUICKSTART.md, CHANGELOG.md, finalized #911 Task Record, and this Task Record.`
 - **Completion Exception**: `None.`
