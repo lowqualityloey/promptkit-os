@@ -40,14 +40,14 @@
 # Machine-readable output: exactly one TAB-separated row per check, stable field
 # order `<scope>\t<STATUS>\t<detail>\t<remediation>` (or a single JSON object
 # when -Json is passed). STATUS is the base token, optionally qualified in
-# parentheses: OK(n/N) | MATCH | PARTIAL(n/N) | STALE(+n) | MISSING |
-# IGNORED(<rule source>) | DIVERGED(n/N: <fields>) | SKIP(<reason>) |
+# parentheses: OK(n/N) | MATCH | PARTIAL(n/N) | WARN(near guard) | STALE(+n) |
+# MISSING | IGNORED(<rule source>) | DIVERGED(n/N: <fields>) | SKIP(<reason>) |
 # INCOMPLETE | UNAVAILABLE. Coverage rows carry a coverage=n/N token in the
 # detail.
 #
 # Exit codes (contract):
-#   0  every row is OK, MATCH, IGNORED(...), or SKIP(...) (plus advisory PARTIAL
-#      without -Strict/-Release)
+#   0  every row is OK, MATCH, WARN (advisory), IGNORED(...), or SKIP(...)
+#      (plus advisory PARTIAL without -Strict/-Release)
 #   1  at least one STALE(...), MISSING, DIVERGED(...), INCOMPLETE, or
 #      UNAVAILABLE; also PARTIAL coverage when -Strict or -Release is passed
 #   2  doctor could not run at all (no PROMPTKIT.md at KIT_ROOT, -Fix combined
@@ -164,7 +164,9 @@ function Complete-Doctor {
 }
 
 # Rows are emitted as they are computed. `fail` tracks only statuses that make
-# the overall verdict unhealthy; IGNORED, SKIP, OK, and MATCH never set it.
+# the overall verdict unhealthy; IGNORED, SKIP, OK, MATCH, and WARN never set
+# it. WARN is advisory by design (exit 0 unless another row fails) and passes
+# through -Json verbatim.
 function Emit {
     param([string]$Scope, [string]$Status, [string]$Detail, [string]$Remediation)
     $sanDetail = ConvertTo-Sanitized $Detail
@@ -184,6 +186,7 @@ function Emit {
     if ($idx -ge 0) { $base = $Status.Substring(0, $idx) }
     if ($base -in @('STALE', 'MISSING', 'DIVERGED', 'INCOMPLETE', 'UNAVAILABLE')) { $script:fail = $true }
     if ($base -eq 'PARTIAL' -and $script:strict) { $script:fail = $true }
+    # WARN is advisory: never sets fail, even under -Strict/-Release.
 }
 
 if ($Fix -and $Release) {
@@ -1732,6 +1735,14 @@ function Check-StateFreshness {
     if ($lineCount -gt $maxLines) { $over += "lines $lineCount > $maxLines" }
     if ($tokens -gt $maxTokens) { $over += "tokens $tokens > $maxTokens" }
     $overText = $over -join '; '
+    # Near-guard band (#902): 90%-100% inclusive of either size guard is an
+    # advisory WARN. The strict -gt above keeps >100% as the sole blocking
+    # bloat verdict, so exactly-at-guard stays WARN, never STALE.
+    $near = (($lineCount -le $maxLines -and $lineCount * 10 -ge $maxLines * 9) -or
+             ($tokens -le $maxTokens -and $tokens * 10 -ge $maxTokens * 9))
+    $tokHeadroom = $maxTokens - $tokens
+    $lineHeadroom = $maxLines - $lineCount
+    $warnRemediation = 'Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
     $eligible = 0
     $bloatKind = 'irreducible'
     if ($overText -ne '') {
@@ -1740,7 +1751,11 @@ function Check-StateFreshness {
     }
     if ($null -eq $commitsSince) {
         if ($overText -eq '') {
-            Emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lineCount lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
+            if ($near) {
+                Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; commit staleness unverified (git history unavailable); run pk:checkpoint before the guard is exceeded" $warnRemediation
+            } else {
+                Emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lineCount lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
+            }
         } else {
             Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
         }
@@ -1759,6 +1774,10 @@ function Check-StateFreshness {
     }
     if ($overText -ne '') {
         Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" (Get-StateBloatRemediation $eligible)
+        return
+    }
+    if ($near) {
+        Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; $commitsSince commits since docs/STATE.md last changed; run pk:checkpoint before the guard is exceeded" $warnRemediation
         return
     }
     Emit 'state-freshness' 'OK' "within guard: $lineCount lines / $tokens tok; $commitsSince commits since docs/STATE.md last changed" '-'

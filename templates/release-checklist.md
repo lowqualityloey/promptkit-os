@@ -53,7 +53,7 @@ Use this section for Controlled Work. Enter `N/A` only for Level 0 or Level 1 wo
 - **Changed-File Summary**: `[files and concise summaries]`
 - **Candidate Branch / Revision**: `[branch] @ [exact revision]`
 - **Verification and CI Evidence**: `[commands, results, workflow/run links]`
-- **State Freshness (pk:doctor)**: `OK | SKIP(no STATE.md) | SKIP(guard off)`; a `STALE(bloat: ...)` verdict blocks closeout until the recorded `pk:checkpoint` archival flush or bounded Section 1 compaction is complete.
+- **State Freshness (pk:doctor)**: `OK | WARN(near guard) | SKIP(no STATE.md) | SKIP(guard off)`; `WARN(near guard)` is advisory and non-blocking, and a `STALE(bloat: ...)` verdict blocks closeout until the recorded `pk:checkpoint` archival flush or bounded Section 1 compaction is complete.
 - **Review / Commit / Pull Request Evidence**: `[links or evidence]`
 - **Latest Checkpoint / Handoff**: `[record links or N/A]`
 - **Scope Change / Exception Records**: `[record links or N/A]`

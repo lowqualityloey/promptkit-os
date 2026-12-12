@@ -66,18 +66,19 @@
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-10-901-courier-tarball-identity`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-10 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Human owner review and merge of PR #907; merge only on explicit authorization.`
+- **Next Action**: `None — PR #907 merged into main at 5863635; no further action on #901.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-10 00:00 UTC` | `Field Engineer` | `Scoped issue #901 and its clarifying comment (Option A chosen)` | `feat/901-courier-tarball-identity` |
 | `planned` | `in_progress` | `2026-12-10 00:00 UTC` | `Field Engineer` | `Courier writer, both doctor twins, tests, and documentation implemented; local verification in progress` | `run-doctor-tests.sh/ps1, run-courier-integrity-pin-fixtures.sh` |
+| `in_progress` | `completed` | `2026-12-11 17:55 UTC` | `Field Engineer` | `PR #907 merged into main at 5863635; issue #901 closed as completed` | `head a14df3c; run 48793603228 (12/12); merge 5863635` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -106,14 +107,14 @@
 
 ## Execution-Control Evidence
 - **Verification Evidence**: `Local gate sweep at the record commit: Bash doctor 110/0, PowerShell doctor shard 4 27/0 (R26 green), PowerShell init-safety EXIT=0, Bash init-safety passed, behavioral suites 1231/0 in both shells, courier fixtures 27/27, smoke SKIP (no PROMPTKIT_VERSION), and every static gate green (see Phase 2 Verification). Final hardening round re-ran the Bash doctor suite 110/0 and PowerShell doctor shard 4 27/0 with the new VERSION case and the Bash-only delimiter case green, plus both archive-export harnesses and the static gates.`
-- **CI Evidence**: `PR #907: 12/12 checks pass on 8aac0f3 (run 48576973878); 12/12 also passed earlier on 625b35d (run 48568587442). The final hardening commits touch doctor logic, tests, CHANGELOG, and this record only and carry their own runs in the PR checks.`
-- **Review Evidence**: `Human review pending; no reviewer findings yet.`
-- **Commit Evidence**: `0bd257a (courier writer, doctor twins, tests, docs, CHANGELOG, #899 reconciliation) + 919f2dd (BENCHMARKS restatement at 0bd257a) + 665f724 (JSON syntax parity in both twins) + 211784a (record evidence) + df86787 (archive fixtures and CI self-audit) + 625b35d (scope change record) + 8aac0f3 (strict System.Text.Json parse, trailing-comma and BOM cases, pin mismatch, git-install absence) + this hardening commit (provenance-vs-pin wording, VERSION cross-check, delimiter stack, parserless R26 case) + an audit-fix commit (genuinely nested {..] fixture so only the stack rejects it, "recorded" wording, accurate evidence line), explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #907 (https://github.com/lowqualityloey/promptkit-os/pull/907) opened against main from feat/901-courier-tarball-identity; 12/12 checks green on 8aac0f3 and on 625b35d; not merged. (The repository already carries PR #906, so this branch's PR is #907.)`
+- **CI Evidence**: `PR #907 final head a14df3cf7a01a0b64bd25fdec2667874b5131c40: 12/12 GitHub Actions checks pass (run 48793603228). Earlier green heads include 8aac0f3 (run 48576973878) and 625b35d (run 48568587442).`
+- **Review Evidence**: `Human owner reviewed and merged PR #907; no open reviewer findings.`
+- **Commit Evidence**: `0bd257a (courier writer, doctor twins, tests, docs, CHANGELOG, #899 reconciliation) + 919f2dd (BENCHMARKS restatement at 0bd257a) + 665f724 (JSON syntax parity in both twins) + 211784a (record evidence) + df86787 (archive fixtures and CI self-audit) + 625b35d (scope change record) + 8aac0f3 (strict System.Text.Json parse, trailing-comma and BOM cases, pin mismatch, git-install absence) + final hardening commits through a14df3c (provenance-vs-pin wording, VERSION cross-check, delimiter stack, parserless R26 case, genuinely nested {..] fixture), explicit paths, no AI attribution trailer; merged to main at 5863635.`
+- **Pull Request Evidence**: `PR #907 (https://github.com/lowqualityloey/promptkit-os/pull/907) merged into main at 58636359e49a4b914efd281f3575782a476c2966 on 2026-12-11 from feat/901-courier-tarball-identity; final head a14df3cf7a01a0b64bd25fdec2667874b5131c40 with 12/12 checks green (run 48793603228). Issue #901 closed as completed.`
 - **Release Evidence**: `N/A — no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete.`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete (PR #907 CI 12/12 on a14df3c; merged at 5863635).`
 - **Changed-File Summary**: `Courier writer, both doctor twins, both doctor suites, courier fixtures, smoke checks, doctor workflow docs, CHANGELOG, BENCHMARKS, the merged #899 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-10. Implementation and local verification in progress; execution stays in_progress until the human owner reviews and merges PR #907.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-11. PR #907 merged into main at 5863635 (final head a14df3c, CI run 48793603228, 12/12); issue #901 closed as completed. This record now carries a None active-task pointer so strict execution-control sees exactly one active task (#902).`
