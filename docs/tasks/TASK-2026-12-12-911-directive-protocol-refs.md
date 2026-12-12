@@ -11,8 +11,8 @@
 - **Owner / Actor**: `Field Engineer (external coding session)`
 - **Execution Scope**: `The promptkit-os checkout on branch docs/911-directive-protocol-refs cut from origin/main 076d200ece68c677c36529f9adab07e83030e768 for lowqualityloey/promptkit-os`
 - **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized by the approved plan. Merge, tag, release, deployment, and issue closure require explicit human authorization. Stop before merge.`
-- **Status**: `in_progress` (until human review and merge)
-- **Created**: `2026-12-12`
+- **Status**: `in_progress`
+- **Created**: `2026-12-12 00:00 UTC`
 
 ## Boundaries
 - **Objective**: `Make material shorthand-to-authority mappings explicit in both directive templates with net bytes/tokens less than or equal to current baselines, preserving every governance semantic and behavioral contract assertion.`
@@ -20,10 +20,17 @@
   - `templates/agent-directive-template.md`
   - `templates/agent-directive-lite-template.md`
   - `docs/BENCHMARKS.md` (restate at exact implementation commit anchor only)
+  - `protocols/setup.md` (gated static-directive count only: 2383/2500 -> 2367/2500)
   - `CHANGELOG.md` (one concise `[Unreleased]` entry)
   - `docs/tasks/TASK-2026-12-12-911-directive-protocol-refs.md` (this record)
   - `scripts/measure-ceremony-overhead.sh` / `.ps1` only if a pinned baseline actually moves (expected: no move)
 - **Non-Goals**: `Issues #912, #913, #914, #915 are not touched. No governance semantic, ceremony threshold, or halt/approval boundary change. No directive token cap change. No merge, tag, release, or issue closure.`
+- **Explicit Non-Goals**:
+  - `No change to #912, #913, #914, or #915 scope, files, or acceptance criteria.`
+  - `No merge, tag, release, deployment, auto-merge, or issue closure without explicit human authorization.`
+- **Dependencies**: `origin/main 076d200ece68c677c36529f9adab07e83030e768; no other open task record is modified.`
+- **Risk**: `Low - documentation-only directive pointers with byte-neutral trims; every asserted substring preserved and both contract suites green.`
+- **Verification Condition**: `Strict token, per-task, ceremony, and turbo gates pass in both shells; both behavioral contract suites report 0 failures; validate-references --strict, validate-execution-control --strict --authorization-baseline origin/main, scan-staged-secrets, check-changelog-entry, and git diff --check pass; PR exact-head CI green.`
 - **Starting SHA**: `076d200ece68c677c36529f9adab07e83030e768` (`origin/main` at branch creation; `git rev-parse HEAD` and `git rev-parse origin/main` both returned this value)
 
 ## Before Measurements (at starting SHA)
@@ -92,6 +99,57 @@ Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh`
 - `scripts/tests/run-behavioral-contract-tests.sh` and `.ps1`
 - `validate-references --strict`, `validate-execution-control --strict --authorization-baseline origin/main`, `scan-staged-secrets`, `check-changelog-entry`, `git diff --check`
 - Record exact before/after bytes and token-proxy figures here before closing the milestone commit.
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `Issue #911 implementation on docs/911-directive-protocol-refs: both directive templates, BENCHMARKS restatement at the implementation commit, setup.md count, CHANGELOG entry, Task Record; then local gates, commit, push, PR, exact-head CI, and self-audit. No merge/tag/release/issue closure and no #912-#915 work.`
+- **Soft Checkpoint**: `After strict token gates pass in both shells.`
+- **Hard Checkpoint**: `After both behavioral contract suites pass, before push.`
+- **Event-Driven Checkpoints**: `Any contract failure halts integration until fixed without weakening assertions.`
+- **Stop Conditions**: `A gate that cannot pass without weakening a contract assertion; any merge, tag, release, issue closure, or #912-#915 start without explicit human authorization.`
+- **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
+
+## State and Ownership
+- **Execution State**: `in_progress`
+- **Mapped `pk:tasks` Status**: `In Progress`
+- **Active Task Pointer**: `TASK-2026-12-12-911-directive-protocol-refs`
+- **Start Time**: `2026-12-12 00:00 UTC`
+- **Current Actor**: `Field Engineer (external coding session)`
+- **Next Action**: `Open PR for #911, wait for exact-head CI, run self-audit, then stop before merge for human review.`
+
+## Evidence and Completion
+- **Changed Files**:
+  - `templates/agent-directive-template.md` - `explicit Type A-D, Context Economy, telemetry, and L0-L3 authority pointers; Balanced 9,532 -> 9,466 B`
+  - `templates/agent-directive-lite-template.md` - `same pointers plus protocol-index and route authority; Lite 5,760 -> 5,660 B`
+  - `docs/BENCHMARKS.md` - `current anchor and gated figures restated at 4f46d1e`
+  - `protocols/setup.md` - `static directive count 2383/2500 -> 2367/2500`
+  - `CHANGELOG.md` - `[Unreleased] Changed entry for #911`
+  - `docs/tasks/TASK-2026-12-12-911-directive-protocol-refs.md` - `this record`
+- **Scope Change Records**: `Approved scope addition: protocols/setup.md count update (2383/2500 -> 2367/2500) is required by the behavioral-contract gate that compares the setup.md figure to the live Balanced measurement; only that count changes, and its historical discovery-route note is flagged for human review rather than rewritten. No ceremony-baseline file moved because no pinned ceremony figure changed.`
+- **Checkpoint Records**: `Strict token gates pass in both shells (Balanced 2367 <= 2425, Lite 1415 <= 1450); both behavioral suites 1235/0.`
+- **Handoff Records**: `None.`
+
+## Execution-Control Evidence
+- **Checkpoint Records**: `See Evidence and Completion above.`
+- **Handoff Records**: `None.`
+- **Verification Evidence**: `Bash and PowerShell measure-tokens/per-task/ceremony/turbo strict gates pass; Bash behavioral contracts 1235 passed / 0 failed; PowerShell behavioral contracts 1235 passed / 0 failed at heads 4f46d1e and 4dd331f; references strict pass in both shells; staged secrets, changelog, and diff-check pass. Balanced 2,383 -> 2,367 tok (9,532 -> 9,466 B); Lite 1,440 -> 1,415 tok (5,760 -> 5,660 B).`
+- **CI Evidence**: `Pending PR creation and exact-head CI.`
+- **Review Evidence**: `Pending human review. Stop before merge.`
+- **Commit Evidence**: `4f46d1e (templates and Task Record), 4dd331f (BENCHMARKS restated at 4f46d1e, setup.md count, CHANGELOG); explicit paths, no AI attribution trailer.`
+- **Pull Request Evidence**: `Pending.`
+- **Release Evidence**: `N/A - no release action in scope.`
+- **Blocker and Resume Condition**: `Awaiting human review and separate merge authorization.`
+- **Completion State**: `in_progress`
+- **Acceptance Results**: `AC-911-1 Complete; AC-911-2 Complete; AC-911-3 Complete; AC-911-4 Complete; AC-911-5 Complete; AC-911-6 Complete; AC-911-7 Complete; AC-911-8 Complete (benchmarks restated at 4f46d1e).`
+- **Changed-File Summary**: `6 files: both directive templates, docs/BENCHMARKS.md, protocols/setup.md count, CHANGELOG.md, and this Task Record. No ceremony-baseline file moved.`
+- **Completion Exception**: `None.`
+- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-12. Kept in_progress until human review and merge per plan.`
+
+### Transition History
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+|---|---|---|---|---|---|
+| `N/A` | `planned` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Scoped issue #911 from origin/main 076d200` | `docs/911-directive-protocol-refs` |
+| `planned` | `in_progress` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Both templates edited with zero byte growth; benchmarks restated at 4f46d1e` | `4f46d1e; 4dd331f; behavioral 1235/0 both shells` |
 
 ## Evidence
 - Pending execution. Recorded below as checks complete.
