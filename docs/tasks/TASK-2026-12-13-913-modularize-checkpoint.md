@@ -41,30 +41,30 @@
 - No `docs/STATE.md` guard threshold, checkpoint state, or validator rule changed.
 
 ## Acceptance Criteria
-- [ ] **AC-913-1**: Every normative checkpoint rule remains inline in `workflows/checkpoint.md` (preconditions, 4-Phase Checkpoint Protocol, milestone-closeout vs mid-session dirty-tree distinction, state-health preflight and near-guard WARN rule, archival boundaries, post-merge sync hook, milestone sign-off scope, closeout/DoD); no required gate is moved into `docs/references/checkpoint-examples.md`.
-  - **Result**: `Pending`
-  - **Evidence**: `Independent diff review this record; behavioral contracts below.`
-- [ ] **AC-913-2**: Verbose worked example (TASK-304) extracted to `docs/references/checkpoint-examples.md`; inline schemas deduplicated by reference to `templates/execution-checkpoint-template.md`, `templates/execution-checkpoint-lite-template.md`, and `templates/execution-handoff-template.md`; `workflows/checkpoint.md` is 25,235 bytes / 263 lines / 6,309 canonical tokens.
-  - **Result**: `Pending`
+- [x] **AC-913-1**: Every normative checkpoint rule remains inline in `workflows/checkpoint.md` (preconditions, 4-Phase Checkpoint Protocol, milestone-closeout vs mid-session dirty-tree distinction, state-health preflight and near-guard WARN rule, archival boundaries, post-merge sync hook, milestone sign-off scope, closeout/DoD); no required gate is moved into `docs/references/checkpoint-examples.md`.
+  - **Result**: `Complete locally`
+  - **Evidence**: `Independent diff review this record; behavioral contracts 1235/0 in both shells (Verification Evidence).`
+- [x] **AC-913-2**: Verbose worked example (TASK-304) extracted to `docs/references/checkpoint-examples.md`; inline schemas deduplicated by reference to `templates/execution-checkpoint-template.md`, `templates/execution-checkpoint-lite-template.md`, and `templates/execution-handoff-template.md`; `workflows/checkpoint.md` is 25,235 bytes / 263 lines / 6,309 canonical tokens.
+  - **Result**: `Complete locally`
   - **Evidence**: `wc -c -l this turn; canonical token computation recorded above.`
-- [ ] **AC-913-3**: All 35 `workflows/checkpoint.md` matching lines per behavioral shell preserved without weakening, deletion, or silent reclassification (measured 30 positive + 4 negative + 1 cross-file `workflows/route.md` reference in both shells; see inventory).
-  - **Result**: `Pending`
-  - **Evidence**: `scripts/tests/run-behavioral-contract-tests.sh and .ps1 full runs, both shells.`
-- [ ] **AC-913-4**: All 4 checkpoint `POLICY_ANCHORS` unchanged and valid in both `scripts/measure-ceremony-overhead.sh` and `.ps1` (no anchor line changed, so no hash update needed).
-  - **Result**: `Pending`
+- [x] **AC-913-3**: All 35 `workflows/checkpoint.md` matching lines per behavioral shell preserved without weakening, deletion, or silent reclassification (measured 30 positive + 4 negative + 1 cross-file `workflows/route.md` reference in both shells; see inventory).
+  - **Result**: `Complete locally`
+  - **Evidence**: `scripts/tests/run-behavioral-contract-tests.sh and .ps1 full runs: 1235 passed / 0 failed in both shells.`
+- [x] **AC-913-4**: All 4 checkpoint `POLICY_ANCHORS` unchanged and valid in both `scripts/measure-ceremony-overhead.sh` and `.ps1` (no anchor line changed, so no hash update needed).
+  - **Result**: `Complete locally`
   - **Evidence**: `bash scripts/measure-ceremony-overhead.sh --strict -> CEREMONY_GATE|PASS, all 4 anchors OK; PowerShell twin same.`
-- [ ] **AC-913-5**: `docs/references/checkpoint-examples.md` asserted present in the extracted Git archive and at `.promptkit/docs/references/checkpoint-examples.md` in the installation simulation, in both archive-export suites; file not added to `scripts/setup-assert-files.txt`; no `init.sh`/`init.ps1` change (whole-tree copy already ships it).
-  - **Result**: `Pending`
-  - **Evidence**: `scripts/tests/run-release-archive-export-tests.sh and .ps1 full runs, both shells; suites archive HEAD, so they pass only after the implementation commit.`
-- [ ] **AC-913-6**: Two-commit provenance: Commit 1 implementation (`workflows/checkpoint.md`, `docs/references/checkpoint-examples.md`, both archive-export suites, any POLICY_ANCHORS hash updates if needed — none); Commit 2 documentation-only `docs/BENCHMARKS.md` restatement anchored to the exact implementation commit SHA `<PENDING: implementation commit SHA — do not invent>`, using canonical formula with raw bytes and line counts. One `[Unreleased]` CHANGELOG entry lists every actual changed file.
-  - **Result**: `Pending`
-  - **Evidence**: `<PENDING: implementation commit SHA>; BENCHMARKS banner anchor updated in Commit 2 only.`
-- [ ] **AC-913-7**: Merged #912 Task Record finalized truthfully (PR #917 merged `e5fdab4`, final head `6562b826d67c1faa7398b3141722b8358ef7493e`, issue #912 closed completed; CI run `48950058658` described accurately with six code shards skipped; human review and separate maintainer authorization without claiming a formal GitHub PR review) and kept out of any `docs/STATE.md` staging (user-owned ignored file, Section 8 continuity entry only, Section 3 untouched as #912 does not own the active working set).
-  - **Result**: `Pending`
+- [x] **AC-913-5**: `docs/references/checkpoint-examples.md` asserted present in the extracted Git archive and at `.promptkit/docs/references/checkpoint-examples.md` in the installation simulation, in both archive-export suites; file not added to `scripts/setup-assert-files.txt`; no `init.sh`/`init.ps1` change (whole-tree copy already ships it).
+  - **Result**: `Complete locally`
+  - **Evidence**: `scripts/tests/run-release-archive-export-tests.sh and .ps1: 35 passed / 0 failed in both shells, including archive and installed .promptkit presence of docs/references/checkpoint-examples.md.`
+- [x] **AC-913-6**: Two-commit provenance: Commit 1 implementation (`workflows/checkpoint.md`, `docs/references/checkpoint-examples.md`, both archive-export suites, any POLICY_ANCHORS hash updates if needed — none); Commit 2 documentation-only `docs/BENCHMARKS.md` restatement anchored to the exact implementation commit SHA `cf46284fc80df3f4cd59d33e7998ad7c9c267ac3`, using canonical formula with raw bytes and line counts. One `[Unreleased]` CHANGELOG entry lists every actual changed file.
+  - **Result**: `Complete locally`
+  - **Evidence**: `Commit 1 cf46284fc80df3f4cd59d33e7998ad7c9c267ac3; Commit 2 (benchmark restatement) 97d2c25b12f648a536bf52ff1ed9ecbb99cf7f5a anchored to cf46284; check-changelog-entry PASS both shells.`
+- [x] **AC-913-7**: Merged #912 Task Record finalized truthfully (PR #917 merged `e5fdab4`, final head `6562b826d67c1faa7398b3141722b8358ef7493e`, issue #912 closed completed; CI run `48950058658` described accurately with six code shards skipped; human review and separate maintainer authorization without claiming a formal GitHub PR review) and kept out of any `docs/STATE.md` staging (user-owned ignored file, Section 8 continuity entry only, Section 3 untouched as #912 does not own the active working set).
+  - **Result**: `Complete locally`
   - **Evidence**: `docs/tasks/TASK-2026-12-12-912-readme-onboarding.md diff; git check-ignore docs/STATE.md -> .git/info/exclude.`
 - [ ] **AC-913-8**: Full dual-shell local verification passes (see Verification Condition) and the PR exact-head Linux/Windows CI passes; adversarial self-audit on the final head confirms inline normative rules, intact assertions, archive presence, anchors, benchmark anchor/formula, changelog completeness, record conformance, zero dangling links, and zero unauthorized file changes. Stop before merge; #913 stays open.
   - **Result**: `Pending`
-  - **Evidence**: `<PENDING: final PR head SHA and exact-head CI run ID — recorded on the PR, not self-referenced here before they exist>.`
+  - **Evidence**: `Local dual-shell gates pass (Verification Evidence). PR to be opened; exact-head CI pending push — recorded on the PR, not self-referenced here.`
 
 ## Pre-Edit Assertion Inventory (at starting SHA `e5fdab4`)
 Method: `rg -n "workflows/checkpoint.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin. Counting note: the issue stated a split differing by one positive/negative classification between shells (Bash 31 positive + 3 negative; PowerShell 30 positive + 4 negative). Measured reality is identical in both shells: **30 direct positive + 4 direct negative + 1 cross-file = 35 matching lines per shell**, and `rg -c` returns 35 in each file, so no indirect path lines exist beyond these 35. This record reports the measured split and does not silently reclassify any assertion; the one-line difference from the issue text is explained here rather than absorbed.
@@ -196,15 +196,15 @@ Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 166-169) and `.p
 - **Scope Change Records**: `None.`
 - **Checkpoint Records**: `See Execution-Control Evidence below.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**: `So far this turn: bash scripts/measure-ceremony-overhead.sh --strict -> CEREMONY_GATE|PASS (all 4 checkpoint anchors OK, hashes unchanged); bash scripts/validate-references.sh . --strict -> PASS; bash scripts/validate-workflow-invocation.sh -> PASS; bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline origin/main -> VALID. Full dual-shell suite (behavioral contracts, archive-export, measure-tokens, measure-per-task-tokens, measure-turbo-overhead, ceremony twins, changelog, math-labels, staged-secrets, git diff --check) recorded per shell at final head before PR. Note: behavioral suites measured BENCHMARKS deltas full-set 142,685 -> 138,675 tok and core-six 38,428 -> 34,418 tok (checkpoint delta -4,010 tok) plus Balanced static 94% -> 93%; those figures are restated in Commit 2, anchored to the implementation commit.`
-- **CI Evidence**: `Pending. PR not yet opened at record creation; exact-head CI run on the final PR head will be recorded on the PR and in the follow-up evidence update. No final CI run is self-referenced here.`
+- **Verification Evidence**: `Both shells pass: behavioral contracts 1235/0 (.sh and .ps1); validate-references --strict PASS both shells; validate-workflow-invocation PASS both shells; measure-tokens --strict PASS both shells; measure-per-task-tokens --strict PASS both shells; measure-ceremony-overhead --strict PASS both shells (all 4 checkpoint POLICY_ANCHORS OK, hashes unchanged); measure-turbo-overhead --strict PASS both shells; run-release-archive-export-tests 35/0 both shells, including docs/references/checkpoint-examples.md present in the extracted Git archive and at .promptkit/docs/references/checkpoint-examples.md; validate-execution-control --strict --authorization-baseline origin/main VALID, 123 records, both shells; check-changelog-entry PASS both shells; check-math-labels PASS both shells; scan-staged-secrets PASS (staged); git diff --check PASS. BENCHMARKS deltas restated in Commit 2: full set 142,685 -> 138,675 tok, core-six 38,428 -> 34,418 tok, checkpoint 41,276 B / 408 lines / 10,319 tok -> 25,235 B / 263 lines / 6,309 tok.`
+- **CI Evidence**: `pending push; exact-head CI will be recorded on PR after push (no self-reference).`
 - **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed. Adversarial self-audit on the final head is planned before the stop boundary.`
-- **Commit Evidence**: `Pending. Commit 1 (implementation): workflows/checkpoint.md, docs/references/checkpoint-examples.md, both archive-export suites; no POLICY_ANCHORS hash updates (anchors unchanged). Commit 2 (documentation-only): docs/BENCHMARKS.md restatement anchored to Commit 1 SHA <PENDING: implementation commit SHA>. Explicit paths, no AI attribution trailer; Refs #913 only, no closing keyword.`
-- **Pull Request Evidence**: `Pending. One PR off latest main referencing Refs #913 will be opened after local gates; final head SHA and exact-head CI recorded there. https://github.com/lowqualityloey/promptkit-os/pull/<PENDING>`
+- **Commit Evidence**: `Commit 1 (implementation) cf46284fc80df3f4cd59d33e7998ad7c9c267ac3: workflows/checkpoint.md, docs/references/checkpoint-examples.md, both archive-export suites, CHANGELOG.md, finalized #912 record, this Task Record; no POLICY_ANCHORS hash updates (anchors unchanged). Commit 2 (documentation-only benchmark restatement) 97d2c25b12f648a536bf52ff1ed9ecbb99cf7f5a, anchored to cf46284fc80df3f4cd59d33e7998ad7c9c267ac3. This record-update commit follows. Explicit paths, no AI attribution trailer; Refs #913 only, no closing keyword.`
+- **Pull Request Evidence**: `pending push. One PR off latest main referencing Refs #913 will be opened after push; final head SHA and exact-head CI recorded there (no self-reference).`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
-- **Acceptance Results**: `All ACs Pending in this record until dual-shell gates and exact-head CI pass; record stays Execution State in_progress / Completion State awaiting_review until human merge.`
+- **Acceptance Results**: `AC-913-1 through AC-913-7 Complete locally; AC-913-8 Pending (PR/CI); record stays Execution State in_progress / Completion State awaiting_review until human merge.`
 - **Changed-File Summary**: `8 files: workflows/checkpoint.md, docs/references/checkpoint-examples.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, docs/BENCHMARKS.md, CHANGELOG.md, finalized #912 Task Record, and this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
 - **Completion Exception**: `None.`
 - **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. Kept in_progress until human review and merge per plan.`
