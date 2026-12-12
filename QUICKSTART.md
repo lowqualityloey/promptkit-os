@@ -6,7 +6,7 @@ Welcome! This guide gets you productive with PromptKit OS in 5 minutes. The reco
 
 ## Step 1: Installation (10 seconds)
 
-## Install options
+### Install options
 
 Run in your project root:
 
@@ -53,7 +53,7 @@ npx promptkit-os@latest --balanced
 npx promptkit-os@latest --lite
 ```
 
-The npm package is a **courier, not a dependency**: it fetches the release tarball matching its own version into `.promptkit/` and runs the same `init.sh` / `init.ps1` above, so the resulting tree is identical to the submodule path. `npx promptkit-os@X.Y.Z` always resolves to release tag `vX.Y.Z`, never a moving ref. The git submodule path above remains canonical, and it is also how you **update** a submodule install. A courier install updates in place with `npx promptkit-os@latest --update`; for any other non-empty `.promptkit/` the courier refuses to overlay it and prints the update command matching your install type.
+The npm package is a **courier, not a dependency**: it fetches the release tarball matching its own version into `.promptkit/` and runs the same `init.sh` / `init.ps1` above, so the resulting tree is identical to the submodule path. It requires Node 18+ (and PowerShell 7 on Windows). A courier update downloads, SHA-verifies, extracts to staging, then swaps with rollback. `npx promptkit-os@X.Y.Z` always resolves to release tag `vX.Y.Z`, never a moving ref. The git submodule path above remains canonical, and it is also how you **update** a submodule install. A courier install updates in place with `npx promptkit-os@latest --update`; for any other non-empty `.promptkit/` the courier refuses to overlay it and prints the update command matching your install type.
 
 **Removal**: see [Removing PromptKit OS](#removing-promptkit-os) below for the full procedure. A courier install deletes `.promptkit/` after stripping directives; a submodule install must unregister the submodule first. There is no `--uninstall` flag.
 
@@ -136,7 +136,7 @@ This is the same named beginner set as the README five-command loop. Each comman
 | `pk:commit` | Secret scan, gates, and atomic Conventional Commits | Balanced + Lite |
 | `pk:checkpoint` | Persist active state and hand off before a context reset | Balanced + Lite |
 
-### 🎯 Scenario 1: Planning a New Feature
+### 🎯 Scenario 1: Planning a New Feature (`pk:plan`, in the loop)
 
 **Command**: `pk:plan`
 
@@ -158,7 +158,7 @@ AI: [Guided through 6 phases]
 
 ---
 
-### 🐛 Scenario 2: Debugging a Broken Feature
+### 🐛 Scenario 2: Debugging a Broken Feature (`pk:debug`, Lite utility trigger)
 
 **Command**: `pk:debug`
 
@@ -181,7 +181,7 @@ AI: [Scientific debugging protocol]
 
 ---
 
-### 🎓 Scenario 3: Learning a New Concept
+### 🎓 Scenario 3: Learning a New Concept (`pk:tutor`, beyond the loop)
 
 **Command**: `pk:tutor`
 
@@ -207,7 +207,7 @@ AI: [3-tier progressive hints]
 
 ---
 
-### ✅ Scenario 4: Code Review Before PR
+### ✅ Scenario 4: Code Review Before PR (`pk:review`, in the loop)
 
 **Command**: `pk:review`
 
@@ -231,6 +231,20 @@ Severity: 🚨 [BLOCKING] | ⚠️ [IMPORTANT] | 💡 [SUGGEST] | 👏 [PRAISE]
 ```
 
 **Key Benefit**: Catches issues before CI/CD fails or reviewer feedback.
+
+---
+
+## Step 4: The Magic Commands You'll Use Daily
+
+| When You Need... | Use This | Takes |
+|:---|:---|:---|
+| **"What workflow do I need?"** | `pk:route` | 10 sec |
+| **"Plan a feature properly"** | `pk:plan` | 15-30 min |
+| **"Fix this bug scientifically"** | `pk:debug` | Varies |
+| **"Learn without code dumps"** | `pk:tutor` | 10-20 min |
+| **"Review my code"** | `pk:review` | 5-10 min |
+| **"Commit this cleanly"** | `pk:commit` | 2 min |
+| **"Pause and hand off session"** | `pk:checkpoint` | 3 min |
 
 ---
 
@@ -270,20 +284,6 @@ Then remove the `<!-- PROMPTKIT_START -->` … `<!-- PROMPTKIT_END -->` block fr
 `PROMPTKIT.md` and `docs/STATE.md` are yours after install, not regenerated files: the installer preserves custom content in `PROMPTKIT.md` and only rewrites its `profile` / `tracking` / `projection` fields, and it creates `docs/STATE.md` only when absent, so delete either one only if you added nothing worth keeping. Also delete `docs/tasks/`, `docs/specs/`, `docs/adrs/`, `docs/tests/`, plus `.github/pull_request_template.md` and `.github/ISSUE_TEMPLATE/task.md` (GitHub tracking only) if the installer created them and you have added nothing of your own. Nothing keeps running afterwards: no daemon, no service, no scheduled task.
 
 For a courier install, delete `.promptkit/` directly (after stripping directives as above). For a submodule install, complete the deinit and `git rm` steps above instead of deleting the folder.
-
----
-
-## Step 4: The Magic Commands You'll Use Daily
-
-| When You Need... | Use This | Takes |
-|:---|:---|:---|
-| **"What workflow do I need?"** | `pk:route` | 10 sec |
-| **"Plan a feature properly"** | `pk:plan` | 15-30 min |
-| **"Fix this bug scientifically"** | `pk:debug` | Varies |
-| **"Learn without code dumps"** | `pk:tutor` | 10-20 min |
-| **"Review my code"** | `pk:review` | 5-10 min |
-| **"Commit this cleanly"** | `pk:commit` | 2 min |
-| **"Pause and hand off session"** | `pk:checkpoint` | 3 min |
 
 ---
 

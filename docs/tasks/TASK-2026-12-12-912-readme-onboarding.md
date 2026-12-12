@@ -37,35 +37,35 @@
 
 ## After Measurements
 - `README.md`: `20,698` UTF-8 bytes, `264` lines (Quick Start now 49 lines)
-- `QUICKSTART.md`: `20,573` UTF-8 bytes, `416` lines
+- `QUICKSTART.md`: `20,832` UTF-8 bytes, `416` lines
 
 ## Acceptance Criteria
-- [ ] **AC-912-1**: `README.md` Quick Start trimmed to one recommended beginner install command, one first prompt, and the beginner command loop, linking to QUICKSTART.md for alternate/manual install, updating, and removal.
+- [x] **AC-912-1**: `README.md` Quick Start trimmed to one recommended beginner install command, one first prompt, and the beginner command loop, linking to QUICKSTART.md for alternate/manual install, updating, and removal.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-2**: Command grouping reconciled to one consistent named beginner set (`The five-command loop`) in both files, with each command's beginner purpose and Balanced vs Lite availability stated.
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-2**: Command grouping reconciled to one consistent named beginner set (`The five-command loop`) in both files, with each command's beginner purpose and Balanced vs Lite availability stated.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-3**: QUICKSTART.md organizes relocated install/removal material with clear section hierarchy and preserves all safety warnings and uninstall guidance (courier vs submodule, tracked/untracked/ignored inspection, --all history, deinit + git rm, no git -C .promptkit post-deinit, directive stripping, user-owned PROMPTKIT.md / docs/STATE.md).
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-3**: QUICKSTART.md organizes relocated install/removal material with clear section hierarchy and preserves all safety warnings and uninstall guidance (courier vs submodule, tracked/untracked/ignored inspection, --all history, deinit + git rm, no git -C .promptkit post-deinit, directive stripping, user-owned PROMPTKIT.md / docs/STATE.md).
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-4**: Honest limitation disclosures (HOST-CONFORMANCE, ENFORCEMENT, Tier 1 vs Tier 2/3) and directive token figures (2,369 Balanced / 1,424 Lite) remain intact and accurate.
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-4**: Honest limitation disclosures (HOST-CONFORMANCE, ENFORCEMENT, Tier 1 vs Tier 2/3) and directive token figures (2,369 Balanced / 1,424 Lite) remain intact and accurate.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-5**: Every README.md and QUICKSTART.md behavioral contract assertion preserved without weakening or deletion; any relocated-content target update applied in both shells without weakening the contract.
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-5**: Every README.md and QUICKSTART.md behavioral contract assertion preserved without weakening or deletion; any relocated-content target update applied in both shells without weakening the contract.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-6**: Before/after bytes and lines recorded for README.md and QUICKSTART.md; strict Bash and PowerShell gates pass with zero failures.
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-6**: Before/after bytes and lines recorded for README.md and QUICKSTART.md; strict Bash and PowerShell gates pass with zero failures.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
-- [ ] **AC-912-7**: Merged #911 Task Record finalized to completed with true merge evidence; this record kept `in_progress` until human merge of the #912 PR.
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+- [x] **AC-912-7**: Merged #911 Task Record finalized to completed with true merge evidence; this record kept `in_progress` until human merge of the #912 PR.
   - **Result**: `Complete locally`
-  - **Evidence**: `Both-shell gates pass; exact-head CI pending push.`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
 
 ## Pre-Edit Assertion Inventory
-Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin at starting SHA `a2da015`, excluding `docs/stacks/README.md`, `docs/recipes/README.md`, and `package/README.md` targets. Count distinction: per shell there are 21 direct assert lines (17 positive `README.md` asserts, 1 negative `README.md` assert, 3 positive `QUICKSTART.md` asserts, and 1 negative `QUICKSTART.md` assert) plus 3 indirect lines (stale workflow-count scan over both files, FAQ count claim scan over README.md/FAQ.md, recipe-file guard) = 24 path lines per shell. Issue #912 cited 30 direct path-specific assertions per shell, which counts additional README-adjacent lines (stacks/recipes/package README targets and PASS echo lines) that this inventory treats as out-of-scope targets. Every assertion below is preserved verbatim; no assertion is weakened or deleted. At-risk strings when moving removal text: `courier, not a dependency` and `git submodule add` (README.md asserts), kept in the trimmed README Quick Start.
+Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin at starting SHA `a2da015`, excluding `docs/stacks/README.md`, `docs/recipes/README.md`, and `package/README.md` targets. Count distinction: per shell there are 21 direct assert lines (15 positive `README.md` asserts, 1 negative `README.md` assert, 4 positive `QUICKSTART.md` asserts, and 1 negative `QUICKSTART.md` assert) plus 3 indirect lines (stale workflow-count scan over both files, FAQ count claim scan over README.md/FAQ.md, recipe-file guard) = 24 path lines per shell. Issue #912 cited 30 direct path-specific assertions per shell, which counts additional README-adjacent lines (stacks/recipes/package README targets and PASS echo lines) that this inventory treats as out-of-scope targets. Every assertion below is preserved verbatim; no assertion is weakened or deleted. At-risk strings when moving removal text: `courier, not a dependency` and `git submodule add` (README.md asserts), kept in the trimmed README Quick Start.
 
-### Bash (`scripts/tests/run-behavioral-contract-tests.sh`) — 22 direct + 3 indirect = 25 lines
+### Bash (`scripts/tests/run-behavioral-contract-tests.sh`) — 21 direct + 3 indirect = 24 lines
 - 371: `assert_contains "README.md" "Level 0 — Direct"`
 - 372: `assert_contains "README.md" "Task Ceremony Levels \\(Level 0–3 Execution\\)"`
 - 373: `assert_contains "README.md" "Level 1 .*does NOT require a Task Record"`
@@ -90,9 +90,8 @@ Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-t
 - 580 indirect: stale workflow-count scan includes both files
 - 777 indirect: FAQ count claim scan over README.md and FAQ.md
 - 1290 indirect: recipe `README.md` filename guard (excluded target, listed for completeness)
-shared.
 
-### PowerShell (`scripts/tests/run-behavioral-contract-tests.ps1`) — 22 direct + 3 indirect = 25 lines
+### PowerShell (`scripts/tests/run-behavioral-contract-tests.ps1`) — 21 direct + 3 indirect = 24 lines
 - 424: `Assert-Contains "README.md" "Level 0 — Direct"`
 - 425: `Assert-Contains "README.md" "Task Ceremony Levels \\(Level 0–3 Execution\\)"`
 - 426: `Assert-Contains "README.md" "Level 1 .*does NOT require a Task Record"`
@@ -133,7 +132,7 @@ shared.
 - **Active Task Pointer**: `TASK-2026-12-12-912-readme-onboarding`
 - **Start Time**: `2026-12-12 06:15 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Edit README.md and QUICKSTART.md, run both-shell gates, then commit, push, open PR, and wait for exact-head CI.`
+- **Next Action**: `Await human review and separate merge authorization for PR #917.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -155,11 +154,11 @@ shared.
 ## Execution-Control Evidence
 - **Checkpoint Records**: `Finalized #911 record validates clean (VALID, 121 records) before #912 edits.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**: `Bash and PowerShell behavioral contracts 1235/0; check-math-labels PASS both shells; validate-references --strict pass both shells; validate-execution-control VALID 122 records both shells; staged secrets, changelog gate, and cached diff-check pass. README 25,043 B / 313 lines -> 20,698 B / 264 lines; QUICKSTART 15,149 B / 363 lines -> 20,573 B / 416 lines.`
-- **CI Evidence**: `Not yet run; recorded after PR exact-head CI.`
-- **Review Evidence**: `Not yet run; human review pending after PR. Stop before merge.`
-- **Commit Evidence**: `Not yet committed.`
-- **Pull Request Evidence**: `Not yet opened.`
+- **Verification Evidence**: `Bash and PowerShell behavioral contracts 1235/0; check-math-labels PASS both shells; validate-references --strict pass both shells; validate-execution-control VALID 122 records both shells; staged secrets, changelog gate, and cached diff-check pass. README 25,043 B / 313 lines -> 20,698 B / 264 lines; QUICKSTART 15,149 B / 363 lines -> 20,832 B / 416 lines.`
+- **CI Evidence**: `PR #917 exact-head CI run 48941513461 on 2712611c1875349f1f89fd07a2a4152e6e219bba: success (superseded by audit-fix head; final run recorded on PR).`
+- **Review Evidence**: `Adversarial self-audit on 2712611 completed; gaps fixed in follow-up commit. Human review pending. Stop before merge.`
+- **Commit Evidence**: `2712611 (onboarding streamline and finalized #911 record); audit-fix commit follows on same branch; explicit paths, no AI attribution trailer.`
+- **Pull Request Evidence**: `PR #917 open and mergeable, awaiting human review; no auto-merge enabled. https://github.com/lowqualityloey/promptkit-os/pull/917`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `in_progress`
