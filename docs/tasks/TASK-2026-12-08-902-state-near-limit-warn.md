@@ -76,18 +76,19 @@
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-08-902-state-near-limit-warn`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-11 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Await human review of PR #908. Do not merge, tag, or close issue #902.`
+- **Next Action**: `None - PR #908 merged into main at 7864faf and issue #902 closed as completed.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-11 00:00 UTC` | `Field Engineer` | `Scoped issue #902 and its clarifying comment (exact 100% boundary plus WARN contract)` | `feat/902-state-near-limit-warn` |
 | `planned` | `in_progress` | `2026-12-11 00:00 UTC` | `Field Engineer` | `Both twins, both doctor suites, docs, and #901 reconciliation implemented; local verification in progress` | `run-doctor-tests.sh/ps1` |
+| `in_progress` | `completed` | `2026-12-12 01:55 UTC` | `Field Engineer` | `PR #908 merged into main at 7864faf; issue #902 closed as completed` | `head 7172223; PR CI 48900194510 (12/12); main CI 48915940860 (12/12); merge 7864faf` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -117,14 +118,14 @@
 
 ## Execution-Control Evidence
 - **Verification Evidence**: `Local gate sweep green on the 92a9194 tree: Bash doctor 126/0/0; PowerShell doctor 127/0/0 across shards 1-4 (shard 4 under Windows pwsh; WSL release-local wall time, not logic, pushes the pre-existing R24 bound); Bash and PowerShell behavioral 1235/0 each; references, execution-control (119 records), staged secrets, changelog, diff-check, shellcheck (55 scripts), PSScriptAnalyzer (91 scripts), and the three measurement gates pass. docs/BENCHMARKS.md is restated at 92a9194 (full set 142,685; pk:ship 21,559/20,616; Turbo 24,192-43,368; L3 ceremony 14,313 / band 15,292-19,793; core-six 38,428; release checklist 4,161).`
-- **CI Evidence**: `PR #908 CI run 48862609121: 12/12 checks pass at head 97ddaea. CI run 48865171512: 12/12 checks pass at head b33c1bd. The 12 checks are Change Classification, Staged Secret Scan, Linux and Windows Docs & Contracts, Linux Lint & Validate, Windows Lint & Validate, both doctor/profile shards, command-surface, harnesses, fixtures/benchmarks, installer/runtime, and syntax/gates/init-safety. The final head's CI result is visible in the PR checks and is not re-recorded in this file, to avoid a SHA-chase commit loop.`
-- **Review Evidence**: `One adversarial audit pass ran on the b26bc3f/97ddaea tree and named four gaps: an absolute closeout claim, a mixed near/over boundary gap, a stale record, and the CI head. The scoped claim, W16 in both suites, and the record refresh landed in 92a9194. The CI evidence for b33c1bd, the BENCHMARKS re-anchor, and the L3 byte-correction note landed in 3c8aa97. A final audit of 3c8aa97 found one wrong attribution and two wording leftovers; a final docs commit fixes them. Human review of PR #908 is pending.`
-- **Commit Evidence**: `b26bc3f (implementation, tests, docs, CHANGELOG, Task Record, ceremony rebaseline), 97ddaea (BENCHMARKS restated at b26bc3f and local gate evidence), b33c1bd (PR and CI evidence), 92a9194 (audit fixes, W16, scoped contract), 3c8aa97 (record closeout and BENCHMARKS re-anchor), and this final docs-only record correction on feat/902-state-near-limit-warn; explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `#908 https://github.com/lowqualityloey/promptkit-os/pull/908, base main, head feat/902-state-near-limit-warn, references #902 without an issue-closing keyword; awaiting human review and not merged.`
+- **CI Evidence**: `PR #908 final head 7172223eeea5c98177227337f9bde43427582142: 12/12 GitHub Actions checks pass (run 48900194510); post-merge main push CI on 7864fafbe2b1a8ef3c86a6182ad1338d64f53848: 12/12 pass (run 48915940860). Earlier green heads include 97ddaea (run 48862609121) and b33c1bd (run 48865171512).`
+- **Review Evidence**: `Human owner reviewed and merged PR #908; no open reviewer findings.`
+- **Commit Evidence**: `b26bc3f (implementation, tests, docs, CHANGELOG, Task Record, ceremony rebaseline), 97ddaea (BENCHMARKS restated at b26bc3f and local gate evidence), b33c1bd (PR and CI evidence), 92a9194 (audit fixes, W16, scoped contract), 3c8aa97 (record closeout and BENCHMARKS re-anchor), and 7172223 (audit attribution and scope wording); explicit paths, no AI attribution trailer; merged to main at 7864faf.`
+- **Pull Request Evidence**: `#908 https://github.com/lowqualityloey/promptkit-os/pull/908 merged into main at 7864fafbe2b1a8ef3c86a6182ad1338d64f53848 on 2026-12-12 from feat/902-state-near-limit-warn; final head 7172223eeea5c98177227337f9bde43427582142 with 12/12 checks green (run 48900194510). Issue #902 closed as completed.`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete (all local gates green).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Complete; AC-2 Complete; AC-3 Complete; AC-4 Complete; AC-5 Complete; AC-6 Complete; AC-7 Complete; AC-8 Complete (PR #908 CI 12/12 on 7172223; merged at 7864faf).`
 - **Changed-File Summary**: `16 files: both doctor twins, both doctor suites, both behavioral-contract suites, both ceremony-measurement twins, doctor/ship/checkpoint/checklist docs, CHANGELOG, BENCHMARKS, the merged #901 record reconciliation, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-12. Implementation, audit fixes, local gates, PR #908, and 12/12 CI are complete; the task stays in_progress until human review. No merge, tag, or issue close was performed.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-12. PR #908 merged into main at 7864faf (final head 7172223, PR CI run 48900194510, main CI run 48915940860); issue #902 closed as completed. Active task pointer cleared to None.`
