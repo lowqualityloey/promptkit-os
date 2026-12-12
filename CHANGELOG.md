@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Directive protocol references are now explicit without token growth (`templates/agent-directive-template.md`, `templates/agent-directive-lite-template.md`, `docs/BENCHMARKS.md`, `protocols/setup.md`, `docs/tasks/TASK-2026-12-12-911-directive-protocol-refs.md`)**: issue #911 points Type A-D routing to `protocols/code-quality-gate.md`, telemetry/`card-style:` to `protocols/telemetry-cards.md`, Context Economy/progressive zoom to `protocols/context-economy.md` (now also in the protocol index), and L0-L3 classification to `workflows/route.md`, using `$KIT_DIR_REL/...` paths that resolve after install. Same-line trims keep every governance semantic and contract assertion; Balanced 2,383 -> 2,369 tok (9,532 -> 9,477 B, cap 2,425), Lite 1,440 -> 1,424 tok (5,760 -> 5,697 B, cap 1,450).
+- **Directive protocol references are now explicit without token growth (`templates/agent-directive-template.md`, `templates/agent-directive-lite-template.md`, `docs/BENCHMARKS.md`, `protocols/setup.md`, `README.md`, `protocols/context-economy.md`, `docs/tasks/TASK-2026-12-12-911-directive-protocol-refs.md`)**: issue #911 points Type A-D routing to `protocols/code-quality-gate.md`, telemetry/`card-style:` to `protocols/telemetry-cards.md`, Context Economy/progressive zoom to `protocols/context-economy.md` (now also in the protocol index), and L0-L3 classification to `workflows/route.md`, using `$KIT_DIR_REL/...` paths that resolve after install. Same-line trims keep every governance semantic and contract assertion; Balanced 2,383 -> 2,369 tok (9,532 -> 9,477 B, cap 2,425), Lite 1,440 -> 1,424 tok (5,760 -> 5,697 B, cap 1,450).
 
 ## [2.12.0] - 2026-12-12
 

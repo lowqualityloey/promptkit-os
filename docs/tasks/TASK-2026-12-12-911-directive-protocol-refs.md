@@ -20,7 +20,7 @@
   - `templates/agent-directive-template.md`
   - `templates/agent-directive-lite-template.md`
   - `docs/BENCHMARKS.md` (restate at exact implementation commit anchor only)
-  - `protocols/setup.md` (gated static-directive count only: 2383/2500 -> 2367/2500)
+  - `protocols/setup.md` (gated static-directive count only: 2383/2500 -> 2369/2500)
   - `README.md` (directive footprint figures only)
   - `protocols/context-economy.md` (discovery-route present-tense correction only)
   - `CHANGELOG.md` (one concise `[Unreleased]` entry)
@@ -31,7 +31,7 @@
   - `No change to #912, #913, #914, or #915 scope, files, or acceptance criteria.`
   - `No merge, tag, release, deployment, auto-merge, or issue closure without explicit human authorization.`
 - **Dependencies**: `origin/main 076d200ece68c677c36529f9adab07e83030e768; no other open task record is modified.`
-- **Risk**: `Low - documentation-only directive pointers with byte-neutral trims; every asserted substring preserved and both contract suites green.`
+- **Risk**: `Low - documentation-only directive pointers with net byte reduction trims; every asserted substring preserved and both contract suites green.`
 - **Verification Condition**: `Strict token, per-task, ceremony, and turbo gates pass in both shells; both behavioral contract suites report 0 failures; validate-references --strict, validate-execution-control --strict --authorization-baseline origin/main, scan-staged-secrets, check-changelog-entry, and git diff --check pass; PR exact-head CI green.`
 - **Starting SHA**: `076d200ece68c677c36529f9adab07e83030e768` (`origin/main` at branch creation; `git rev-parse HEAD` and `git rev-parse origin/main` both returned this value)
 
@@ -48,10 +48,11 @@
 - `AC-911-5`: Strict token budgets pass with no headroom regression (after <= before bytes/tokens).
 - `AC-911-6`: Every new reference resolves in source repo and in installed directive context (`$KIT_DIR_REL/...` via `init.sh`/`init.ps1`); zero dangling paths.
 - `AC-911-7`: All pre-existing directive behavioral contract assertions preserved without weakening or deletion.
-- `AC-911-8`: `docs/BENCHMARKS.md` restated at exact implementation commit anchor; one `[Unreleased]` CHANGELOG entry; this record kept `in_progress`.
+- `AC-911-8`: `docs/BENCHMARKS.md` restated at exact implementation commit anchor `33328c1`; one `[Unreleased]` CHANGELOG entry; this record kept `in_progress`.
 
 ## Pre-Edit Assertion Inventory
 Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin at starting SHA `076d200`. Each shell has 64 path-specific lines: 58 direct assert lines plus 6 indirect/other lines (duplicate-trigger loop lines 551-552 / twin, `measure-tokens` savings lines 792-793 / twin, savings-assertion file pair lines 884-885 / twin; PowerShell also has the `pk:doctor` trigger count at line 2123). Both shells mirror the same assertion set. Every assertion below is preserved verbatim; no assertion is weakened or deleted. Edits must keep every asserted substring.
+Note on counts: the 58 direct lines include negative assertions (`assert_not_contains` / `Assert-NotContains`) and both positive and indirect checks across the two templates; the 6 additional lines are indirect references (trigger loop, savings output, savings file pair). Issue #911 cited 34 positive assertions, which is a narrower count (positive contains-checks for the templates) than this full path-line inventory.
 
 ### Bash (`scripts/tests/run-behavioral-contract-tests.sh`) — 58 direct asserts + 6 indirect = 64 lines
 - 337: `assert_contains "templates/agent-directive-template.md" "Fast-Path \(Zero Overhead\)" "Level 0 fast-path rule in agent setup protocol"`
@@ -202,7 +203,7 @@ Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh`
 - **Active Task Pointer**: `TASK-2026-12-12-911-directive-protocol-refs`
 - **Start Time**: `2026-12-12 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Open PR for #911, wait for exact-head CI, run self-audit, then stop before merge for human review.`
+- **Next Action**: `Await human review and separate merge authorization for PR #916.`
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -214,7 +215,7 @@ Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh`
   - `README.md` - `directive footprint figures and tokenizer comparison updated`
   - `protocols/context-economy.md` - `discovery-route sentence tense corrected; historical measurement kept`
   - `docs/tasks/TASK-2026-12-12-911-directive-protocol-refs.md` - `this record`
-- **Scope Change Records**: `Approved scope addition: protocols/setup.md count update (2383/2500 -> 2367/2500) is required by the behavioral-contract gate that compares the setup.md figure to the live Balanced measurement; only that count changes, and its historical discovery-route note is flagged for human review rather than rewritten. No ceremony-baseline file moved because no pinned ceremony figure changed.`
+- **Scope Change Records**: `Approved scope addition: protocols/setup.md count update (2383/2500 -> 2369/2500) is required by the behavioral-contract gate that compares the setup.md figure to the live Balanced measurement; only that count changes, and its historical discovery-route note is flagged for human review rather than rewritten. No ceremony-baseline file moved because no pinned ceremony figure changed.`
 - **Checkpoint Records**: `Strict token gates pass in both shells (Balanced 2369 <= 2425, Lite 1424 <= 1450); both behavioral suites 1235/0. Canonical checkpoint record is under Execution-Control Evidence.`
 - **Handoff Records**: `None.`
 
@@ -222,14 +223,14 @@ Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh`
 - **Checkpoint Records**: `Strict token gates pass in both shells (Balanced 2369 <= 2425, Lite 1424 <= 1450); both behavioral suites 1235/0.`
 - **Handoff Records**: `None.`
 - **Verification Evidence**: `Bash and PowerShell measure-tokens/per-task/ceremony/turbo strict gates pass; Bash behavioral contracts 1235 passed / 0 failed; PowerShell behavioral contracts 1235 passed / 0 failed at heads 4f46d1e and 4dd331f; references strict pass in both shells; staged secrets, changelog, and diff-check pass. Balanced 2,383 -> 2,369 tok (9,532 -> 9,477 B); Lite 1,440 -> 1,424 tok (5,760 -> 5,697 B).`
-- **CI Evidence**: `Pending PR creation and exact-head CI.`
+- **CI Evidence**: `PR #916 exact-head CI run 48932735213 on f806d30: success, 12/12 checks pass.`
 - **Review Evidence**: `Pending human review. Stop before merge.`
 - **Commit Evidence**: `4f46d1e (templates and Task Record), 4dd331f (benchmarks/setup/changelog), 178e8d3 (Task Record shape), 33328c1 (audit phrase restorations; BENCHMARKS anchor); explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `Pending.`
+- **Pull Request Evidence**: `PR #916 open and mergeable, awaiting human review; no auto-merge enabled. https://github.com/lowqualityloey/promptkit-os/pull/916`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `Awaiting human review and separate merge authorization.`
 - **Completion State**: `in_progress`
-- **Acceptance Results**: `AC-911-1 Complete; AC-911-2 Complete; AC-911-3 Complete; AC-911-4 Complete; AC-911-5 Complete; AC-911-6 Complete; AC-911-7 Complete; AC-911-8 Complete (benchmarks restated at 4f46d1e).`
+- **Acceptance Results**: `AC-911-1 Complete; AC-911-2 Complete; AC-911-3 Complete; AC-911-4 Complete; AC-911-5 Complete; AC-911-6 Complete; AC-911-7 Complete; AC-911-8 Complete (benchmarks restated at 33328c1).`
 - **Changed-File Summary**: `8 files: both directive templates, docs/BENCHMARKS.md, README.md figures, protocols/setup.md count and list wording, protocols/context-economy.md route tense, CHANGELOG.md, and this Task Record. No ceremony-baseline file moved.`
 - **Completion Exception**: `None.`
 - **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-12. Kept in_progress until human review and merge per plan.`
@@ -238,7 +239,4 @@ Method: `rg -n "agent-directive" scripts/tests/run-behavioral-contract-tests.sh`
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Scoped issue #911 from origin/main 076d200` | `docs/911-directive-protocol-refs` |
-| `planned` | `in_progress` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Both templates edited with zero byte growth; benchmarks restated at 4f46d1e` | `4f46d1e; 4dd331f; behavioral 1235/0 both shells` |
-
-## Evidence
-- Pending execution. Recorded below as checks complete.
+| `planned` | `in_progress` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Both templates edited with net byte reduction; benchmarks restated at 33328c1` | `33328c1; behavioral 1235/0 both shells` |
