@@ -1,20 +1,24 @@
 # PromptKit OS Quickstart (5 Minutes)
 
-Welcome! This guide gets you productive with PromptKit OS in 5 minutes using the 4 most common workflows.
+Welcome! This guide gets you productive with PromptKit OS in 5 minutes. The recommended beginner install is `npx promptkit-os@latest`. The beginner command set is the same five-command loop named in the README: `pk:plan`, `pk:auto`, `pk:review`, `pk:commit`, and `pk:checkpoint` (plus `pk:route` and `pk:debug` as the first Lite triggers).
 
 ---
 
 ## Step 1: Installation (10 seconds)
 
-### One-Command Setup (Recommended)
+### Install options
 
 Run in your project root:
 
 ```bash
-# Recommended (zero prerequisite setup):
+# Recommended beginner path (zero prerequisite setup):
 npx promptkit-os@latest
+```
 
-# Or via Git submodule:
+The Git submodule is the canonical source-controlled integration. Use it when your team wants the kit pinned and versioned in the repository. It is not presented here as a second equally-recommended beginner path.
+
+```bash
+# Canonical source-controlled integration (manual):
 # macOS / Linux (Bash / Zsh):
 git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit && ./.promptkit/init.sh
 
@@ -49,9 +53,9 @@ npx promptkit-os@latest --balanced
 npx promptkit-os@latest --lite
 ```
 
-The npm package is a **courier, not a dependency**: it fetches the release tarball matching its own version into `.promptkit/` and runs the same `init.sh` / `init.ps1` above, so the resulting tree is identical to the submodule path. `npx promptkit-os@X.Y.Z` always resolves to release tag `vX.Y.Z`, never a moving ref. The git submodule path above remains canonical, and it is also how you **update** a submodule install. A courier install updates in place with `npx promptkit-os@latest --update`; for any other non-empty `.promptkit/` the courier refuses to overlay it and prints the update command matching your install type.
+The npm package is a **courier, not a dependency**: it fetches the release tarball matching its own version into `.promptkit/` and runs the same `init.sh` / `init.ps1` above, so the resulting tree is identical to the submodule path. It requires Node 18+ (and PowerShell 7 on Windows). A courier update downloads, SHA-verifies, extracts to staging, then swaps with rollback. `npx promptkit-os@X.Y.Z` always resolves to release tag `vX.Y.Z`, never a moving ref. The git submodule path above remains canonical, and it is also how you **update** a submodule install. A courier install updates in place with `npx promptkit-os@latest --update`; for any other non-empty `.promptkit/` the courier refuses to overlay it and prints the update command matching your install type.
 
-**Removal**: strip PromptKit's directive blocks from your host files with `bash .promptkit/init.sh --strip-directives` (PowerShell: `pwsh -File .promptkit/init.ps1 --strip-directives`; add `--dry-run` to preview), then delete `.promptkit/` (plus generated `PROMPTKIT.md` / `docs/STATE.md` if unwanted). No daemon, no cache, nothing left behind.
+**Removal**: see [Removing PromptKit OS](#removing-promptkit-os) below for the full procedure. A courier install deletes `.promptkit/` after stripping directives; a submodule install must unregister the submodule first. There is no `--uninstall` flag.
 
 </details>
 
@@ -120,9 +124,19 @@ AI: [Shows decision matrix]
 
 ---
 
-## Step 3: The Essential Four (3 minutes)
+## Step 3: The five-command loop (3 minutes)
 
-### 🎯 Scenario 1: Planning a New Feature
+This is the same named beginner set as the README five-command loop. Each command below states its beginner purpose and profile availability. `pk:plan`, `pk:auto`, and `pk:review` are Balanced-profile workflows. `pk:commit` and `pk:checkpoint` work in Balanced and Lite. `pk:debug` and `pk:route` are Lite utility triggers and also ship in Balanced.
+
+| Command | Beginner job | Profile |
+|---|---|---|
+| `pk:plan` | Shape the change: scope, acceptance criteria, and the implementation plan | Balanced |
+| `pk:auto` | Chain plan → tasks → code → tests → review up to the declared terminal boundary | Balanced |
+| `pk:review` | Two-axis audit of the change before it lands | Balanced |
+| `pk:commit` | Secret scan, gates, and atomic Conventional Commits | Balanced + Lite |
+| `pk:checkpoint` | Persist active state and hand off before a context reset | Balanced + Lite |
+
+### 🎯 Scenario 1: Planning a New Feature (`pk:plan`, in the loop)
 
 **Command**: `pk:plan`
 
@@ -144,7 +158,7 @@ AI: [Guided through 6 phases]
 
 ---
 
-### 🐛 Scenario 2: Debugging a Broken Feature
+### 🐛 Scenario 2: Debugging a Broken Feature (`pk:debug`, Lite utility trigger)
 
 **Command**: `pk:debug`
 
@@ -167,7 +181,7 @@ AI: [Scientific debugging protocol]
 
 ---
 
-### 🎓 Scenario 3: Learning a New Concept
+### 🎓 Scenario 3: Learning a New Concept (`pk:tutor`, beyond the loop)
 
 **Command**: `pk:tutor`
 
@@ -193,7 +207,7 @@ AI: [3-tier progressive hints]
 
 ---
 
-### ✅ Scenario 4: Code Review Before PR
+### ✅ Scenario 4: Code Review Before PR (`pk:review`, in the loop)
 
 **Command**: `pk:review`
 
@@ -231,6 +245,45 @@ Severity: 🚨 [BLOCKING] | ⚠️ [IMPORTANT] | 💡 [SUGGEST] | 👏 [PRAISE]
 | **"Review my code"** | `pk:review` | 5-10 min |
 | **"Commit this cleanly"** | `pk:commit` | 2 min |
 | **"Pause and hand off session"** | `pk:checkpoint` | 3 min |
+
+---
+
+## Removing PromptKit OS
+
+There is no `--uninstall` flag. How the kit directory comes out depends on how it went in. A courier install just deletes `.promptkit/`. A submodule install must unregister it, and the kit is a real repository that may hold work of its own, so inspect it before you discard anything.
+
+Anything you want to keep should be copied out or pushed first — `deinit -f` discards both tracked work and untracked files. Without `-f`, `git submodule deinit .promptkit` refuses while the kit has modified tracked files or untracked files, but it does **not** refuse for ignored files: it prints `Cleared directory '.promptkit'`, exits 0, and the ignored files are gone. That is why the inspection below passes `--ignored` — a plain `status --short` prints nothing for a file your `.gitignore` covers.
+
+Resolve the submodule **name** first — it need not match the path, and the removal empties `.gitmodules`, so this is the only moment it can be read. Then inspect the module repository directly rather than through the work tree: `--all` is what catches a detached HEAD, which `--branches` misses.
+
+**Git Bash** (or any POSIX shell):
+
+```bash
+name=$(git config --file .gitmodules --list --name-only | sed -n 's/^submodule\.\(.*\)\.path$/\1/p' | while IFS= read -r n; do if [ "$(git config --file .gitmodules --get "submodule.$n.path")" = .promptkit ]; then printf '%s' "$n"; fi; done)
+git --git-dir="$(git rev-parse --git-path "modules/$name")" log --oneline --all --not --remotes
+git --git-dir="$(git rev-parse --git-path "modules/$name")" --work-tree=.promptkit status --short --ignored
+git submodule deinit .promptkit
+git rm .promptkit
+```
+
+**PowerShell 7** (Windows):
+
+```powershell
+$name = git config --file .gitmodules --list --name-only | ForEach-Object { if ($_ -match '^submodule\.(.*)\.path$') { $candidate = $Matches[1]; if ((git config --file .gitmodules --get "submodule.$candidate.path") -eq '.promptkit') { $candidate } } } | Select-Object -First 1
+$gitDir = git rev-parse --git-path "modules/$name"
+git "--git-dir=$gitDir" log --oneline --all --not --remotes
+git "--git-dir=$gitDir" --work-tree=.promptkit status --short --ignored
+git submodule deinit .promptkit
+git rm .promptkit
+```
+
+Do not reach for `git -C .promptkit` here: once the kit is deinitialized its directory is empty, so git walks up and answers about the host repository instead. Then commit the `.gitmodules` change; deleting only the directory instead leaves a registered `160000` gitlink behind and the next `git submodule add` fails with `'.promptkit' already exists in the index`. The module repository under `.git/modules/` is optional cleanup, not part of removal: leave it alone if you are unsure — a leftover copy only makes a later re-add ask for `--force`, and `git submodule add --force` reuses it.
+
+Then remove the `<!-- PROMPTKIT_START -->` … `<!-- PROMPTKIT_END -->` block from every host directive file the installer wrote to — leaving it behind points the agent at a `.promptkit/` that no longer exists. `bash .promptkit/init.sh --strip-directives` does this transactionally (add `--dry-run` to preview; PowerShell: `pwsh -File .promptkit/init.ps1 --strip-directives --dry-run`), preserving your own content and line endings and deleting a host file only when the block was all it held.
+
+`PROMPTKIT.md` and `docs/STATE.md` are yours after install, not regenerated files: the installer preserves custom content in `PROMPTKIT.md` and only rewrites its `profile` / `tracking` / `projection` fields, and it creates `docs/STATE.md` only when absent, so delete either one only if you added nothing worth keeping. Also delete `docs/tasks/`, `docs/specs/`, `docs/adrs/`, `docs/tests/`, plus `.github/pull_request_template.md` and `.github/ISSUE_TEMPLATE/task.md` (GitHub tracking only) if the installer created them and you have added nothing of your own. Nothing keeps running afterwards: no daemon, no service, no scheduled task.
+
+For a courier install, delete `.promptkit/` directly (after stripping directives as above). For a submodule install, complete the deinit and `git rm` steps above instead of deleting the folder.
 
 ---
 

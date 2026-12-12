@@ -11,7 +11,7 @@
 - **Owner / Actor**: `Field Engineer (external coding session)`
 - **Execution Scope**: `The promptkit-os checkout on branch docs/911-directive-protocol-refs cut from origin/main 076d200ece68c677c36529f9adab07e83030e768 for lowqualityloey/promptkit-os`
 - **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized by the approved plan. Merge, tag, release, deployment, and issue closure require explicit human authorization. Stop before merge.`
-- **Status**: `in_progress`
+- **Status**: `completed`
 - **Created**: `2026-12-12 00:00 UTC`
 
 ## Boundaries
@@ -198,12 +198,12 @@ Note on counts: the 58 direct lines include negative assertions (`assert_not_con
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-12-911-directive-protocol-refs`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-12 00:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Await human review and separate merge authorization for PR #916.`
+- **Next Action**: `None. Terminal state reached after human merge authorization; see Transition History.`
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -223,20 +223,21 @@ Note on counts: the 58 direct lines include negative assertions (`assert_not_con
 - **Checkpoint Records**: `Strict token gates pass in both shells (Balanced 2369 <= 2425, Lite 1424 <= 1450); both behavioral suites 1235/0.`
 - **Handoff Records**: `None.`
 - **Verification Evidence**: `Bash and PowerShell measure-tokens/per-task/ceremony/turbo strict gates pass; Bash behavioral contracts 1235 passed / 0 failed; PowerShell behavioral contracts 1235 passed / 0 failed at heads 4f46d1e and 4dd331f; references strict pass in both shells; staged secrets, changelog, and diff-check pass. Balanced 2,383 -> 2,369 tok (9,532 -> 9,477 B); Lite 1,440 -> 1,424 tok (5,760 -> 5,697 B).`
-- **CI Evidence**: `PR #916 exact-head CI run 48932735213 on f806d30: success, 12/12 checks pass.`
-- **Review Evidence**: `Pending human review. Stop before merge.`
-- **Commit Evidence**: `4f46d1e (templates and Task Record), 4dd331f (benchmarks/setup/changelog), 178e8d3 (Task Record shape), 33328c1 (audit phrase restorations; BENCHMARKS anchor); explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #916 open and mergeable, awaiting human review; no auto-merge enabled. https://github.com/lowqualityloey/promptkit-os/pull/916`
+- **CI Evidence**: `PR #916 exact-head CI run 48937810930 on ccecabacfba48379e3d9dd70396299b5f5e41e50: success, 12/12 checks pass.`
+- **Review Evidence**: `Human review and merge authorization given by maintainer in a separate instruction after exact-head CI passed; no formal GitHub PR review submission is claimed. PR #916 merged 2026-12-12T05:57:19Z as merge commit a2da015f40e2881d1449fefdaa3dd84eabbf3913; issue #911 closed as completed.`
+- **Commit Evidence**: `4f46d1e (templates and Task Record), 4dd331f (benchmarks/setup/changelog), 178e8d3 (Task Record shape), 33328c1 (audit phrase restorations; BENCHMARKS anchor), f806d30 (benchmark restatement and inventory), ccecaba (Task Record reconciliation); explicit paths, no AI attribution trailer. Merge commit a2da015f40e2881d1449fefdaa3dd84eabbf3913.`
+- **Pull Request Evidence**: `PR #916 merged. Final head ccecabacfba48379e3d9dd70396299b5f5e41e50; exact-head CI run 48937810930 (12/12); merge commit a2da015f40e2881d1449fefdaa3dd84eabbf3913; issue #911 closed as completed. https://github.com/lowqualityloey/promptkit-os/pull/916`
 - **Release Evidence**: `N/A - no release action in scope.`
-- **Blocker and Resume Condition**: `Awaiting human review and separate merge authorization.`
-- **Completion State**: `in_progress`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-911-1 Complete; AC-911-2 Complete; AC-911-3 Complete; AC-911-4 Complete; AC-911-5 Complete; AC-911-6 Complete; AC-911-7 Complete; AC-911-8 Complete (benchmarks restated at 33328c1).`
 - **Changed-File Summary**: `8 files: both directive templates, docs/BENCHMARKS.md, README.md figures, protocols/setup.md count and list wording, protocols/context-economy.md route tense, CHANGELOG.md, and this Task Record. No ceremony-baseline file moved.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-12. Kept in_progress until human review and merge per plan.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-12. Closed after human review, merge authorization, PR #916 merge a2da015, and issue #911 closure.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Scoped issue #911 from origin/main 076d200` | `docs/911-directive-protocol-refs` |
 | `planned` | `in_progress` | `2026-12-12 00:00 UTC` | `Field Engineer` | `Both templates edited with net byte reduction; benchmarks restated at 33328c1` | `33328c1; behavioral 1235/0 both shells` |
+| `in_progress` | `completed` | `2026-12-12 05:57 UTC` | `Field Engineer` | `Human review complete and merge authorized; PR #916 merged and issue #911 closed as completed` | `final head ccecabacfba48379e3d9dd70396299b5f5e41e50; CI run 48937810930 12/12; merge commit a2da015f40e2881d1449fefdaa3dd84eabbf3913` |
