@@ -1,0 +1,212 @@
+# Task Record: Issue #913 — modularize workflows/checkpoint.md
+
+<a id="TASK-2026-12-13-913-modularize-checkpoint"></a>
+
+## Identity
+- **Record Type**: `Task Record`
+- **Record Form**: `Lite`
+- **Task ID**: `TASK-2026-12-13-913-modularize-checkpoint`
+- **Ceremony Level**: `Level 2 (Controlled)`
+- **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/913`
+- **Owner / Actor**: `Field Engineer (external coding session)`
+- **Execution Scope**: `The promptkit-os checkout on branch refactor/913-modularize-checkpoint cut from origin/main e5fdab408cde5feb07397afec77224081c04faff for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized by the approved plan. Merge, tag, release, deployment, and issue closure require explicit human authorization. Stop before merge.`
+- **Created**: `2026-12-13 00:00 UTC`
+- **Starting SHA**: `e5fdab408cde5feb07397afec77224081c04faff` (`origin/main` at branch creation; `git rev-parse HEAD` and `git rev-parse origin/main` both returned this value)
+
+## Boundaries
+- **Objective**: `Modularize workflows/checkpoint.md by extracting verbose worked examples and deduplicating inline schemas onto the canonical templates, keeping every normative checkpoint rule inline, targeting <= 25 KB without dropping or weakening any required rule, and preserving every behavioral-contract assertion.`
+- **In Scope**:
+  - `workflows/checkpoint.md` (normative rules stay inline; worked example extracted; handover schema skeletonized onto `templates/execution-handoff-template.md`; importer table compressed to deltas)
+  - `docs/references/checkpoint-examples.md` (new on-demand worked-example reference, reader-facing, not an installer runtime dependency)
+  - `scripts/tests/run-release-archive-export-tests.sh` (archive + installed-path presence assertions)
+  - `scripts/tests/run-release-archive-export-tests.ps1` (PowerShell twin assertions)
+  - `docs/BENCHMARKS.md` (documentation-only restatement in a second commit anchored to the exact implementation commit SHA)
+  - `CHANGELOG.md` (one concise `[Unreleased]` entry listing every actual changed file)
+  - `docs/tasks/TASK-2026-12-12-912-readme-onboarding.md` (finalize merged #912 record only)
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md` (this record)
+- **Explicit Non-Goals**:
+  - `Issues #914 and #915 are not touched.`
+  - `No change to init.sh, init.ps1, scripts/setup-assert-files.txt, docs/STATE.md guard thresholds, checkpoint states, or execution-control validator rules.`
+  - `No normative checkpoint rule moves into an extra-loaded reference; every required gate stays inline in workflows/checkpoint.md.`
+  - `No merge, tag, release, deployment, auto-merge, or issue closure without explicit human authorization.`
+- **Dependencies**: `origin/main e5fdab408cde5feb07397afec77224081c04faff (includes merged #912 / PR #917); canonical schema templates templates/execution-checkpoint-template.md, templates/execution-checkpoint-lite-template.md, templates/execution-handoff-template.md already exist and are unchanged.`
+- **Risk**: `Medium - large prose restructure; mitigation is the pre-edit assertion inventory, verbatim POLICY_ANCHOR lines, both behavioral suites and both archive-export suites in both shells, and hook-boundary discipline (no user-owned ignored docs/STATE.md staged).`
+- **Verification Condition**: `Both behavioral contract suites and both release-archive-export suites pass with the new presence assertions; validate-references --strict, validate-workflow-invocation, measure-tokens --strict, measure-per-task-tokens --strict, measure-ceremony-overhead --strict, measure-turbo-overhead --strict, validate-execution-control --strict --authorization-baseline origin/main, check-changelog-entry, check-math-labels, scan-staged-secrets pass in both shells; git diff --check passes; PR exact-head Linux and Windows CI checks pass. Canonical token formula floor((UTF-8 bytes after CR stripping + 2) / 4) throughout, never mixed with the simplified bytes/4 estimate.`
+
+## Size Measurements (canonical formula `floor((UTF-8 bytes after CR stripping + 2) / 4)`)
+- Before (`workflows/checkpoint.md` at starting SHA): `41,276` raw UTF-8 bytes, `408` lines, `10,319` canonical tokens (no CR bytes).
+- After (`workflows/checkpoint.md`): `25,235` raw UTF-8 bytes, `263` lines, `6,309` canonical tokens. Target `<= 25 KB` met (25,235 <= 25,600).
+- New (`docs/references/checkpoint-examples.md`): `5,389` raw UTF-8 bytes, `72` lines, `1,347` canonical tokens.
+- No `docs/STATE.md` guard threshold, checkpoint state, or validator rule changed.
+
+## Acceptance Criteria
+- [ ] **AC-913-1**: Every normative checkpoint rule remains inline in `workflows/checkpoint.md` (preconditions, 4-Phase Checkpoint Protocol, milestone-closeout vs mid-session dirty-tree distinction, state-health preflight and near-guard WARN rule, archival boundaries, post-merge sync hook, milestone sign-off scope, closeout/DoD); no required gate is moved into `docs/references/checkpoint-examples.md`.
+  - **Result**: `Pending`
+  - **Evidence**: `Independent diff review this record; behavioral contracts below.`
+- [ ] **AC-913-2**: Verbose worked example (TASK-304) extracted to `docs/references/checkpoint-examples.md`; inline schemas deduplicated by reference to `templates/execution-checkpoint-template.md`, `templates/execution-checkpoint-lite-template.md`, and `templates/execution-handoff-template.md`; `workflows/checkpoint.md` is 25,235 bytes / 263 lines / 6,309 canonical tokens.
+  - **Result**: `Pending`
+  - **Evidence**: `wc -c -l this turn; canonical token computation recorded above.`
+- [ ] **AC-913-3**: All 35 `workflows/checkpoint.md` matching lines per behavioral shell preserved without weakening, deletion, or silent reclassification (measured 30 positive + 4 negative + 1 cross-file `workflows/route.md` reference in both shells; see inventory).
+  - **Result**: `Pending`
+  - **Evidence**: `scripts/tests/run-behavioral-contract-tests.sh and .ps1 full runs, both shells.`
+- [ ] **AC-913-4**: All 4 checkpoint `POLICY_ANCHORS` unchanged and valid in both `scripts/measure-ceremony-overhead.sh` and `.ps1` (no anchor line changed, so no hash update needed).
+  - **Result**: `Pending`
+  - **Evidence**: `bash scripts/measure-ceremony-overhead.sh --strict -> CEREMONY_GATE|PASS, all 4 anchors OK; PowerShell twin same.`
+- [ ] **AC-913-5**: `docs/references/checkpoint-examples.md` asserted present in the extracted Git archive and at `.promptkit/docs/references/checkpoint-examples.md` in the installation simulation, in both archive-export suites; file not added to `scripts/setup-assert-files.txt`; no `init.sh`/`init.ps1` change (whole-tree copy already ships it).
+  - **Result**: `Pending`
+  - **Evidence**: `scripts/tests/run-release-archive-export-tests.sh and .ps1 full runs, both shells; suites archive HEAD, so they pass only after the implementation commit.`
+- [ ] **AC-913-6**: Two-commit provenance: Commit 1 implementation (`workflows/checkpoint.md`, `docs/references/checkpoint-examples.md`, both archive-export suites, any POLICY_ANCHORS hash updates if needed — none); Commit 2 documentation-only `docs/BENCHMARKS.md` restatement anchored to the exact implementation commit SHA `<PENDING: implementation commit SHA — do not invent>`, using canonical formula with raw bytes and line counts. One `[Unreleased]` CHANGELOG entry lists every actual changed file.
+  - **Result**: `Pending`
+  - **Evidence**: `<PENDING: implementation commit SHA>; BENCHMARKS banner anchor updated in Commit 2 only.`
+- [ ] **AC-913-7**: Merged #912 Task Record finalized truthfully (PR #917 merged `e5fdab4`, final head `6562b826d67c1faa7398b3141722b8358ef7493e`, issue #912 closed completed; CI run `48950058658` described accurately with six code shards skipped; human review and separate maintainer authorization without claiming a formal GitHub PR review) and kept out of any `docs/STATE.md` staging (user-owned ignored file, Section 8 continuity entry only, Section 3 untouched as #912 does not own the active working set).
+  - **Result**: `Pending`
+  - **Evidence**: `docs/tasks/TASK-2026-12-12-912-readme-onboarding.md diff; git check-ignore docs/STATE.md -> .git/info/exclude.`
+- [ ] **AC-913-8**: Full dual-shell local verification passes (see Verification Condition) and the PR exact-head Linux/Windows CI passes; adversarial self-audit on the final head confirms inline normative rules, intact assertions, archive presence, anchors, benchmark anchor/formula, changelog completeness, record conformance, zero dangling links, and zero unauthorized file changes. Stop before merge; #913 stays open.
+  - **Result**: `Pending`
+  - **Evidence**: `<PENDING: final PR head SHA and exact-head CI run ID — recorded on the PR, not self-referenced here before they exist>.`
+
+## Pre-Edit Assertion Inventory (at starting SHA `e5fdab4`)
+Method: `rg -n "workflows/checkpoint.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin. Counting note: the issue stated a split differing by one positive/negative classification between shells (Bash 31 positive + 3 negative; PowerShell 30 positive + 4 negative). Measured reality is identical in both shells: **30 direct positive + 4 direct negative + 1 cross-file = 35 matching lines per shell**, and `rg -c` returns 35 in each file, so no indirect path lines exist beyond these 35. This record reports the measured split and does not silently reclassify any assertion; the one-line difference from the issue text is explained here rather than absorbed.
+
+### Bash (`scripts/tests/run-behavioral-contract-tests.sh`) — 30 positive + 4 negative + 1 cross-file = 35
+Positive assertions (asserted substring -> line):
+- 417: `execution-checkpoint-lite-template.md`
+- 421: `Honest Telemetry Rule`
+- 422: `State Health Preflight`
+- 423: `STATE-ARCHIVE.md`
+- 438: `Project Closeout Record`
+- 539: `Milestone sign-off scope`
+- 540: `approval language is never permission to select the next milestone`
+- 692: `never silently absorbed`
+- 693: `host telemetry unavailable`
+- 694: `Running total`
+- 695: `inferred spend figure`
+- 696: `operational telemetry, not CPAC benchmark evidence`
+- 1115: `Candidate Learnings`
+- 1119: `Inferred or tentative rules go to Section 4A`
+- 1179: `Table Integrity Invariant`
+- 1379: `Delegated & Assumed Decisions`
+- 2512: `Deterministic rollover recipe`
+- 2513: `Branch Freshness Preflight`
+- 2514: `Bounded Section 1 compaction path`
+- 2786: `post-merge state reconciliation`
+- 2787: `optional workspace mutations`
+- 2788: `git status -s`
+- 2789: `git branch --show-current`
+- 2790: `explicit human confirmation before switching branches, pulling remote changes, or deleting a local branch`
+- 2791: `Never stash or otherwise mutate uncommitted changes that belong to another active task or another agent's worktree`
+- 2792: `Do not run any of them automatically`
+- 2963: `Milestone Closeout`
+- 2964: `dirty tree is permitted and expected`
+- 2965: `A dirty tree is not a defect at this checkpoint`
+- 2966: `handoff_ready. [(]mid-session handoff` (regex; binds to the phrase in the handover stop-states line; backtick form `` `handoff_ready` (mid-session handoff `` required)
+
+Negative assertions (forbidden substring must stay absent):
+- 424: `Fallback Estimation Heuristic`
+- 2793: `stash or preserve them before switching branches`
+- 2967: `milestone sign-off pending`
+- 2968: `` `tsc --noEmit` exit 0 ``
+
+Cross-file assertion:
+- 1212: `workflows/route.md` contains `workflows/checkpoint.md` (unaffected by checkpoint.md edits)
+
+### PowerShell (`scripts/tests/run-behavioral-contract-tests.ps1`) — 30 positive + 4 negative + 1 cross-file = 35
+Positive assertions (asserted substring -> line):
+- 466: `execution-checkpoint-lite-template.md`
+- 470: `Honest Telemetry Rule`
+- 471: `State Health Preflight`
+- 472: `STATE-ARCHIVE.md`
+- 487: `Project Closeout Record`
+- 584: `Milestone sign-off scope`
+- 585: `approval language is never permission to select the next milestone`
+- 753: `never silently absorbed`
+- 754: `host telemetry unavailable`
+- 755: `Running total`
+- 756: `inferred spend figure`
+- 757: `operational telemetry, not CPAC benchmark evidence`
+- 1152: `Candidate Learnings`
+- 1156: `Inferred or tentative rules go to Section 4A`
+- 1213: `Table Integrity Invariant`
+- 1390: `Delegated & Assumed Decisions`
+- 2369: `Deterministic rollover recipe`
+- 2370: `Branch Freshness Preflight`
+- 2371: `Bounded Section 1 compaction path`
+- 2581: `post-merge state reconciliation`
+- 2582: `optional workspace mutations`
+- 2583: `git status -s`
+- 2584: `git branch --show-current`
+- 2585: `explicit human confirmation before switching branches, pulling remote changes, or deleting a local branch`
+- 2586: `Never stash or otherwise mutate uncommitted changes that belong to another active task or another agent.s worktree` (PS regex dot in `agent.s`)
+- 2587: `Do not run any of them automatically`
+- 2738: `Milestone Closeout`
+- 2739: `dirty tree is permitted and expected`
+- 2740: `A dirty tree is not a defect at this checkpoint`
+- 2741: `handoff_ready. [(]mid-session handoff`
+
+Negative assertions:
+- 473: `Fallback Estimation Heuristic`
+- 2588: `stash or preserve them before switching branches`
+- 2742: `milestone sign-off pending`
+- 2743: `` `tsc --noEmit` exit 0 ``
+
+Cross-file assertion:
+- 1243: `workflows/route.md` contains `workflows/checkpoint.md`
+
+### POLICY_ANCHORS (4 checkpoint anchors, unchanged)
+Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 166-169) and `.ps1` (lines 123-126): first line containing the phrase, whole-line SHA-256 (CR-stripped), first 16 hex chars. All four anchor lines are byte-verbatim vs starting SHA; no hash update is needed.
+- `Level 1 (Standard) work updates` -> `88aabdd5e32c660a`
+- `Requires ten canonical labels` -> `a2be369aa6e99548`
+- `17-label Lite form` -> `223fc355f697d6db`
+- `Mandatory durable execution gate requiring all 20 canonical checkpoint labels` -> `42742e63472a455d`
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `Issue #913 modularization on refactor/913-modularize-checkpoint from e5fdab4: finalize merged #912 record, modularize workflows/checkpoint.md with extraction to docs/references/checkpoint-examples.md, archive-presence tests both shells, two-commit benchmarks restatement anchored to implementation commit, CHANGELOG entry, this Task Record; then dual-shell gates, push, PR referencing Refs #913, exact-head CI, adversarial self-audit. No merge/tag/release/issue closure and no #914/#915 work.`
+- **Soft Checkpoint**: `After both behavioral contract suites pass locally.`
+- **Hard Checkpoint**: `After validate-execution-control --strict passes for both records, before push.`
+- **Event-Driven Checkpoints**: `Any contract failure halts integration until fixed without weakening assertions.`
+- **Stop Conditions**: `A gate that cannot pass without weakening a contract assertion, dropping a normative rule, or staging user-owned docs/STATE.md; any merge, tag, release, issue closure, or #914/#915 start without explicit human authorization.`
+- **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
+
+## State and Ownership
+- **Execution State**: `in_progress`
+- **Mapped `pk:tasks` Status**: `In Progress`
+- **Active Task Pointer**: `TASK-2026-12-13-913-modularize-checkpoint`
+- **Start Time**: `2026-12-13 00:00 UTC`
+- **Current Actor**: `Field Engineer (external coding session)`
+- **Next Action**: `Await human review and separate merge authorization for the #913 PR.`
+
+### Transition History
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+|---|---|---|---|---|---|
+| `N/A` | `planned` | `2026-12-13 00:00 UTC` | `Field Engineer` | `Scoped issue #913 from origin/main e5fdab4` | `refactor/913-modularize-checkpoint` |
+| `planned` | `in_progress` | `2026-12-13 00:00 UTC` | `Field Engineer` | `Pre-edit inventory complete; modularization edits starting` | `35-line inventory per shell in this record; 4 POLICY_ANCHORS confirmed` |
+
+## Evidence and Completion
+- **Changed Files**:
+  - `workflows/checkpoint.md` - `modularized: example extracted, handover schema skeletonized onto canonical template, importer table compressed to deltas; all normative rules and anchor lines inline`
+  - `docs/references/checkpoint-examples.md` - `new on-demand worked-example reference (TASK-304); illustration, not a rule`
+  - `scripts/tests/run-release-archive-export-tests.sh` - `archive + installed .promptkit presence assertions for docs/references/checkpoint-examples.md`
+  - `scripts/tests/run-release-archive-export-tests.ps1` - `PowerShell twin presence assertions`
+  - `docs/BENCHMARKS.md` - `documentation-only restatement in Commit 2 anchored to the exact implementation commit SHA`
+  - `CHANGELOG.md` - `[Unreleased] entry for #913 listing every actual changed file`
+  - `docs/tasks/TASK-2026-12-12-912-readme-onboarding.md` - `finalized to completed after merged PR #917`
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md` - `this record`
+- **Scope Change Records**: `None.`
+- **Checkpoint Records**: `See Execution-Control Evidence below.`
+- **Handoff Records**: `None.`
+- **Verification Evidence**: `So far this turn: bash scripts/measure-ceremony-overhead.sh --strict -> CEREMONY_GATE|PASS (all 4 checkpoint anchors OK, hashes unchanged); bash scripts/validate-references.sh . --strict -> PASS; bash scripts/validate-workflow-invocation.sh -> PASS; bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline origin/main -> VALID. Full dual-shell suite (behavioral contracts, archive-export, measure-tokens, measure-per-task-tokens, measure-turbo-overhead, ceremony twins, changelog, math-labels, staged-secrets, git diff --check) recorded per shell at final head before PR. Note: behavioral suites measured BENCHMARKS deltas full-set 142,685 -> 138,675 tok and core-six 38,428 -> 34,418 tok (checkpoint delta -4,010 tok) plus Balanced static 94% -> 93%; those figures are restated in Commit 2, anchored to the implementation commit.`
+- **CI Evidence**: `Pending. PR not yet opened at record creation; exact-head CI run on the final PR head will be recorded on the PR and in the follow-up evidence update. No final CI run is self-referenced here.`
+- **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed. Adversarial self-audit on the final head is planned before the stop boundary.`
+- **Commit Evidence**: `Pending. Commit 1 (implementation): workflows/checkpoint.md, docs/references/checkpoint-examples.md, both archive-export suites; no POLICY_ANCHORS hash updates (anchors unchanged). Commit 2 (documentation-only): docs/BENCHMARKS.md restatement anchored to Commit 1 SHA <PENDING: implementation commit SHA>. Explicit paths, no AI attribution trailer; Refs #913 only, no closing keyword.`
+- **Pull Request Evidence**: `Pending. One PR off latest main referencing Refs #913 will be opened after local gates; final head SHA and exact-head CI recorded there. https://github.com/lowqualityloey/promptkit-os/pull/<PENDING>`
+- **Release Evidence**: `N/A - no release action in scope.`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `awaiting_review`
+- **Acceptance Results**: `All ACs Pending in this record until dual-shell gates and exact-head CI pass; record stays Execution State in_progress / Completion State awaiting_review until human merge.`
+- **Changed-File Summary**: `8 files: workflows/checkpoint.md, docs/references/checkpoint-examples.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, docs/BENCHMARKS.md, CHANGELOG.md, finalized #912 Task Record, and this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
+- **Completion Exception**: `None.`
+- **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. Kept in_progress until human review and merge per plan.`
+
+Transition rows use the canonical edges from the full template; the last row matches Execution State.
