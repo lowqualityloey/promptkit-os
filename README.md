@@ -21,90 +21,41 @@ Generates native directives for ten named AI coding hosts plus a universal `AGEN
 
 ## ⚡ Quick Start (10 Seconds)
 
-### 1. Install
+### 1. Install (recommended for beginners)
 
 Run in your project root:
 
 ```bash
-# Recommended (zero prerequisite setup):
-npx promptkit-os
-
-# Or via Git submodule (canonical):
-git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit && ./.promptkit/init.sh
-# (Windows PowerShell: .\.promptkit\init.ps1)
+npx promptkit-os@latest
 ```
 
-In an interactive terminal, use ↑/↓ and Enter for profile and task-tracker choices, then Space and Enter to toggle AI-host files. Existing settings are kept on reruns; rerunning `init.sh` or `init.ps1` refreshes the managed directive block while preserving custom content outside it. Already installed? See [Updating PromptKit](./QUICKSTART.md#updating-promptkit).
+This is the one recommended beginner path. The npm package is a **courier, not a dependency** — see [QUICKSTART.md](./QUICKSTART.md#install-options) for the courier contract, non-interactive flags, and updating. The Git submodule path (`git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit`) is the canonical source-controlled integration for teams that want the kit pinned in their repository — it is not a second equally-recommended beginner path. Manual and submodule steps, PowerShell variants, and removal are in [QUICKSTART.md](./QUICKSTART.md#install-options) and [Removing PromptKit OS](./QUICKSTART.md#removing-promptkit-os).
 
-<details>
-<summary>Non-Interactive / CI Flags</summary>
+The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). In an interactive terminal, use ↑/↓ and Enter for profile and task-tracker choices, then Space and Enter to toggle AI-host files. Existing settings are kept on reruns.
 
-Pass flags directly to bypass interactive prompts in automated environments:
+### 2. Your first prompt
 
-```bash
-# Balanced profile (full 26 workflows)
-./.promptkit/init.sh --balanced
-# Lite profile (smallest footprint, 6 workflows)
-./.promptkit/init.sh --lite
-# Specify assistant directly
-./.promptkit/init.sh --balanced --host=cursor
-# Or via npx
-npx promptkit-os@latest --balanced
-npx promptkit-os@latest --lite
+You do not need to memorize commands. Prompt your agent naturally:
+
+```text
+The checkout endpoint is returning 500 errors
 ```
 
-</details>
-
-<details>
-<summary>Courier Contract &amp; Uninstalling / Removing PromptKit OS</summary>
-
-> [!NOTE]
-> The git submodule flow above is canonical. The npm package is a **courier, not a dependency** — it fetches the release tarball matching its version into `.promptkit/` and runs the same installer, producing an identical tree. `npx promptkit-os@X.Y.Z` always resolves to release tag `vX.Y.Z`. It requires Node 18+ (and PowerShell 7 on Windows), and it refuses to overlay a non-empty `.promptkit/`: a courier install updates in place with `npx promptkit-os@latest --update` (download, SHA-verify, extract to staging, then swap with rollback), while any other install is told the command that matches how it went in. Removal (there is no `--uninstall` flag). The kit directory comes out differently depending on how it went in. A courier install just deletes `.promptkit/`. A submodule install must unregister it, and the kit is a real repository that may hold work of its own, so inspect it before you discard anything.
->
-> Anything you want to keep should be copied out or pushed first — `deinit -f` discards both, and it deletes untracked files too. Without `-f`, `git submodule deinit .promptkit` refuses while the kit has modified tracked files or untracked files, but it does **not** refuse for ignored files: it prints `Cleared directory '.promptkit'`, exits 0, and the ignored files are gone. That is why the inspection below passes `--ignored` — a plain `status --short` prints nothing for a file your `.gitignore` covers.
->
-> Resolve the submodule **name** first — it need not match the path, and the removal empties `.gitmodules`, so this is the only moment it can be read. Then inspect the module repository directly rather than through the work tree: `--all` is what catches a detached HEAD, which `--branches` misses. **Git Bash** (or any POSIX shell):
->
-> ```bash
-> name=$(git config --file .gitmodules --list --name-only | sed -n 's/^submodule\.\(.*\)\.path$/\1/p' | while IFS= read -r n; do if [ "$(git config --file .gitmodules --get "submodule.$n.path")" = .promptkit ]; then printf '%s' "$n"; fi; done)
-> git --git-dir="$(git rev-parse --git-path "modules/$name")" log --oneline --all --not --remotes
-> git --git-dir="$(git rev-parse --git-path "modules/$name")" --work-tree=.promptkit status --short --ignored
-> git submodule deinit .promptkit
-> git rm .promptkit
-> ```
->
-> **PowerShell 7** (Windows):
->
-> ```powershell
-> $name = git config --file .gitmodules --list --name-only | ForEach-Object { if ($_ -match '^submodule\.(.*)\.path$') { $candidate = $Matches[1]; if ((git config --file .gitmodules --get "submodule.$candidate.path") -eq '.promptkit') { $candidate } } } | Select-Object -First 1
-> $gitDir = git rev-parse --git-path "modules/$name"
-> git "--git-dir=$gitDir" log --oneline --all --not --remotes
-> git "--git-dir=$gitDir" --work-tree=.promptkit status --short --ignored
-> git submodule deinit .promptkit
-> git rm .promptkit
-> ```
->
-> Do not reach for `git -C .promptkit` here: once the kit is deinitialized its directory is empty, so git walks up and answers about the host repository instead. Then commit the `.gitmodules` change; deleting only the directory instead leaves a registered `160000` gitlink behind and the next `git submodule add` fails with `'.promptkit' already exists in the index`. The module repository under `.git/modules/` is optional cleanup, not part of removal: leave it alone if you are unsure — a leftover copy only makes a later re-add ask for `--force`, and `git submodule add --force` reuses it. Then remove the `<!-- PROMPTKIT_START -->` … `<!-- PROMPTKIT_END -->` block from every host directive file the installer wrote to — leaving it behind points the agent at a `.promptkit/` that no longer exists. `bash .promptkit/init.sh --strip-directives` does this transactionally (add `--dry-run` to preview; PowerShell: `pwsh -File .promptkit/init.ps1 --strip-directives --dry-run`), preserving your own content and line endings and deleting a host file only when the block was all it held. `PROMPTKIT.md` and `docs/STATE.md` are yours after install, not regenerated files: the installer preserves custom content in `PROMPTKIT.md` and only rewrites its `profile` / `tracking` / `projection` fields, and it creates `docs/STATE.md` only when absent, so delete either one only if you added nothing worth keeping. Also delete `docs/tasks/`, `docs/specs/`, `docs/adrs/`, `docs/tests/`, plus `.github/pull_request_template.md` and `.github/ISSUE_TEMPLATE/task.md` (GitHub tracking only) if the installer created them and you have added nothing of your own. Nothing keeps running afterwards: no daemon, no service, no scheduled task.
-
-</details>
-
-### 2. Configure & Work Normally
-
-The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). Run `pk:onboard` for a guided setup interview (Balanced profile) and verify any install anytime with `pk:doctor` — read-only by default; its sole opt-in write is `--fix`, which re-emits a missing managed host directive block and never upgrades or repairs anything else.
-
-You do not need to memorize commands — prompt your agent naturally (*"The checkout endpoint is returning 500 errors"*) and PromptKit routes it to the right ceremony level and workflow (`pk:route`).
+PromptKit routes it to the right ceremony level and workflow (`pk:route`). For a fresh project, run `pk:onboard` once (Balanced profile) and verify any install anytime with `pk:doctor` — read-only by default; its sole opt-in write is `--fix`, which re-emits a missing managed host directive block and never upgrades or repairs anything else.
 
 ### The five-command loop
 
 Once installed, most solo work runs on five commands:
 
-| Command | Job |
-|---|---|
-| `pk:plan` | Shape the change: scope, acceptance criteria, and the implementation plan |
-| `pk:auto` | Chain plan → tasks → code → tests → review up to the declared terminal boundary (the default stops before any commit) |
-| `pk:review` | Two-axis audit of the change before it lands |
-| `pk:commit` | Secret scan, gates, and atomic Conventional Commits |
-| `pk:checkpoint` | Persist active state and hand off before a context reset |
+| Command | Beginner job | Profile |
+|---|---|---|
+| `pk:plan` | Shape the change: scope, acceptance criteria, and the implementation plan | Balanced |
+| `pk:auto` | Chain plan → tasks → code → tests → review up to the declared terminal boundary (the default stops before any commit) | Balanced |
+| `pk:review` | Two-axis audit of the change before it lands | Balanced |
+| `pk:commit` | Secret scan, gates, and atomic Conventional Commits | Balanced + Lite |
+| `pk:checkpoint` | Persist active state and hand off before a context reset | Balanced + Lite |
+
+`pk:debug` and `pk:route` are the two Lite utility triggers most beginners meet first. `pk:onboard`, `pk:plan`, and `pk:test` are Balanced-profile workflows: their files ship in every install, but the Lite directive advertises only its six utility triggers (`pk:route`, `pk:debug`, `pk:commit`, `pk:checkpoint`, `pk:sync`, `pk:profile`), so switch to Balanced first (`.promptkit/init.sh --balanced`, or `.\.promptkit\init.ps1 --balanced` in PowerShell) if you rely on them.
 
 Set `preset: solo-fast` in `./PROMPTKIT.md` (or run `pk:profile --solo-fast`) for the tight loop: concise routine status, halt callouts reserved for ACTION REQUIRED or BLOCKED, and Level 2 Lite records by default. Hard gates — push, PR, destructive operations, and Level 3 — are unchanged.
 
