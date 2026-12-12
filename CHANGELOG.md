@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-12
+
 ### Fixed
 - **Release-consistency now checks mandatory current-status surfaces and stale visible status lines (`scripts/validate-release-manifest.sh`, `scripts/validate-release-manifest.ps1`, `scripts/tests/run-release-manifest-tests.sh`, `scripts/tests/run-release-manifest-tests.ps1`, `scripts/tests/run-doctor-tests.sh`, `scripts/tests/run-doctor-tests.ps1`, `workflows/ship.md`, `workflows/doctor.md`, `templates/release-checklist.md`)**: issue #897 restores the #884/#886 acceptance behavior. `README.md`, `docs/STATE.md`, and the active release note (`docs/releases/<version>.md` or `v<version>.md`) must be registered in `status_owners` whenever the file exists (omission fails with `OWNER_MISSING`); `CHECKLIST.md`, `docs/CHECKLIST.md`, `docs/README.md`, `docs/index.md`, and `PROMPTKIT.md` are required only when present and status-projecting, and consumer-specific docs are registered via `status_owners` rather than hardcoded. Registered owners are also checked for stale visible `Current release:` / `Shipped:` / `Status:` lines outside the managed block (a fresh block never hides a stale line; only the three bounded labels are checked). Historical release notes and `docs/STATE-ARCHIVE.md` are never scanned. Read-only, fail-closed, with Bash/PowerShell parity.
 
