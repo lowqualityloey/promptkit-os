@@ -89,10 +89,14 @@ Importer maps `/handoff`/free text onto the canonical labels in [`templates/exec
 
 | Label group | Quick (L1) | Degrades to (when unmappable) |
 | :--- | :--- | :--- |
-| `Record Type`, `Checkpoint ID`, `Created`, `Recorded By` | required (`Created` from git; unstable Checkpoint ID stays visible/unresolved) | `POLICY_LIMITATION` (Recorded By) |
-| `Task ID`, `Specification`, `Checkpoint Type`, `CI Evidence` | optional | `TRACEABILITY_MISSING`/`POLICY_LIMITATION` |
+| `Record Type`, `Checkpoint ID`, `Created` | required (`Created` from git; unstable Checkpoint ID stays visible/unresolved) | n/a |
+| `Recorded By` | required | `POLICY_LIMITATION` |
+| `Task ID` | optional | `TRACEABILITY_MISSING` (full); `N/A - no Task Record (Level 0/1)` (quick) |
+| `Specification`, `Checkpoint Type`, `CI Evidence` | optional | `POLICY_LIMITATION` |
 | `Execution State`, `Objective`, `Remaining Work`, `Next Action`, `Blockers`, `Resume Condition` | required (Blockers: value or `None identified`) | `not measured` |
-| `Completed Work`, `Changed Files`, `Branch / Revision`, `Locked Decisions and Invariants`, `Verification Evidence`, `Scope Changes` | optional (`Changed Files`/`Branch` from git) | `not measured` |
+| `Completed Work`, `Locked Decisions and Invariants`, `Verification Evidence`, `Scope Changes` | optional | `not measured` |
+| `Changed Files` | optional (from git) | `not measured` |
+| `Branch / Revision` | optional (from git) | n/a |
 
 Importer emits `Ceremony Level` whenever known (`quick` re-validates at quick). L0 refused (`REFUSED-L0`); unlabeled fails closed to `full`. `QUICK-VALID` (ten quick labels at L1; full-only gaps `POLICY_LIMITATION`, never full-valid), `FULL-VALID` (20 labels + resolvable Task ID), else `DRAFT-INCOMPLETE`. Exit 0 only for the two VALID verdicts. A resolvable Task Record owns the tier: a lower payload claim is a downgrade (`POLICY_LIMITATION`), draft takes the record's level. Unresolvable `Task ID` stays visible/unresolved, so re-validation fails the same way.
 
