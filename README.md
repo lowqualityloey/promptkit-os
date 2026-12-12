@@ -190,10 +190,10 @@ For authoritative Level 0–3 classification, escalation, downgrade, and Task Re
 
 The core instruction layer stays small; workflows, stack playbooks, and boundary recipes load only when triggered:
 
-- **Balanced** profile: ~2,383 tok static footprint (~94% static saving vs. ~38.3k current core-subset baseline; 2,500 tok budget cap)
-- **Lite** profile: ~1,440 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
+- **Balanced** profile: ~2,369 tok static footprint (~94% static saving vs. ~38.3k current core-subset baseline; 2,500 tok budget cap)
+- **Lite** profile: ~1,424 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
 
-These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,383 proxy vs 2,393 `cl100k_base`; Lite 1,440 vs 1,469, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
+These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,369 proxy vs 2,391 `cl100k_base`; Lite 1,424 vs 1,477, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
 
 PromptKit couples JIT loading with the **Context Economy Protocol** ([`protocols/context-economy.md`](./protocols/context-economy.md)), governing **Minimum Sufficient Context** and adaptive **Z0–Z4 context zoom** (decoupled from L0–L3 risk ceremony). These are advisory agent instructions: CI asserts that the invariant text is present and that the directive token budgets hold, but PromptKit does not enforce this protocol at runtime.
 
