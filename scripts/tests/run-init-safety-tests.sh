@@ -1593,20 +1593,20 @@ run_recovery_command "$NESTED_PROJ" "$NESTED_CMD"
 [[ -f "$NESTED_PROJ/.promptkit/init.sh" ]]
 [[ "$(submodule_prefix "$NESTED_PROJ")" == " " ]]
 
-# Test 36p: the README's removal recipe, executed. The README tells a reader how
-# to take a submodule install out, and until now nothing read that paragraph.
-# The previous text inspected the kit with `git -C .promptkit log --branches`,
-# which misses a commit made on a detached HEAD, and resolved the module name
-# AFTER `git rm`, by which point .gitmodules is empty. This fixture pulls the
-# commands out of README.md and runs them in the order the README prints them,
-# against a kit registered under a name that differs from its path, holds a
-# commit reachable from no branch, and ignores a file of its own.
-readme_removal_commands() {
-    # The recipe sits in a fenced block inside the removal note, so every line
-    # carries the blockquote prefix, and the PowerShell twin repeats the two
-    # removal commands. Read the bash fence alone and strip the prefix: that is
-    # the block a reader copies.
-    sed -n '/^> ```bash$/,/^> ```$/p' "$REPO_ROOT/README.md" | sed -e '1d' -e '$d' -e 's/^> //' | grep -E '^(name=|git --git-dir=|git submodule deinit |git rm )'
+# Test 36p: the QUICKSTART removal recipe, executed. QUICKSTART.md's
+# ## Removing PromptKit OS section tells a reader how to take a submodule
+# install out, and until now nothing read that section. The previous text
+# inspected the kit with `git -C .promptkit log --branches`, which misses a
+# commit made on a detached HEAD, and resolved the module name AFTER `git rm`,
+# by which point .gitmodules is empty. This fixture pulls the commands out of
+# that section and runs them in the order QUICKSTART.md prints them, against a
+# kit registered under a name that differs from its path, holds a commit
+# reachable from no branch, and ignores a file of its own.
+quickstart_removal_commands() {
+    # Read only the ## Removing PromptKit OS section: start at its heading and
+    # stop at the next level-2 heading, so no other fence in the document can
+    # match. Inside it, read the plain (unquoted) bash fence a reader copies.
+    awk '/^## Removing PromptKit OS$/ { in_section = 1; next } in_section && /^## / { in_section = 0 } in_section && /^```bash$/ { in_fence = 1; next } in_fence && /^```$/ { in_fence = 0 } in_section && in_fence' "$REPO_ROOT/QUICKSTART.md" | grep -E '^(name=|git --git-dir=|git submodule deinit |git rm )'
 }
 README_KITREPO="$TEST_ROOT/readme_kitrepo"
 README_HOST="$TEST_ROOT/readme_host"
@@ -1638,26 +1638,26 @@ git -C "$README_HOST" -c user.name=Fixture -c user.email=fixture@example.invalid
 # --ignored.
 printf 'SECRET=1\n' > "$README_HOST/.promptkit/private.env"
 [[ -z "$(git -C "$README_HOST" status --porcelain)" ]]
-mapfile -t README_CMDS <<<"$(readme_removal_commands)"
+mapfile -t README_CMDS <<<"$(quickstart_removal_commands)"
 [[ "${#README_CMDS[@]}" -eq 5 ]]
 README_NAME_CMD="${README_CMDS[0]}"
 README_LOG_CMD="${README_CMDS[1]}"
 README_STATUS_CMD="${README_CMDS[2]}"
 README_DEINIT_CMD="${README_CMDS[3]}"
 README_RM_CMD="${README_CMDS[4]}"
-# The note carries a PowerShell twin for the same recipe. Nothing here executes
-# it, so pin its shape: a Windows reader must get the same inspection and the
-# same removal.
-README_PS_BLOCK="$(sed -n '/^> ```powershell$/,/^> ```$/p' "$REPO_ROOT/README.md")"
+# QUICKSTART.md carries a PowerShell twin for the same recipe in the same
+# section. Nothing here executes it, so pin its shape: a Windows reader must
+# get the same inspection and the same removal.
+README_PS_BLOCK="$(awk '/^## Removing PromptKit OS$/ { in_section = 1; next } in_section && /^## / { in_section = 0 } in_section && /^```powershell$/ { in_fence = 1; next } in_fence && /^```$/ { in_fence = 0 } in_section && in_fence' "$REPO_ROOT/QUICKSTART.md")"
 [[ -n "$README_PS_BLOCK" ]]
-grep -q '^> \$name = git config --file .gitmodules --list --name-only' <<<"$README_PS_BLOCK"
-grep -q '^> git "--git-dir=\$gitDir" --work-tree=.promptkit status --short --ignored$' <<<"$README_PS_BLOCK"
-grep -q '^> git submodule deinit .promptkit$' <<<"$README_PS_BLOCK"
-grep -q '^> git rm .promptkit$' <<<"$README_PS_BLOCK"
+grep -q '^\$name = git config --file .gitmodules --list --name-only' <<<"$README_PS_BLOCK"
+grep -q '^git "--git-dir=\$gitDir" --work-tree=.promptkit status --short --ignored$' <<<"$README_PS_BLOCK"
+grep -q '^git submodule deinit .promptkit$' <<<"$README_PS_BLOCK"
+grep -q '^git rm .promptkit$' <<<"$README_PS_BLOCK"
 # The name has to be resolved while .gitmodules still records it. A reader runs
 # the recipe in one shell, so the resolved name is exported and every later
 # command sees it; each command below still runs from the project root, which is
-# where the README says to run it.
+# where QUICKSTART.md says to run it.
 README_NAME="$( cd "$README_HOST" && eval "$README_NAME_CMD" && printf '%s' "$name" )"
 [[ "$README_NAME" == "my kit" ]]
 export name="$README_NAME"
@@ -1668,13 +1668,13 @@ README_OLD_NAME="$( cd "$README_HOST" && git config --file .gitmodules --get-reg
 # ...and the unquoted `modules/$name` expansion the note used to print splits
 # the name into two arguments and dies on the second.
 if ( cd "$README_HOST" && git rev-parse --git-path modules/$name ) >/dev/null 2>&1; then
-    echo "The README quotes the module path because an unquoted expansion splits a name containing a space, but it resolved here." >&2
+    echo "QUICKSTART.md quotes the module path because an unquoted expansion splits a name containing a space, but it resolved here." >&2
     exit 1
 fi
 # The inspection has to find a commit that no branch points at.
 README_LOG="$( cd "$README_HOST" && eval "$README_LOG_CMD" )"
 grep -q "${README_DETACHED:0:7}" <<<"$README_LOG"
-# ...which the --branches form the README used to print does not.
+# ...which the --branches form QUICKSTART.md used to print does not.
 README_OLD_LOG="$( cd "$README_HOST" && git -C .promptkit log --oneline --branches --not --remotes )"
 [[ -z "$README_OLD_LOG" ]]
 # The kit's ignored file is invisible to a plain status and visible to the
@@ -1689,7 +1689,7 @@ grep -q '^!! private.env$' <<<"$README_STATUS"
 # A non-forced deinit does not refuse for an ignored file: it exits 0 and the
 # file is gone, which is the silent loss the note warns about.
 if ! ( cd "$README_HOST" && eval "$README_DEINIT_CMD" ) >/dev/null 2>&1; then
-    echo "The README says a non-forced deinit exits 0 when the kit holds only ignored files, but it refused." >&2
+    echo "QUICKSTART.md says a non-forced deinit exits 0 when the kit holds only ignored files, but it refused." >&2
     exit 1
 fi
 [[ ! -e "$README_HOST/.promptkit/.git" ]]
@@ -1699,13 +1699,13 @@ README_TOPOLEVEL="$( cd "$README_HOST" && git -C .promptkit rev-parse --show-top
 README_LOG_AFTER="$( cd "$README_HOST" && eval "$README_LOG_CMD" )"
 grep -q "${README_DETACHED:0:7}" <<<"$README_LOG_AFTER"
 # The removal completes, and the leftover module repository is what makes a
-# later re-add ask for --force, exactly as the README says.
+# later re-add ask for --force, exactly as QUICKSTART.md says.
 ( cd "$README_HOST" && eval "$README_RM_CMD" ) >/dev/null 2>&1
 git -C "$README_HOST" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m "remove kit"
 [[ "$(git -C "$README_HOST" ls-files -s -- .promptkit | wc -l)" -eq 0 ]]
 [[ ! -s "$README_HOST/.gitmodules" ]]
 if git -C "$README_HOST" -c protocol.file.allow=always submodule add -q --name 'my kit' "$README_KITREPO" .promptkit >/dev/null 2>&1; then
-    echo "The README says a leftover module repository makes a later re-add ask for --force, but it succeeded without it." >&2
+    echo "QUICKSTART.md says a leftover module repository makes a later re-add ask for --force, but it succeeded without it." >&2
     exit 1
 fi
 git -C "$README_HOST" -c protocol.file.allow=always submodule add -q --force --name 'my kit' "$README_KITREPO" .promptkit >/dev/null 2>&1
@@ -2122,4 +2122,4 @@ for manifest_entry in "${MANIFEST_EXEMPTIONS[@]}"; do
         exit 1
     fi
 done
-echo "init.sh non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical --help/-h with the full option list and option-token parity against init.ps1's Show-InitHelp, CRLF/LF compatibility, duplicate/malformed/reversed markers, literal $, awk failure, UTF-8, directory targets, file permissions, byte-idempotency, kit-reference path-bounding (sibling prefix, root equality), GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert (courier, partial-copy, direct-clone, submodule, standalone, opt-out, incomplete), manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and README removal recipe (commands extracted from README.md's bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, the PowerShell twin pinned by shape), directive-block strip mode (complete-block removal preserving custom prose, CRLF and no-final-newline EOF state, whitespace-only host files deleted, --dry-run writing nothing, malformed and reversed markers refused before any write, door-matched .promptkit/ removal hints, user-owned PROMPTKIT.md and docs/STATE.md untouched, canonical protected-path aliases (./PROMPTKIT.md, docs/./STATE.md, docs//STATE.md, and an in-repo symlink to PROMPTKIT.md) refused without mutation, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, one inode reachable under two candidate names planned and stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= while an explicit value still overrides it, and the init.ps1 twin compared byte for byte whenever pwsh is available) tests passed."
+echo "init.sh non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical --help/-h with the full option list and option-token parity against init.ps1's Show-InitHelp, CRLF/LF compatibility, duplicate/malformed/reversed markers, literal $, awk failure, UTF-8, directory targets, file permissions, byte-idempotency, kit-reference path-bounding (sibling prefix, root equality), GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert (courier, partial-copy, direct-clone, submodule, standalone, opt-out, incomplete), manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, the PowerShell twin pinned by shape), directive-block strip mode (complete-block removal preserving custom prose, CRLF and no-final-newline EOF state, whitespace-only host files deleted, --dry-run writing nothing, malformed and reversed markers refused before any write, door-matched .promptkit/ removal hints, user-owned PROMPTKIT.md and docs/STATE.md untouched, canonical protected-path aliases (./PROMPTKIT.md, docs/./STATE.md, docs//STATE.md, and an in-repo symlink to PROMPTKIT.md) refused without mutation, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, one inode reachable under two candidate names planned and stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= while an explicit value still overrides it, and the init.ps1 twin compared byte for byte whenever pwsh is available) tests passed."

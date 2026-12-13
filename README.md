@@ -31,28 +31,6 @@ npx promptkit-os@latest
 
 This is the one recommended beginner path. The npm package is a **courier, not a dependency** — see [QUICKSTART.md](./QUICKSTART.md#install-options) for the courier contract, non-interactive flags, and updating. The Git submodule path (`git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit`) is the canonical source-controlled integration for teams that want the kit pinned in their repository — it is not a second equally-recommended beginner path. Manual and submodule steps, PowerShell variants, and removal are in [QUICKSTART.md](./QUICKSTART.md#install-options) and [Removing PromptKit OS](./QUICKSTART.md#removing-promptkit-os).
 
-> [!NOTE]
-> Removal has no `--uninstall` flag. A courier install just deletes `.promptkit/`. A submodule install must unregister it, and the kit may hold work of its own, so inspect before you discard anything: a non-forced `git submodule deinit .promptkit` does not refuse for ignored files — it exits 0 and they are gone, which is why the inspection passes `--ignored`. Resolve the submodule **name** first (after `git rm` empties `.gitmodules` it cannot be read), then inspect the module repository directly — `--all` catches a detached HEAD that `--branches` misses. Never use `git -C .promptkit` after deinit: the empty directory makes git answer about the host repository instead. Full guide: [Removing PromptKit OS](./QUICKSTART.md#removing-promptkit-os).
->
-> ```bash
-> name=$(git config --file .gitmodules --list --name-only | sed -n 's/^submodule\.\(.*\)\.path$/\1/p' | while IFS= read -r n; do if [ "$(git config --file .gitmodules --get "submodule.$n.path")" = .promptkit ]; then printf '%s' "$n"; fi; done)
-> git --git-dir="$(git rev-parse --git-path "modules/$name")" log --oneline --all --not --remotes
-> git --git-dir="$(git rev-parse --git-path "modules/$name")" --work-tree=.promptkit status --short --ignored
-> git submodule deinit .promptkit
-> git rm .promptkit
-> ```
->
-> ```powershell
-> $name = git config --file .gitmodules --list --name-only | ForEach-Object { if ($_ -match '^submodule\.(.*)\.path$') { $candidate = $Matches[1]; if ((git config --file .gitmodules --get "submodule.$candidate.path") -eq '.promptkit') { $candidate } } } | Select-Object -First 1
-> $gitDir = git rev-parse --git-path "modules/$name"
-> git "--git-dir=$gitDir" log --oneline --all --not --remotes
-> git "--git-dir=$gitDir" --work-tree=.promptkit status --short --ignored
-> git submodule deinit .promptkit
-> git rm .promptkit
-> ```
->
-> Then commit the `.gitmodules` change, strip the managed directive block from host files (`bash .promptkit/init.sh --strip-directives`), and keep your own `PROMPTKIT.md` / `docs/STATE.md` unless you added nothing worth keeping.
-
 The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). In an interactive terminal, use ↑/↓ and Enter for profile and task-tracker choices, then Space and Enter to toggle AI-host files. Existing settings are kept on reruns.
 
 ### 2. Your first prompt
