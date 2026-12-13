@@ -58,6 +58,11 @@ for path in workflows protocols templates package docs/stacks docs/recipes docs/
         fail "consumer directory missing from the archive: $path"
     fi
 done
+if [ -f "$KIT/docs/references/checkpoint-examples.md" ]; then
+    pass "consumer path retained: docs/references/checkpoint-examples.md"
+else
+    fail "consumer path missing from the archive: docs/references/checkpoint-examples.md"
+fi
 
 TRACKED=$(git -C "$REPO_ROOT" ls-tree -r --name-only HEAD | wc -l | tr -d ' ')
 EXTRACTED=$(find "$KIT" -type f | wc -l | tr -d ' ')
@@ -104,6 +109,11 @@ else
 fi
 
 cp -R "$KIT" "$PROJECT/.promptkit"
+if [ -f "$PROJECT/.promptkit/docs/references/checkpoint-examples.md" ]; then
+    pass "installed path retained: .promptkit/docs/references/checkpoint-examples.md"
+else
+    fail "installed path missing: .promptkit/docs/references/checkpoint-examples.md"
+fi
 if ( cd "$PROJECT" && PROMPTKIT_NO_INTERACTIVE=1 bash .promptkit/init.sh --host=agents --balanced </dev/null >"$TEMP_ROOT/init.log" 2>&1 ); then
     pass 'init.sh installed the extracted archive'
 else

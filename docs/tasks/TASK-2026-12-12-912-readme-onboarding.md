@@ -11,7 +11,7 @@
 - **Owner / Actor**: `Field Engineer (external coding session)`
 - **Execution Scope**: `The promptkit-os checkout on branch docs/912-readme-onboarding cut from origin/main a2da015f40e2881d1449fefdaa3dd84eabbf3913 for lowqualityloey/promptkit-os`
 - **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized by the approved plan. Merge, tag, release, deployment, and issue closure require explicit human authorization. Stop before merge.`
-- **Status**: `in_progress`
+- **Status**: `completed`
 - **Created**: `2026-12-12 06:15 UTC`
 
 ## Boundaries
@@ -41,26 +41,26 @@
 
 ## Acceptance Criteria
 - [x] **AC-912-1**: `README.md` Quick Start trimmed to one recommended beginner install command, one first prompt, and the beginner command loop, linking to QUICKSTART.md for alternate/manual install, updating, and removal.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-2**: Command grouping reconciled to one consistent named beginner set (`The five-command loop`) in both files, with each command's beginner purpose and Balanced vs Lite availability stated.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-3**: QUICKSTART.md organizes relocated install/removal material with clear section hierarchy and preserves all safety warnings and uninstall guidance (courier vs submodule, tracked/untracked/ignored inspection, --all history, deinit + git rm, no git -C .promptkit post-deinit, directive stripping, user-owned PROMPTKIT.md / docs/STATE.md).
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-4**: Honest limitation disclosures (HOST-CONFORMANCE, ENFORCEMENT, Tier 1 vs Tier 2/3) and directive token figures (2,369 Balanced / 1,424 Lite) remain intact and accurate.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-5**: Every README.md and QUICKSTART.md behavioral contract assertion preserved without weakening or deletion; any relocated-content target update applied in both shells without weakening the contract.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-6**: Before/after bytes and lines recorded for README.md and QUICKSTART.md; strict Bash and PowerShell gates pass with zero failures.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 - [x] **AC-912-7**: Merged #911 Task Record finalized to completed with true merge evidence; this record kept `in_progress` until human merge of the #912 PR.
-  - **Result**: `Complete locally`
-  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48941513461 success on 2712611.`
+  - **Result**: `Complete`
+  - **Evidence**: `Bash and PowerShell behavioral contracts 1235/0; exact-head CI run 48950058658 success on 6562b826d67c1faa7398b3141722b8358ef7493e (Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; six code shards skipped, not executed).`
 
 ## Pre-Edit Assertion Inventory
 Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin at starting SHA `a2da015`, excluding `docs/stacks/README.md`, `docs/recipes/README.md`, and `package/README.md` targets. Count distinction: per shell there are 21 direct assert lines (15 positive `README.md` asserts, 1 negative `README.md` assert, 4 positive `QUICKSTART.md` asserts, and 1 negative `QUICKSTART.md` assert) plus 3 indirect lines (stale workflow-count scan over both files, FAQ count claim scan over README.md/FAQ.md, recipe-file guard) = 24 path lines per shell. Issue #912 cited 30 direct path-specific assertions per shell, which counts additional README-adjacent lines (stacks/recipes/package README targets and PASS echo lines) that this inventory treats as out-of-scope targets. Every assertion below is preserved verbatim; no assertion is weakened or deleted. At-risk strings when moving removal text: `courier, not a dependency` and `git submodule add` (README.md asserts), kept in the trimmed README Quick Start.
@@ -127,18 +127,19 @@ Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-t
 - **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-12-912-readme-onboarding`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-12 06:15 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Await human review and separate merge authorization for PR #917.`
+- **Next Action**: `None. Terminal state reached after human merge authorization; see Transition History.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-12 06:15 UTC` | `Field Engineer` | `Scoped issue #912 from origin/main a2da015` | `docs/912-readme-onboarding` |
 | `planned` | `in_progress` | `2026-12-12 06:15 UTC` | `Field Engineer` | `Pre-edit reads and assertion inventory complete; edits starting` | `issue #912; README.md; QUICKSTART.md inventory in this record` |
+| `in_progress` | `completed` | `2026-12-12 08:09 UTC` | `Field Engineer` | `Human review complete and separate maintainer merge authorization given; PR #917 merged and issue #912 closed as completed` | `final head 6562b826d67c1faa7398b3141722b8358ef7493e; CI run 48950058658 success (six code shards skipped); merge commit e5fdab408cde5feb07397afec77224081c04faff` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -155,14 +156,14 @@ Method: `rg -n "README.md|QUICKSTART.md" scripts/tests/run-behavioral-contract-t
 - **Checkpoint Records**: `Finalized #911 record validates clean (VALID, 121 records) before #912 edits.`
 - **Handoff Records**: `None.`
 - **Verification Evidence**: `Bash and PowerShell behavioral contracts 1235/0; check-math-labels PASS both shells; validate-references --strict pass both shells; validate-execution-control VALID 122 records both shells; staged secrets, changelog gate, and cached diff-check pass. README 25,043 B / 313 lines -> 20,698 B / 264 lines; QUICKSTART 15,149 B / 363 lines -> 20,832 B / 416 lines.`
-- **CI Evidence**: `PR #917 exact-head CI run 48941513461 on 2712611c1875349f1f89fd07a2a4152e6e219bba: success (superseded by audit-fix head; final run recorded on PR).`
-- **Review Evidence**: `Adversarial self-audit on 2712611 completed; gaps fixed in follow-up commit. Human review pending. Stop before merge.`
-- **Commit Evidence**: `2712611 (onboarding streamline and finalized #911 record); audit-fix commit follows on same branch; explicit paths, no AI attribution trailer.`
-- **Pull Request Evidence**: `PR #917 open and mergeable, awaiting human review; no auto-merge enabled. https://github.com/lowqualityloey/promptkit-os/pull/917`
+- **CI Evidence**: `PR #917 exact-head CI run 48950058658 on 6562b826d67c1faa7398b3141722b8358ef7493e: success. Linux/Windows Docs & Contracts, lint/validation, Change Classification, and Staged Secret Scan passed; the six code shards were skipped (not executed).`
+- **Review Evidence**: `Human review completed and separate maintainer merge authorization given after exact-head CI passed; no formal GitHub PR review submission is claimed. Adversarial self-audit completed on 2712611; gaps fixed in 39428ae and re-verified before merge.`
+- **Commit Evidence**: `2712611c1875349f1f89fd07a2a4152e6e219bba (onboarding streamline and finalized #911 record); 39428ae91658b09f90edfd7b8f42088659efd9bb (audit-fix corrections); 6562b826d67c1faa7398b3141722b8358ef7493e (tiny correction: Task Record Completion State awaiting_review); explicit paths, no AI attribution trailer. Merge commit e5fdab408cde5feb07397afec77224081c04faff.`
+- **Pull Request Evidence**: `PR #917 MERGED 2026-12-12T08:09:09Z. Final head 6562b826d67c1faa7398b3141722b8358ef7493e; exact-head CI run 48950058658 success (six code shards skipped, not executed); merge commit e5fdab408cde5feb07397afec77224081c04faff; issue #912 CLOSED as COMPLETED. https://github.com/lowqualityloey/promptkit-os/pull/917`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
-- **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-912-1 Complete locally; AC-912-2 Complete locally; AC-912-3 Complete locally; AC-912-4 Complete locally; AC-912-5 Complete locally; AC-912-6 Complete locally; AC-912-7 Complete locally (record stays in_progress until human merge).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-912-1 Complete; AC-912-2 Complete; AC-912-3 Complete; AC-912-4 Complete; AC-912-5 Complete; AC-912-6 Complete; AC-912-7 Complete.`
 - **Changed-File Summary**: `5 files: README.md, QUICKSTART.md, CHANGELOG.md, finalized #911 Task Record, and this Task Record.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `in_progress; Field Engineer; 2026-12-12. Kept in_progress until human review and merge per plan.`
+- **Completion Decision and Timestamp**: `completed; Field Engineer; 2026-12-12. Closed after human review, separate maintainer merge authorization, PR #917 merge e5fdab408cde5feb07397afec77224081c04faff, and issue #912 closure.`

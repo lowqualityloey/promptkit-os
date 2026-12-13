@@ -1770,36 +1770,42 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $nestedProj '.promptkit/init.ps1'))) { throw 'Failed Test 36o (nested project root): the printed command did not restore the kit.' }
         if ((Get-SubmodulePrefix $nestedProj) -ne ' ') { throw 'Failed Test 36o (nested project root): the printed command left the submodule out of sync.' }
 
-        # Test 36p: the README's removal recipe, executed. The README tells a
-        # reader how to take a submodule install out, and until now nothing read
-        # that paragraph. The previous text inspected the kit with
-        # `git -C .promptkit log --branches`, which misses a commit made on a
-        # detached HEAD, and resolved the module name AFTER `git rm`, by which
-        # point .gitmodules is empty. This fixture pulls the commands out of
-        # README.md and runs them in the order the README prints them, against a
-        # kit registered under a name that differs from its path, holds a commit
-        # reachable from no branch, and ignores a file of its own. The bash fence
-        # is POSIX shell, so it runs through bash; the subject is the README text,
-        # not the PowerShell twin. The PowerShell fence is pinned by shape below.
-        $readmeText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'README.md'))
-        # The recipe sits in a fenced block inside the removal note, so every
-        # line carries the blockquote prefix and the PowerShell twin repeats the
-        # two removal commands. Read the bash fence alone and strip the prefix:
-        # that is the block a reader copies. The bash twin reads the same fence
-        # with sed, so both twins see the same commands.
-        $readmeCommands = @()
-        $readmeInFence = $false
-        foreach ($readmeLine in $readmeText.Split([char]10)) {
-            $readmeTrimmed = $readmeLine.TrimEnd([char]13)
-            if ($readmeTrimmed -eq '> ```bash') { $readmeInFence = $true; continue }
-            if ($readmeInFence -and $readmeTrimmed -eq '> ```') { $readmeInFence = $false; continue }
-            if (-not $readmeInFence) { continue }
-            $readmeCommandLine = $readmeTrimmed.Substring(2)
-            if ($readmeCommandLine.StartsWith('name=') -or $readmeCommandLine.StartsWith('git --git-dir=') -or $readmeCommandLine.StartsWith('git submodule deinit ') -or $readmeCommandLine.StartsWith('git rm ')) {
-                $readmeCommands += $readmeCommandLine
+        # Test 36p: the QUICKSTART removal recipe, executed. QUICKSTART.md's
+        # ## Removing PromptKit OS section tells a reader how to take a
+        # submodule install out, and until now nothing read that section. The
+        # previous text inspected the kit with `git -C .promptkit log --branches`,
+        # which misses a commit made on a detached HEAD, and resolved the module
+        # name AFTER `git rm`, by which point .gitmodules is empty. This fixture
+        # pulls the commands out of that section and runs them in the order
+        # QUICKSTART.md prints them, against a kit registered under a name that
+        # differs from its path, holds a commit reachable from no branch, and
+        # ignores a file of its own. The bash fence is POSIX shell, so it runs
+        # through bash; the subject is the QUICKSTART.md text, not the
+        # PowerShell twin. This twin does NOT execute the PowerShell removal
+        # commands: it executes the POSIX recipe through bash and pins the
+        # PowerShell fence by shape below.
+        $quickstartText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'QUICKSTART.md'))
+        # Read only the ## Removing PromptKit OS section: enter at its heading
+        # and leave at the next level-2 heading, so no other fence in the
+        # document can match. Inside it, read the plain bash fence a reader
+        # copies. The bash twin reads the same section and fence with awk, so
+        # both twins see the same commands.
+        $quickstartCommands = @()
+        $quickstartInSection = $false
+        $quickstartInFence = $false
+        foreach ($quickstartLine in $quickstartText.Split([char]10)) {
+            $quickstartTrimmed = $quickstartLine.TrimEnd([char]13)
+            if ($quickstartTrimmed -eq '## Removing PromptKit OS') { $quickstartInSection = $true; continue }
+            if ($quickstartInSection -and $quickstartTrimmed.StartsWith('## ')) { $quickstartInSection = $false; continue }
+            if (-not $quickstartInSection) { continue }
+            if ($quickstartTrimmed -eq '```bash') { $quickstartInFence = $true; continue }
+            if ($quickstartInFence -and $quickstartTrimmed -eq '```') { $quickstartInFence = $false; continue }
+            if (-not $quickstartInFence) { continue }
+            if ($quickstartTrimmed.StartsWith('name=') -or $quickstartTrimmed.StartsWith('git --git-dir=') -or $quickstartTrimmed.StartsWith('git submodule deinit ') -or $quickstartTrimmed.StartsWith('git rm ')) {
+                $quickstartCommands += $quickstartTrimmed
             }
         }
-        if ($readmeCommands.Count -ne 5) { throw "Failed Test 36p (README removal): expected 5 removal commands in the README bash fence, found $($readmeCommands.Count)." }
+        if ($quickstartCommands.Count -ne 5) { throw "Failed Test 36p (QUICKSTART removal): expected 5 removal commands in the QUICKSTART.md Removing section bash fence, found $($quickstartCommands.Count)." }
         $readmeKitRepo = Join-Path $TestRoot 'readme-kitrepo'
         $readmeHost = Join-Path $TestRoot 'readme-host'
         New-AssertKitCopy $readmeKitRepo
@@ -1817,7 +1823,7 @@ try {
         # on whitespace and returns nothing for it, and an unquoted
         # `modules/$name` expansion dies on the second word.
         & git -c protocol.file.allow=always -C $readmeHost submodule add -q --name 'my kit' $readmeUrl .promptkit
-        if ($LASTEXITCODE -ne 0) { throw 'Failed Test 36p (README removal): fixture submodule add failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): fixture submodule add failed.' }
         & git -C $readmeHost -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m 'add kit'
         & git -C (Join-Path $readmeHost '.promptkit') checkout -q --detach
         & git -C (Join-Path $readmeHost '.promptkit') -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m 'kit detached only commit'
@@ -1832,34 +1838,38 @@ try {
         # host: git reports nothing for it, which is why the note's inspection
         # passes --ignored.
         [System.IO.File]::WriteAllText((Join-Path $readmeHost '.promptkit/private.env'), 'SECRET=1' + [char]10, $utf8NoBom)
-        if ((& git -C $readmeHost status --porcelain)) { throw 'Failed Test 36p (README removal): fixture host is not clean.' }
-        $readmeNameCmd = $readmeCommands[0]
-        $readmeLogCmd = $readmeCommands[1]
-        $readmeStatusCmd = $readmeCommands[2]
-        $readmeDeinitCmd = $readmeCommands[3]
-        $readmeRmCmd = $readmeCommands[4]
-        # The note carries a PowerShell twin for the same recipe. Nothing here
-        # executes it, so pin its shape: a Windows reader must get the same
-        # inspection and the same removal.
+        if ((& git -C $readmeHost status --porcelain)) { throw 'Failed Test 36p (QUICKSTART removal): fixture host is not clean.' }
+        $readmeNameCmd = $quickstartCommands[0]
+        $readmeLogCmd = $quickstartCommands[1]
+        $readmeStatusCmd = $quickstartCommands[2]
+        $readmeDeinitCmd = $quickstartCommands[3]
+        $readmeRmCmd = $quickstartCommands[4]
+        # QUICKSTART.md carries a PowerShell twin for the same recipe in the same
+        # section. Nothing here executes it, so pin its shape: a Windows reader
+        # must get the same inspection and the same removal.
         $readmePsFence = @()
         $readmeInPsFence = $false
-        foreach ($readmeLine in $readmeText.Split([char]10)) {
-            $readmeTrimmed = $readmeLine.TrimEnd([char]13)
-            if ($readmeTrimmed -eq '> ```powershell') { $readmeInPsFence = $true; continue }
-            if ($readmeInPsFence -and $readmeTrimmed -eq '> ```') { $readmeInPsFence = $false; continue }
-            if ($readmeInPsFence) { $readmePsFence += $readmeTrimmed.Substring(2) }
+        $quickstartInPsSection = $false
+        foreach ($quickstartLine in $quickstartText.Split([char]10)) {
+            $quickstartTrimmed = $quickstartLine.TrimEnd([char]13)
+            if ($quickstartTrimmed -eq '## Removing PromptKit OS') { $quickstartInPsSection = $true; continue }
+            if ($quickstartInPsSection -and $quickstartTrimmed.StartsWith('## ')) { $quickstartInPsSection = $false; continue }
+            if (-not $quickstartInPsSection) { continue }
+            if ($quickstartTrimmed -eq '```powershell') { $readmeInPsFence = $true; continue }
+            if ($readmeInPsFence -and $quickstartTrimmed -eq '```') { $readmeInPsFence = $false; continue }
+            if ($readmeInPsFence) { $readmePsFence += $quickstartTrimmed }
         }
-        if (-not ($readmePsFence | Where-Object { $_ -like '$name = git config --file .gitmodules --list --name-only*' })) { throw 'Failed Test 36p (README removal): the PowerShell twin does not resolve the module name from .gitmodules.' }
-        if (-not ($readmePsFence | Where-Object { $_ -eq 'git "--git-dir=$gitDir" --work-tree=.promptkit status --short --ignored' })) { throw 'Failed Test 36p (README removal): the PowerShell twin does not inspect the kit with --ignored.' }
-        if (-not ($readmePsFence | Where-Object { $_ -eq 'git submodule deinit .promptkit' })) { throw 'Failed Test 36p (README removal): the PowerShell twin does not deinit the submodule.' }
-        if (-not ($readmePsFence | Where-Object { $_ -eq 'git rm .promptkit' })) { throw 'Failed Test 36p (README removal): the PowerShell twin does not remove the gitlink.' }
-        # Run one README command through bash from the project root, the way a
+        if (-not ($readmePsFence | Where-Object { $_ -like '$name = git config --file .gitmodules --list --name-only*' })) { throw 'Failed Test 36p (QUICKSTART removal): the PowerShell twin does not resolve the module name from .gitmodules.' }
+        if (-not ($readmePsFence | Where-Object { $_ -eq 'git "--git-dir=$gitDir" --work-tree=.promptkit status --short --ignored' })) { throw 'Failed Test 36p (QUICKSTART removal): the PowerShell twin does not inspect the kit with --ignored.' }
+        if (-not ($readmePsFence | Where-Object { $_ -eq 'git submodule deinit .promptkit' })) { throw 'Failed Test 36p (QUICKSTART removal): the PowerShell twin does not deinit the submodule.' }
+        if (-not ($readmePsFence | Where-Object { $_ -eq 'git rm .promptkit' })) { throw 'Failed Test 36p (QUICKSTART removal): the PowerShell twin does not remove the gitlink.' }
+        # Run one QUICKSTART.md command through bash from the project root, the way a
         # reader would, and return its stdout. The command goes into a script
         # file rather than a "-c" argument: ProcessStartInfo.Arguments is a
         # single string that Windows re-splits, so a command containing spaces
         # would reach bash as several arguments and only the first would run.
         $readmeBash = (Get-Command bash -ErrorAction SilentlyContinue)
-        if ($null -eq $readmeBash) { throw 'Failed Test 36p (README removal): bash is required to execute the README recipe and was not found on PATH.' }
+        if ($null -eq $readmeBash) { throw 'Failed Test 36p (QUICKSTART removal): bash is required to execute the QUICKSTART recipe and was not found on PATH.' }
         $readmeScript = Join-Path $TestRoot 'readme-command.sh'
         $readmeRun = {
             param([string]$Command)
@@ -1880,8 +1890,8 @@ try {
         }
         # The name has to be resolved while .gitmodules still records it.
         $readmeName = (& $readmeRun ($readmeNameCmd + '; printf ' + [char]39 + '%s' + [char]39 + ' "$name"'))
-        if ($readmeName.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the name-resolution command failed.' }
-        if ($readmeName.Output.Trim() -ne 'my kit') { throw "Failed Test 36p (README removal): resolved module name was '$($readmeName.Output.Trim())', expected 'my kit'." }
+        if ($readmeName.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the name-resolution command failed.' }
+        if ($readmeName.Output.Trim() -ne 'my kit') { throw "Failed Test 36p (QUICKSTART removal): resolved module name was '$($readmeName.Output.Trim())', expected 'my kit'." }
         # A reader runs the recipe in one shell, so the resolved name is still
         # set when the later commands run. Each command here is a separate bash
         # process, so the name is exported into the child environment instead.
@@ -1889,53 +1899,53 @@ try {
         # ...which the awk lookup the note used to print does not: it splits the
         # name on whitespace and comes back empty.
         $readmeOldName = & $readmeRun 'git config --file .gitmodules --get-regexp ''^submodule\..*\.path$'' | awk ''$2==".promptkit"{sub(/^submodule\./,"",$1); sub(/\.path$/,"",$1); print $1}'''
-        if ($readmeOldName.Output.Trim() -ne '') { throw 'Failed Test 36p (README removal): the awk lookup resolved a name containing a space, so the fixture no longer distinguishes the two forms.' }
+        if ($readmeOldName.Output.Trim() -ne '') { throw 'Failed Test 36p (QUICKSTART removal): the awk lookup resolved a name containing a space, so the fixture no longer distinguishes the two forms.' }
         # ...and the unquoted `modules/$name` expansion the note used to print
         # splits the name into two arguments and dies on the second.
         $readmeOldGitDir = & $readmeRun 'git rev-parse --git-path modules/$name'
-        if ($readmeOldGitDir.ExitCode -eq 0) { throw 'Failed Test 36p (README removal): the unquoted module path resolved, so the fixture no longer distinguishes the two forms.' }
+        if ($readmeOldGitDir.ExitCode -eq 0) { throw 'Failed Test 36p (QUICKSTART removal): the unquoted module path resolved, so the fixture no longer distinguishes the two forms.' }
         # The inspection has to find a commit that no branch points at.
         $readmeLog = & $readmeRun $readmeLogCmd
-        if ($readmeLog.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the inspection command failed.' }
-        if (-not $readmeLog.Output.Contains($readmeDetached.Substring(0, 7))) { throw 'Failed Test 36p (README removal): the inspection command did not list the detached-only commit.' }
-        # ...which the --branches form the README used to print does not.
+        if ($readmeLog.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the inspection command failed.' }
+        if (-not $readmeLog.Output.Contains($readmeDetached.Substring(0, 7))) { throw 'Failed Test 36p (QUICKSTART removal): the inspection command did not list the detached-only commit.' }
+        # ...which the --branches form QUICKSTART.md used to print does not.
         $readmeOldLog = & $readmeRun 'git -C .promptkit log --oneline --branches --not --remotes'
-        if ($readmeOldLog.Output.Trim() -ne '') { throw 'Failed Test 36p (README removal): the --branches form listed the detached-only commit, so the fixture no longer distinguishes the two forms.' }
+        if ($readmeOldLog.Output.Trim() -ne '') { throw 'Failed Test 36p (QUICKSTART removal): the --branches form listed the detached-only commit, so the fixture no longer distinguishes the two forms.' }
         # The kit's ignored file is invisible to a plain status and visible to
         # the --ignored form the note prints.
         $readmePlainStatus = & $readmeRun 'git --git-dir="$(git rev-parse --git-path "modules/$name")" --work-tree=.promptkit status --short'
-        if ($readmePlainStatus.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the plain status command failed.' }
-        if ($readmePlainStatus.Output.Trim() -ne '') { throw 'Failed Test 36p (README removal): the plain status command reported the ignored file, so the fixture no longer distinguishes the two forms.' }
+        if ($readmePlainStatus.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the plain status command failed.' }
+        if ($readmePlainStatus.Output.Trim() -ne '') { throw 'Failed Test 36p (QUICKSTART removal): the plain status command reported the ignored file, so the fixture no longer distinguishes the two forms.' }
         $readmeStatus = & $readmeRun $readmeStatusCmd
-        if ($readmeStatus.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the status command failed.' }
-        if ($readmeStatus.Output -notmatch '(?m)^!! private\.env\r?$') { throw 'Failed Test 36p (README removal): the --ignored status command did not report the ignored file.' }
+        if ($readmeStatus.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the status command failed.' }
+        if ($readmeStatus.Output -notmatch '(?m)^!! private\.env\r?$') { throw 'Failed Test 36p (QUICKSTART removal): the --ignored status command did not report the ignored file.' }
         # Deinitializing empties the work tree, so `git -C .promptkit` answers
         # about the HOST repository from then on; the module-repository form
         # keeps answering about the kit.
         # A non-forced deinit does not refuse for an ignored file: it exits 0 and
         # the file is gone, which is the silent loss the note warns about.
         $readmeDeinit = & $readmeRun $readmeDeinitCmd
-        if ($readmeDeinit.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the deinit command refused a kit holding only ignored files, but the README says it exits 0.' }
-        if (Test-Path -LiteralPath (Join-Path $readmeHost '.promptkit/.git')) { throw 'Failed Test 36p (README removal): deinit left a .git entry in the kit.' }
-        if (Test-Path -LiteralPath (Join-Path $readmeHost '.promptkit/private.env')) { throw 'Failed Test 36p (README removal): the ignored file survived the deinit, so the silent-deletion warning is untested.' }
+        if ($readmeDeinit.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the deinit command refused a kit holding only ignored files, but QUICKSTART.md says it exits 0.' }
+        if (Test-Path -LiteralPath (Join-Path $readmeHost '.promptkit/.git')) { throw 'Failed Test 36p (QUICKSTART removal): deinit left a .git entry in the kit.' }
+        if (Test-Path -LiteralPath (Join-Path $readmeHost '.promptkit/private.env')) { throw 'Failed Test 36p (QUICKSTART removal): the ignored file survived the deinit, so the silent-deletion warning is untested.' }
         $readmeToplevel = & $readmeRun 'git -C .promptkit rev-parse --show-toplevel'
-        if ($readmeToplevel.Output.Trim() -eq (Join-Path $readmeHost '.promptkit')) { throw 'Failed Test 36p (README removal): the deinitialized kit still resolves to itself, so the guard this fixture covers is untested.' }
+        if ($readmeToplevel.Output.Trim() -eq (Join-Path $readmeHost '.promptkit')) { throw 'Failed Test 36p (QUICKSTART removal): the deinitialized kit still resolves to itself, so the guard this fixture covers is untested.' }
         $readmeLogAfter = & $readmeRun $readmeLogCmd
-        if (-not $readmeLogAfter.Output.Contains($readmeDetached.Substring(0, 7))) { throw 'Failed Test 36p (README removal): the inspection command stopped finding the detached-only commit after deinit.' }
+        if (-not $readmeLogAfter.Output.Contains($readmeDetached.Substring(0, 7))) { throw 'Failed Test 36p (QUICKSTART removal): the inspection command stopped finding the detached-only commit after deinit.' }
         # The removal completes, and the leftover module repository is what makes
-        # a later re-add ask for --force, exactly as the README says.
+        # a later re-add ask for --force, exactly as QUICKSTART.md says.
         $readmeRm = & $readmeRun $readmeRmCmd
-        if ($readmeRm.ExitCode -ne 0) { throw 'Failed Test 36p (README removal): the removal command failed.' }
+        if ($readmeRm.ExitCode -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the removal command failed.' }
         & git -C $readmeHost -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m 'remove kit'
-        if ((& git -C $readmeHost ls-files -s -- .promptkit)) { throw 'Failed Test 36p (README removal): the gitlink survived the removal.' }
+        if ((& git -C $readmeHost ls-files -s -- .promptkit)) { throw 'Failed Test 36p (QUICKSTART removal): the gitlink survived the removal.' }
         # -Force: on Linux a dot-prefixed file is hidden, and Get-Item without it
         # throws 'Could not find item' for a file that is right there.
-        if ((Get-Item -LiteralPath (Join-Path $readmeHost '.gitmodules') -Force).Length -ne 0) { throw 'Failed Test 36p (README removal): .gitmodules still records the submodule after removal.' }
+        if ((Get-Item -LiteralPath (Join-Path $readmeHost '.gitmodules') -Force).Length -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): .gitmodules still records the submodule after removal.' }
         & git -c protocol.file.allow=always -C $readmeHost submodule add -q --name 'my kit' $readmeUrl .promptkit 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) { throw 'Failed Test 36p (README removal): the README says a leftover module repository makes a later re-add ask for --force, but it succeeded without it.' }
+        if ($LASTEXITCODE -eq 0) { throw 'Failed Test 36p (QUICKSTART removal): QUICKSTART.md says a leftover module repository makes a later re-add ask for --force, but it succeeded without it.' }
         & git -c protocol.file.allow=always -C $readmeHost submodule add -q --force --name 'my kit' $readmeUrl .promptkit 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Failed Test 36p (README removal): the --force re-add the README names failed.' }
-        if ((Get-SubmodulePrefix $readmeHost) -ne ' ') { throw 'Failed Test 36p (README removal): the --force re-add left the submodule out of sync.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Failed Test 36p (QUICKSTART removal): the --force re-add QUICKSTART.md names failed.' }
+        if ((Get-SubmodulePrefix $readmeHost) -ne ' ') { throw 'Failed Test 36p (QUICKSTART removal): the --force re-add left the submodule out of sync.' }
 
         # Test 37: manifest coverage guard. Every engine-relative path the
         # installers resolve must be a row of scripts/setup-assert-files.txt or sit
@@ -1997,7 +2007,7 @@ try {
     } finally {
         if ($null -eq $savedNoInteractive) { Remove-Item Env:\PROMPTKIT_NO_INTERACTIVE -ErrorAction SilentlyContinue } else { $env:PROMPTKIT_NO_INTERACTIVE = $savedNoInteractive }
         if ($null -eq $savedNoPreflight) { Remove-Item Env:\PROMPTKIT_NO_PREFLIGHT -ErrorAction SilentlyContinue } else { $env:PROMPTKIT_NO_PREFLIGHT = $savedNoPreflight }
-        # Test 36p exports the resolved submodule name so the later README
+        # Test 36p exports the resolved submodule name so the later QUICKSTART.md
         # commands see it, the way one shell would; drop it here so a failure
         # inside the fixture cannot leak it into a later scenario.
         Remove-Item Env:\name -ErrorAction SilentlyContinue
@@ -2269,7 +2279,7 @@ try {
     $engineFreshAgents = [System.IO.File]::ReadAllText((Join-Path $engineFresh "AGENTS.md"))
     if (-not $engineFreshAgents.Contains("Engine: unknown")) { throw "Failed Test 40a (engine identity): a fresh git-less install should still report unknown." }
 
-    Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the README removal recipe (commands extracted from README.md's bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
+    Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
     }
 } finally {
     Remove-Item -Path $TestRoot -Recurse -Force -ErrorAction SilentlyContinue
