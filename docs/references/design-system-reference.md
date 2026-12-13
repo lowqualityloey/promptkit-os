@@ -1,10 +1,10 @@
 # Design System Reference — Mockup Ingestion, Presets & Deep Examples
 
-This reference provides conditional supplementary explanations, optional Figma and visual-mockup ingestion mechanics, deep reference tables, and extended implementation examples for `workflows/design-system.md` and its UI Delivery Gate Checklist. It is not an independent policy authority.
+This reference provides conditional supplementary explanations, optional Figma and visual-mockup ingestion mechanics, extended architecture diagrams, section-rhythm layout patterns, utility/operator theme presets, deep reference tables, and extended component examples for `workflows/design-system.md` and its UI Delivery Gate Checklist. It is not an independent policy authority.
 
 `workflows/design-system.md` remains authoritative for the `D0–D3` design ceremony tiers, the Surface Mode gate and External Design Skill Delegation, the No-DESIGN.md Visual Floor, all 8 workflow steps, the Completion Criteria, the Design Study Protocol, both `(A) Universal Non-Negotiables` and `(B) Default Anti-Slop Aesthetics` parts of the UI Delivery Gate Checklist, and every normative UI quality and applicability rule. Each canonical protocol remains authoritative for its own domain-specific requirements, such as [`protocols/rendered-ui-evidence.md`](../../protocols/rendered-ui-evidence.md). This reference may explain, illustrate, or tabulate those requirements but must not introduce, override, or replace them.
 
-Load this file only when optional mockup ingestion mechanics or a deep reference table is needed. Ordinary UI work must never require it. Where supplementary wording differs from its authoritative source, follow the source that owns that requirement.
+Load this file only when optional mockup ingestion mechanics, an extended architecture diagram, a section-rhythm layout pattern, a utility/operator theme preset, a deep reference table, or an extended component example is needed. Ordinary UI work must never require it. Where supplementary wording differs from its authoritative source, follow the source that owns that requirement.
 
 ## Mockup Ingestion Mechanics
 
