@@ -32,27 +32,13 @@ With no external design skill and no existing `DESIGN.md`, `pk:design` authors t
 
 ## The 5-Layer UI Component Architecture
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│               MODERN UI COMPONENT ARCHITECTURE              │
-├─────────────────────────────────────────────────────────────┤
-│ 1. Design Tokens & Aesthetic Foundation Layer               │
-│    (Brand palette, semantic aliases, type clamp, radii)     │
-├─────────────────────────────────────────────────────────────┤
-│ 2. Accessible Interaction Layer (stack-agnostic)            │
-│    (Semantic HTML + headless primitives — e.g. Radix UI /   │
-│     React Aria — for focus-visible, ARIA, focus traps)      │
-├─────────────────────────────────────────────────────────────┤
-│ 3. Style & Variant Layer (project styling system)           │
-│    (e.g. Tailwind CSS v4 + CVA; compositor-only motion)     │
-├─────────────────────────────────────────────────────────────┤
-│ 4. Composable Component Layer (project framework idioms)    │
-│    (e.g. Radix Slot asChild, ternaries, derived state)      │
-├─────────────────────────────────────────────────────────────┤
-│ 5. Mobile Ergonomics & Responsive Reflow Layer              │
-│    (~44px tap targets, min-w-0 flex, dvh, safe-area insets) │
-└─────────────────────────────────────────────────────────────┘
-```
+1. **Design Tokens & Aesthetic Foundation** — brand palette, semantic aliases, type clamp, radii.
+2. **Accessible Interaction Layer (stack-agnostic)** — semantic HTML plus headless primitives (for example Radix UI or React Aria) for focus-visible, ARIA, and focus traps.
+3. **Style & Variant Layer (project styling system)** — for example Tailwind CSS v4 + CVA; compositor-only motion.
+4. **Composable Component Layer (project framework idioms)** — for example Radix `Slot` `asChild`, ternaries, derived state.
+5. **Mobile Ergonomics & Responsive Reflow Layer** — ~44px tap targets, `min-w-0` flex, `dvh`, safe-area insets.
+
+The five layers are the contract. Their expanded box diagram is in [`docs/references/design-system-reference.md`](../docs/references/design-system-reference.md).
 
 ---
 
@@ -60,54 +46,17 @@ With no external design skill and no existing `DESIGN.md`, `pk:design` authors t
 - Developer is building or refactoring UI components, a design system, or user interaction flows.
 - Access to `<kit>/templates/design-tokens-spec.md`.
 - Review project profile in `./PROMPTKIT.md` (if present) for brand identity and styling stack — resolve the project's implementation stack here before any component work (see **Requirement Over Implementation**).
-- Where a discovery intake ran, consume its slot 6 outputs (design-tool links, screenshots, token exports, selected vibe) as the visual intent source instead of reverse-engineering them later.
+- Where a discovery intake ran, consume its slot 6 outputs (design-tool links, screenshots, token exports, selected vibe) as the visual intent source instead of reverse-engineering it later.
 
 ---
 
-## Visual Mockup & Figma Ingestion Pipeline
+## Visual Mockup & Figma Ingestion
 
-When translating visual assets from design tools (Figma, Sketch, Penpot, or screenshot mockups), treat the mockup as an aesthetic specification, not as executable code. Never let an AI agent naively dump pixel-fixed JSX with hardcoded hex codes.
+A mockup is an aesthetic specification, not executable code. Never dump pixel-fixed JSX with hardcoded hex codes.
 
-### 1. Supported Input Modalities
-- **Visual Mockup / Screenshot**: Pasting UI screenshots directly into the prompt.
-- **Figma Dev Mode / Layout Inspection**: Auto-layout properties (direction, padding, item gaps, alignment constraints).
-- **Design Tokens / Variables**: Exported Figma Variables, Tokens Studio JSON, or CSS custom properties.
-- **Direct MCP Integration**: Querying nodes and style properties via a Figma MCP server.
+The optional ingestion mechanics — supported input modalities, the 4-stage ingestion sequence, and the 5-point blindspot remediation checklist — are in [`docs/references/design-system-reference.md`](../docs/references/design-system-reference.md). Load that section only when translating a Figma frame, Sketch or Penpot file, screenshot, or exported token set. The requirements it serves stay inline here and in the UI Delivery Gate Checklist: fluid reflow over fixed widths, ~44×44px primary targets (24×24px AA floor), loading and empty states only where async or empty actually applies, `:focus-visible` rings with `aria-label` on icon-only buttons, and `min-w-0` plus `truncate`/`line-clamp-*` overflow safety.
 
-### 2. The 4-Stage Ingestion Sequence
-```text
-┌─────────────────────────────────────────────────────────────┐
-│                 FIGMA-TO-CODE INGESTION PIPELINE            │
-├─────────────────────────────────────────────────────────────┤
-│ 1. Token Extraction     ──> Update DESIGN.md & CSS variables│
-│    (Zero hardcoded hex codes; map to semantic token aliases)│
-├─────────────────────────────────────────────────────────────┤
-│ 2. Layout Translation   ──> Auto-Layout to semantic Flex/Grid│
-│    (Direction, gaps, alignments -> responsive Tailwind/CSS) │
-├─────────────────────────────────────────────────────────────┤
-│ 3. Architecture Mapping ──> 5-Layer UI Component Tree       │
-│    (Headless Radix/Aria + CVA variants + Slot composability)│
-├─────────────────────────────────────────────────────────────┤
-│ 4. Blindspot Remediation──> Reflow, Skeletons & Tap Targets │
-│    (Audit mobile stacking, ≥44px targets, loading/empty)    │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### 3. Mockup Blindspot Remediation Checklist
-Figma frames are static desktop or mobile snapshots that frequently omit critical engineering realities. Always remediate these 5 blindspots before writing component code:
-1. **Responsive Reflow over Fixed Widths**:
-   - Replace static pixel widths (e.g., `w-[384px]`, `w-[1200px]`) with fluid containers (`w-full max-w-md mx-auto`) and collapsible flex/grid layouts.
-   - Collapse horizontal navigation or multi-column grids into single-column flows on small viewports.
-2. **Touch Targets (~44×44px target; 24×24px AA floor)**:
-   - Designers frequently draw compact $16\text{px}$–$24\text{px}$ icons or links. Give primary interactive controls a practical hit area of ~$44 \times 44\text{px}$ using padding or invisible touch expanders (`min-h-[44px] min-w-[44px]`); WCAG 2.2 AA's floor (SC 2.5.8) is $24 \times 24\text{px}$ with spacing/equivalent/inline exceptions — inline text links are not required to become 44px boxes.
-3. **Async Content Resilience**:
-   - Figma mockups only show the happy data state. Author content-shaped loading skeletons, empty states with clear calls to action, and error recovery banners.
-4. **Accessible Interaction States**:
-   - Add keyboard `:focus-visible:ring-2` focus rings, Escape key dismissal, and explicit `aria-label` attributes on icon-only buttons.
-5. **Text Truncation & Overflow Safeguards**:
-   - Add `min-w-0` to flex/grid containers and use `truncate` or `line-clamp-*` to prevent long dynamic content from blowing out the layout.
-
-### 4. Design Study Protocol (`pk:design study <url | screenshot>`)
+### Design Study Protocol (`pk:design study <url | screenshot>`)
 
 When inspired by an existing product or visual reference, extract its design DNA rather than copying pixels:
 1. **Inspect Macrostructure & Rhythm**: Identify hero archetype, navigation model, and section surface banding. Refuse repeating identical layout cards.
@@ -141,7 +90,7 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
 1. **Tactile Canvas & The "Paper" Rule (`antislop-ui`) — *utility / operator default***:
    - **No Pure Extremes**: Never default to raw `#000000` pitch black or sterile `#ffffff` blinding white for canvas backgrounds and primary ink. Elevated surfaces (`--surface-card`, `--surface-popover`) and foreground-on-accent roles (`--primary-foreground`, `--destructive-foreground`) may use `#ffffff` (or `oklch(100% 0 0)`) where contrast requires it.
    - **Engineered Paper Grounds**: Light mode sits on calm, tinted paper (`oklch(96–98.5% 0.005–0.015 <anchor hue>)`). Dark mode sits on deep tinted obsidian or graphite (`oklch(13–16% 0.008–0.015 <anchor hue>)`).
-   - **Tint the Neutrals**: Neutrals must carry a subtle chroma trace of the anchor hue in both themes. If the anchor is warm terracotta, neutrals lean warm espresso; if cobalt, they lean cool graphite.
+   - **Tint the Neutrals**: Neutrals must carry a subtle chroma trace of the anchor hue in both themes. A warm terracotta anchor leans warm espresso; a cobalt anchor leans cool graphite.
    - **Hairlines Over Blur**: Depth comes from 1px ruler-drawn borders (`--color-rule`), not heavy drop shadows (`shadow-2xl`) or washed-out glassmorphism blur (`backdrop-blur`). Everything sits matte.
    - **Elevation in Dark Mode**: Elevated cards and dialogs sit `+3% to +5%` lighter than the base canvas (`oklch(17%)` over `oklch(13%)`) with a 1px hairline border. Surfaces never sit darker than the canvas.
 
@@ -155,10 +104,7 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
    - **Preserve Existing Wiring on Redesign**: When restyling an existing surface, never silently drop or break existing links, form inputs, event handlers, or semantic headings. Change presentation without discarding behavior or structure. Verify preservation structurally (inventory diff of links, form inputs, event/action hooks, and semantic headings before vs. after restyling), plus behavioral/E2E checks and rendered-UI evidence per `protocols/rendered-ui-evidence.md`.
    - **Refuse Uniform Bento Grids**: Do not generate pages with uniform repeating card grids (e.g. 6 identical floating boxes). Introduce layout rhythm: alternating full-bleed surface bands, asymmetric feature spotlights, and varied card column spans.
    - **Curated Non-Slop Iconify Families**: Recommend human-crafted sets via Iconify (`ph:*` Phosphor for modern fintech/SaaS, `radix-icons:*` for 15px micro-density, `tabler:*` for sharp enterprise). Never accept the framework's default icon set without a deliberate single-family choice — including Lucide, which is acceptable only as a curated project-wide pick, never as an unconsidered default that reproduces the recognizable AI template aesthetic.
-   - Diversify section rhythms based on the product's genre:
-     - *Asymmetric Split*: Left-aligned punchy headline + right-aligned interactive artifact (working terminal or API demo).
-     - *Editorial Magazine*: Asymmetric columns, rich pull-quotes, and generous whitespace.
-     - *Dense Workbench*: Sticky side-rail navigation, tabular data strips, and monospace telemetry.
+   - **Diversify section rhythms**: pick by genre — asymmetric split, editorial magazine, or dense workbench. The reference describes all three.
 
 4. **Honest Copy — Zero Fabricated Social Proof**:
    - **Never Invent Metrics**: AI claims like *"+47% conversion"*, *"trusted by 50,000+ teams"*, or fake logo bars are slop the moment they are invented.
@@ -170,12 +116,9 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
    - **No Uniform Pill Syndrome**: Use intentional geometric radii (`rounded-md` or `rounded-lg`). Reserve `rounded-full` strictly for avatar circles and status dots.
 
 6. **Dual-Mode Theme Presets — *utility / operator default***:
-   - **Preset A: Cobalt Dev-Tool (Cool Technical Register)**:
-     - *Light*: Canvas `oklch(98.5% 0.004 250)`, Ink `oklch(22% 0.016 258)`, Hairline `oklch(88% 0.008 250)`, Signal Cobalt `oklch(56% 0.22 256)`.
-     - *Dark*: Canvas `oklch(14% 0.010 255)`, Card `oklch(18% 0.012 255)`, Ink `oklch(93% 0.006 255)`, Signal Cobalt `oklch(65% 0.21 256)`.
-   - **Preset B: Hum Warm Editorial (Artisanal Humanist Register)**:
-     - *Light*: Canvas `oklch(97% 0.012 80)`, Ink `oklch(20% 0.015 65)`, Hairline `oklch(86% 0.010 80)`, Signal Terracotta `oklch(58% 0.18 45)`.
-     - *Dark*: Canvas `oklch(15% 0.012 60)`, Card `oklch(19% 0.014 60)`, Ink `oklch(92% 0.008 75)`, Signal Terracotta `oklch(68% 0.17 50)`.
+   - **Preset A: Cobalt Dev-Tool (Cool Technical Register)**: cool-light and cool-dark utility palettes built on a cobalt signal hue.
+   - **Preset B: Hum Warm Editorial (Artisanal Humanist Register)**: warm-light and warm-dark editorial palettes built on a terracotta signal hue.
+   - Both presets are starting points, not brand identities. Exact canvas, ink, hairline, card, and signal `oklch()` values per theme are in [`docs/references/design-system-reference.md`](../docs/references/design-system-reference.md). Retint the neutrals to the project's anchor hue, and never ship a preset unmodified as the brand.
 
 7. **Zero-Byte Native System Font Stacks — *utility / operator default***:
    - **No Mandatory Font Bundles**: External web font downloads are never required. Rely on zero-latency native system font stacks:
@@ -198,8 +141,7 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
 
 ### Step 2: Accessibility & Interaction Parity
 
-1. **Headless Primitives (stack-resolved)**:
-   - Build composite widgets (modals, dropdowns, comboboxes, tabs, tooltips) on battle-tested headless primitives — Radix UI, React Aria, or Ark UI in React projects; the equivalent accessible library or pattern in other stacks — to inherit correct focus trapping, screen reader announcements, and portal rendering. Where a stack offers no equivalent, implement the interaction contract (focus trap, ARIA attributes, Escape handling) directly on semantic HTML.
+1. **Headless Primitives (stack-resolved)**: Build composite widgets (modals, dropdowns, comboboxes, tabs, tooltips) on battle-tested headless primitives — Radix UI, React Aria, or Ark UI in React projects; the equivalent accessible library or pattern in other stacks — to inherit correct focus trapping, screen reader announcements, and portal rendering. Where a stack offers no equivalent, implement the interaction contract (focus trap, ARIA attributes, Escape handling) directly on semantic HTML.
 
 2. **Focus State Discipline**:
    - **Never use `outline-none` without an immediate replacement**: Always pair with `:focus-visible:ring-2` (e.g., `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary`).
@@ -236,77 +178,17 @@ Escalate D0→D1→D2→D3 when risk requires it (a11y impact, cross-surface rea
 ### Step 3: Form Ergonomics & Input Hygiene
 
 1. **Never Block Paste**: Never intercept `onPaste` with `preventDefault()`. Users rely on password managers and verification code pasting.
-2. **Input Types & Autocomplete**:
-   - Specify accurate `type` (`email`, `tel`, `url`, `number`) and `inputmode` (`numeric`, `decimal`).
-   - Include standard `autocomplete` attributes (`email`, `username`, `current-password`, `new-password`, `tel`).
-   - Set `spellCheck={false}` on emails, codes, and usernames.
-3. **Continuous Hit Targets**:
-   - Checkboxes and radio buttons must share a single, unbroken hit target with their labels (no dead zones between box and text).
-4. **Error Recovery**:
-   - Display errors inline beside the offending field with clear remediation instructions.
-   - Focus the first invalid field upon form submission failure.
+2. **Input Types & Autocomplete**: Specify accurate `type` (`email`, `tel`, `url`, `number`) and `inputmode` (`numeric`, `decimal`); include standard `autocomplete` attributes (`email`, `username`, `current-password`, `new-password`, `tel`); set `spellCheck={false}` on emails, codes, and usernames.
+3. **Continuous Hit Targets**: Checkboxes and radio buttons must share a single, unbroken hit target with their labels (no dead zones between box and text).
+4. **Error Recovery**: Display errors inline beside the offending field with clear remediation instructions, and focus the first invalid field upon form submission failure.
 
 ---
 
 ### Step 4: Component Variant Architecture & Runtime Performance (React example)
 
-1. **Type-Safe Variants — React + CVA implementation example**: the following is one idiomatic implementation for a React + Tailwind project; port the variant, focus-visible, disabled, and press contract to the project's own styling system:
-   ```typescript
-   import * as React from 'react';
-   import { cva, type VariantProps } from 'class-variance-authority';
-   import { Slot } from '@radix-ui/react-slot';
+1. **Type-Safe Variants — React + CVA implementation example**: In a React + Tailwind project, express variants with CVA and compose with a `Slot`-based `asChild`, so one component owns the variant, focus-visible, disabled, and press contract. The full runnable component sample is in [`docs/references/design-system-reference.md`](../docs/references/design-system-reference.md). Port the same contract to the project's own styling system: variant names for primary, secondary, outline, ghost, and destructive; sizes `sm`/`md`/`lg`/`icon`; `min-h-[44px]` and `min-w-[44px]` on interactive sizes; `focus-visible:ring-2` with ring-offset; `disabled:opacity-50 disabled:pointer-events-none`; and `active:scale-[0.98]`.
 
-   export const buttonVariants = cva(
-     'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 min-h-[44px] px-4 py-2 select-none active:scale-[0.98]',
-     {
-       variants: {
-         variant: {
-           primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
-           secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-           outline: 'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
-           ghost: 'hover:bg-accent hover:text-accent-foreground',
-           destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-         },
-         size: {
-           sm: 'min-h-[44px] h-11 px-3 text-xs',
-           md: 'min-h-[44px] h-11 px-4 text-sm',
-           lg: 'min-h-[48px] h-12 px-6 text-base',
-           icon: 'min-h-[44px] min-w-[44px] h-11 w-11 p-0',
-         },
-       },
-       defaultVariants: {
-         variant: 'primary',
-         size: 'md',
-       },
-     }
-   );
-
-   export interface ButtonProps
-     extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-       VariantProps<typeof buttonVariants> {
-     asChild?: boolean;
-   }
-
-   export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-     ({ className, variant, size, asChild = false, ...props }, ref) => {
-       const Comp = asChild ? Slot : 'button';
-       return (
-         <Comp
-           className={buttonVariants({ variant, size, className })}
-           ref={ref}
-           {...props}
-         />
-       );
-     }
-   );
-   Button.displayName = 'Button';
-   ```
-
-2. **Rendering Discipline — React example (`vercel-react-best-practices`)**: applies when the project's stack is React:
-   - **Ternary Conditionals**: Always use `condition ? <Component /> : null` instead of `condition && <Component />` to prevent accidental `0` DOM renders.
-   - **Derived State During Render**: Calculate filtered lists, selected items, and derived state directly in the render body. Do not duplicate state inside `useEffect`.
-   - **No Inline Component Declarations**: Never define helper components inside the render scope of another component (causes unmount/remount loops and lost focus).
-   - **Non-Urgent Transitions**: Use `useTransition` / `startTransition` for tab switches and filter changes so text input and button clicks remain immediately responsive.
+2. **Rendering Discipline — React example (`vercel-react-best-practices`)**: applies when the project's stack is React. Use ternary conditionals (`condition ? <Component /> : null`) so an accidental `0` never renders; compute derived state during render instead of duplicating it in `useEffect`; never declare helper components inside another component's render scope (unmount/remount loops, lost focus); and use `useTransition` / `startTransition` for tab switches and filter changes so text input and button clicks stay responsive. The React Performance gate item below enforces the three structural rules.
 
 ---
 
@@ -388,7 +270,7 @@ When no `DESIGN.md` exists, UI work still ships finished — restraint plus a de
   1. *Warm Paper / Editorial*: Parchment surface `oklch(97% 0.012 95)` (`#faf6ee`), `Plus Jakarta Sans` + `JetBrains Mono`, mint/pear/terracotta signal chips.
   2. *High-Density Fintech*: Rich slate `oklch(15% 0.015 250)` (`#0f1115`), `Inter` / `Geist` + tabular numerals, `Radix 15px` (`radix-icons:*`) or `Phosphor Light` (`ph:*-light`), emerald status indicators.
   3. *Clean Modern SaaS*: Crisp neutral white/zinc, bold geometric headings, single saturated $\le 5\%$ accent.
-  4. *Dark Terminal*: Monochrome dark graphite, high-contrast 1px hairlines, pure monospace / technical grotesque, zero decorative noise.
+  4. *Dark Terminal*: Monochrome dark graphite, high-contrast 1px hairlines, pure monospace or technical grotesque, zero decorative noise.
 - **One icon family**: the Iconify single-family rule applies as a requirement, not guidance — every view gets its icon pass (no mixed weights). Prefer curated human sets (`ph:*`, `radix-icons:*`, `tabler:*`) over generic Lucide. Icons must have a functional or navigational purpose; never add icons merely to fill visual space — text-only controls and navigation links are complete without icons.
 - **Tabular figures**: `tabular-nums` on all metrics, counters, and tables.
 - **Favicon**: every shipped page declares a favicon derived from a stated rule (e.g. first letterform of the wordmark on the primary token, or the primary action glyph); no blank-tab default ships (never leave framework default favicons like Next.js triangle).

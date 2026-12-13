@@ -36,7 +36,7 @@ for stub in \
     docs/recipes/auto-waves-preflight-checklist.md docs/recipes/websocket-realtime.md docs/recipes/state-management.md \
     docs/stacks/mobile-kmp.md docs/stacks/systems-java-spring.md docs/stacks/systems-csharp-dotnet.md \
     docs/stacks/database-postgres.md docs/stacks/database-mysql.md docs/stacks/deploy-aws.md docs/stacks/deploy-gcp.md \
-    notes/learning-plan.md notes/progress-journal.md notes/skill-matrix.md docs/references/checkpoint-examples.md docs/references/route-matrix-reference.md; do
+    notes/learning-plan.md notes/progress-journal.md notes/skill-matrix.md docs/references/checkpoint-examples.md docs/references/route-matrix-reference.md docs/references/design-system-reference.md; do
     printf '# Fixture stub\n' > "$FIXTURE_ROOT/$stub"
 done
 
