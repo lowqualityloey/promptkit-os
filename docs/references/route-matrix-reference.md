@@ -142,30 +142,6 @@ To eliminate cognitive confusion, duplicate context loads, and conflicting instr
 - **Sequential Orchestration**: `pk:auto` runs subordinate stages one after another (classify → plan → implement → verify → hand off), never two competing primary workflows at once. A concern that looks parallel is a Supporting Check, not a second primary.
 - **Rule**: Never load multiple parallel primary workflow files in a single turn. Declare `Primary: <workflow>` and list active `Supporting Checks: [<protocol/workflow>]`.
 
-## Tier 2 Substantive Auto-Route — Full Routing Table
-
-**Action**:
-1. Announce the level and active workflow in the single consolidated Turn-1 banner defined in the Upfront Ceremony Declaration Protocol above — never a second auto-route line.
-2. Automatically adhere to that workflow's quality gates, pre-conditions, and artifact outputs:
-   - **Bugs, errors, broken tests, unexpected behavior (unknown cause)**: Auto-route to `pk:debug`. Establish the reproduction loop before proposing any fix.
-   - **Known defects, review findings, security patches, code smells**: Auto-route to `pk:fix`. Enforce security-first ordering, reproduction/measurement, and single-concern scope.
-   - **Structural refactoring, technical debt, code modernization**: Auto-route to `pk:refactor`. Pin behavior with Golden Master snapshots and follow the Mikado method.
-   - **Performance regressions, slow queries, latency, memory leaks, bundle bloat**: Auto-route to `pk:perf`. Capture baseline metrics before modifying code.
-   - **Vague ideation, open-ended what-could-we-build, or an unshaped option space**: Auto-route to `pk:brainstorm` (the divergent pre-intake section of `pk:plan`). Keep it artifact-free and promote one direction into planning before any spec or Task Record exists.
-   - **New features, cross-component additions, new pages**: Auto-route to `pk:plan`. Create the RFC spec before writing code.
-   - **Existing codebase intake, repo analysis, setup**: Auto-route to `pk:onboard`. Scan repository manifests and populate PROMPTKIT.md.
-   - **Task breakdowns, issue creation, acceptance criteria, Kanban cards**: Auto-route to `pk:tasks`. Structure atomic 1-4 hour issues with Gherkin AC.
-   - **Database tables, migrations, tenant isolation, indexing**: Auto-route to `pk:data`. Enforce Expand-Contract phased sequencing.
-   - **Login, session tokens, cookies, permissions**: Auto-route to `pk:auth`. Establish the capability matrix first.
-   - **API routes, endpoints, contracts, error envelopes**: Auto-route to `pk:api`. Define schema types and envelope formats first.
-   - **Test suites, unit/integration splits, mock boundaries**: Auto-route to `pk:test`. Allocate pyramid seams before code.
-   - **PR review, diff audit, refactoring assessment**: Auto-route to `pk:review`. Audit against spec fidelity and Fowler smells.
-   - **Git commits, staging changes, commit message generation**: Auto-route to `pk:commit`. Scan for secret leaks and format Conventional Commit.
-   - **Pull requests, PR descriptions, or opening a PR**: Auto-route to `pk:pr`. Compile verification evidence and format PR description.
-   - **Context bloat, chat lag, session handover, or pausing**: Auto-route to `pk:checkpoint`. Compress working state, sync `docs/STATE.md`, and generate handover prompt.
-   - **Production deployment, env vars, rollback prep**: Auto-route to `pk:ship`. Run runtime env validation and release checklist.
-   - **Unattended execution, hands-off automation, end-to-end task runs**: Auto-route to `pk:auto` (`workflows/auto.md`). Announce the active leash on Turn 1 and halt at `review ready` (or declared boundary) with a 3-strike test circuit breaker.
-
 ## Controlled Work Ownership Handoff — Full Table
 
 | Handoff | Owner | Output and boundary |
