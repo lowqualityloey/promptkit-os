@@ -39,7 +39,7 @@
 
 ## Size Measurements (canonical formula `floor((UTF-8 bytes after CR stripping + 2) / 4)`)
 - Before (`workflows/route.md` at starting SHA): `40,487` raw UTF-8 bytes, `398` lines, `10,122` canonical tokens.
-- After (`workflows/route.md`): `25,440` raw UTF-8 bytes, `272` lines, `6,360` canonical tokens. Size units: 25,440 B = 24.84 KiB (binary; 160 B below 25 KiB = 25,600 B) = 25.44 kB (decimal; 440 B above 25,000 B). The result meets a `<= 25 KiB` binary reading, not a strict 25,000-byte decimal limit. Delta vs original: -15,047 B / -126 lines / -3,762 tok.
+- After (`workflows/route.md`): `25,218` raw UTF-8 bytes, `265` lines, `6,305` canonical tokens (as first implemented at `01b617a`: 25,440 B / 272 lines / 6,360 tok; audit-fix seam cleanup at `c71336b` leaves 25,218 B). Size units: 25,218 B = 24.63 KiB (382 B below 25 KiB = 25,600 B) = 25.22 kB (218 B above 25,000 B). The result meets a `<= 25 KiB` binary reading, not a strict 25,000-byte decimal limit. Delta vs original: -15,269 B / -133 lines / -3,817 tok.
 - New (`docs/references/route-matrix-reference.md`): `33,599` raw UTF-8 bytes, `338` lines, `8,400` canonical tokens (original wording preserved for audit; edge-case load only).
 - No `docs/STATE.md` guard threshold, ceremony definition, escalation trigger, or validator rule changed.
 
@@ -47,7 +47,7 @@
 - [x] **AC-914-1**: Every normative routing decision rule remains inline in `workflows/route.md` (L0-L3 criteria + risk-before-size, tie-break, escalation precedence, Level 2 vs Level 3 boundary, Level 3 downgrade guardrails, release-evidence routing, milestone/human-authorization boundaries, proactive level-fit, decision matrix, diagnostic questions, Smart Auto-Route guardrails); no decision logic moves to `docs/references/route-matrix-reference.md`.
   - **Result**: `Complete locally`
   - **Evidence**: `Independent diff review this record; behavioral contracts in both shells (Verification Evidence).`
-- [x] **AC-914-2**: Verbose edge-case walkthroughs extracted to `docs/references/route-matrix-reference.md` as strictly conditional load; `workflows/route.md` is 25,440 B / 272 lines / 6,360 canonical tokens.
+- [x] **AC-914-2**: Verbose edge-case walkthroughs extracted to `docs/references/route-matrix-reference.md` as strictly conditional load; `workflows/route.md` is 25,218 B / 265 lines / 6,305 canonical tokens (25,440 B / 272 / 6,360 as first implemented; audit-fix seam cleanup at `c71336b`).
   - **Result**: `Complete locally`
   - **Evidence**: `wc -c -l this turn; canonical token computation recorded above.`
 - [x] **AC-914-3**: All 47 `workflows/route.md` behavioral assertion lines per shell preserved without weakening, deletion, or silent reclassification (44 direct positive + 2 direct negative + 1 cross-file README link = 47; the 48th textual match per shell is a scenario banner/log line, not an assertion; see inventory).
@@ -209,7 +209,7 @@ Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 161-165) and `.p
 - **Active Task Pointer**: `TASK-2026-12-13-914-modularize-route`
 - **Start Time**: `2026-12-13 04:00 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Run full dual-shell gates, benchmarks Commit 2, push, open PR #919 (Refs #914), exact-head CI, adversarial audit. Stop before merge.`
+- **Next Action**: `Human review of PR #919; stop before merge. Exact-head CI and adversarial audit recorded on the PR.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -235,11 +235,11 @@ Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 161-165) and `.p
 - **Scope Change Records**: `None.`
 - **Checkpoint Records**: `See Execution-Control Evidence below.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**: `Both shells: behavioral contracts 1235/0 (.sh and .ps1, measured locally after Commit 2); release-archive export 37/0 both shells (after Commit 1; archive built from HEAD); validate-references --strict PASS both shells; validate-workflow-invocation PASS both shells; measure-tokens --strict PASS both shells; measure-per-task-tokens --strict PASS both shells; measure-ceremony-overhead --strict PASS both shells (5 route POLICY_ANCHORS OK, 3 hashes restated); measure-turbo-overhead --strict PASS both shells; validate-execution-control --strict --authorization-baseline origin/main VALID, 125 records, both shells; check-changelog-entry PASS both shells (staged range checked at commit); check-math-labels PASS both shells; scan-staged-secrets PASS both shells on staged changes; git diff --check PASS. Route: 40,487 B / 398 lines / 10,122 tok -> 25,440 B / 272 lines / 6,360 tok (canonical); 25,440 B = 24.84 KiB (160 B below 25 KiB) = 25.44 kB (440 B above 25,000 B). Full set 138,702 -> 134,941 tok; core-six 34,446 -> 30,684 tok. No check is claimed locally that did not complete locally.`
-- **CI Evidence**: `pending push; exact-head CI will be recorded on PR after push (no self-reference).`
-- **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed. Adversarial self-audit on the final head is planned before the stop boundary.`
+- **Verification Evidence**: `Both shells: behavioral contracts 1235/0 (.sh and .ps1, measured locally after Commit 2); release-archive export 37/0 both shells (after Commit 1; archive built from HEAD); validate-references --strict PASS both shells; validate-workflow-invocation PASS both shells; measure-tokens --strict PASS both shells; measure-per-task-tokens --strict PASS both shells; measure-ceremony-overhead --strict PASS both shells (5 route POLICY_ANCHORS OK, 3 hashes restated); measure-turbo-overhead --strict PASS both shells; validate-execution-control --strict --authorization-baseline origin/main VALID, 125 records, both shells; check-changelog-entry PASS both shells (staged range checked at commit); check-math-labels PASS both shells; scan-staged-secrets PASS both shells on staged changes; git diff --check PASS. Route: 40,487 B / 398 lines / 10,122 tok -> 25,218 B / 265 lines / 6,305 tok (canonical; audit-fix cleanup at `c71336b`); 25,218 B = 24.63 KiB (382 B below 25 KiB) = 25.22 kB (218 B above 25,000 B). Full set 138,702 -> 134,885 tok; core-six 34,446 -> 30,628 tok. No check is claimed locally that did not complete locally.`
+- **CI Evidence**: `PR #919 exact-head CI run 49067282191 on 160e3925840c4d6940db9c980be52bdc9d814c74: 12/12 jobs passed, 0 skipped, before the audit-fix seam cleanup; fresh exact-head CI on the post-audit-fix head recorded on the PR (no self-reference).`
+- **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed. Adversarial self-audit completed on 160e392: points 1-6 and 8 PASS; point 7 gap (stale record fields) and route.md extraction seams fixed in c71336b plus this record refresh; fresh exact-head CI to follow.`
 - **Commit Evidence**: `01b617a615c0269685e946fb4d7e289ef3bbb309 refactor(workflows): modularize route workflow (#914) (implementation: workflows/route.md, docs/references/route-matrix-reference.md, both archive-export suites, both ceremony twins, finalized #913 records, CHANGELOG.md, this Task Record). Commit 2 follows (documentation-only BENCHMARKS.md restatement anchored to 01b617a). Explicit paths, no AI attribution trailer; Refs #914 only, no closing keyword.`
-- **Pull Request Evidence**: `pending push. One PR off latest main referencing Refs #914 will be opened after push; final head SHA and exact-head CI recorded there (no self-reference).`
+- **Pull Request Evidence**: `PR #919 (https://github.com/lowqualityloey/promptkit-os/pull/919) off latest main referencing Refs #914. Final head SHA and fresh exact-head CI recorded there (no self-reference).`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
