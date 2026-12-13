@@ -64,9 +64,9 @@
 - [x] **AC-915-7**: Size and units are reported consistently across this record, `CHANGELOG.md`, `docs/BENCHMARKS.md`, and the PR body, with both decimal kB and binary KiB stated; the exceedance is named plainly and a unit/trade-off clarification comment is posted on issue #915 without editing the issue body.
   - **Result**: `Complete locally; the clarification comment is posted with the PR`
   - **Evidence**: `Size Measurements above; CHANGELOG and BENCHMARKS entries; issue #915 comment.`
-- [ ] **AC-915-8**: Full dual-shell local verification passes, the PR exact-head Linux/Windows CI passes, and an adversarial final-head self-audit confirms inline normative rules, intact assertions, archive presence, benchmark anchor/formula, changelog completeness, record conformance, zero dangling links, and zero unauthorized file changes. Stop before merge; #915 stays open.
-  - **Result**: `Local dual-shell gates complete; exact-head CI pending the push.`
-  - **Evidence**: `Verification Evidence above; PR body carries the final head SHA and CI run.`
+- [x] **AC-915-8**: Full dual-shell local verification passes, the PR exact-head Linux/Windows CI passes, and an adversarial final-head self-audit confirms inline normative rules, intact assertions, archive presence, benchmark anchor/formula, changelog completeness, record conformance, zero dangling links, and zero unauthorized file changes. Stop before merge; #915 stays open.
+  - **Result**: `Complete locally and on CI; adversarial final-head self-audit found and fixed the record's pre-push wording, with the follow-up commit's own CI on the PR.`
+  - **Evidence**: `Verification Evidence above; run 49101550637, 12/12, 0 skipped on 64ab16d; PR #920 body carries the final head SHA and CI run.`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -83,7 +83,7 @@
 - **Active Task Pointer**: `TASK-2026-12-13-915-modularize-design-system`
 - **Start Time**: `2026-12-13 11:40 UTC`
 - **Current Actor**: `Field Engineer (external coding session)`
-- **Next Action**: `Run both dual-shell gate lists, stage Commit 1, and push.`
+- **Next Action**: `None. PR #920 is open with green exact-head CI; human review and merge remain with the maintainer. Stop before merge.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -106,17 +106,17 @@
 - **Scope Change Records**: `None.`
 - **Checkpoint Records**: `None beyond this record.`
 - **Handoff Records**: `None.`
-- **Verification Evidence**: `Both shells: behavioral contracts 1235/0; release-archive export 39/0 (archive built from HEAD, which carries the new reference); reference-link harness 10/0; validate-references --strict . PASS; validate-workflow-invocation PASS; measure-tokens --strict PASS; measure-per-task-tokens --strict PASS; measure-ceremony-overhead --strict PASS; measure-turbo-overhead --strict PASS; validate-execution-control --strict --authorization-baseline origin/main VALID, 126 records; check-changelog-entry PASS; check-math-labels PASS; scan-staged-secrets PASS; git diff --check PASS. Design-system: 41,060 B / 439 lines / 10,265 tok -> 34,518 B / 321 lines / 8,630 tok at Commit 1 (canonical). Reference: 10,990 B / 152 lines / 2,748 tok, outside the workflow totals. Size units: 34,518 B = 33.71 KiB = 34.52 kB, above both the 26,000 B decimal and 26,624 B binary references by 8,518 B and 7,894 B. Full set 135,234 -> 133,599 tok; core-six 30,977 tok unchanged. No check is claimed locally that did not complete locally. Deviation recorded: validate-execution-control maps execution state \`completed\` to board status \`Done\`, so the reconciled #914 record uses \`Done\` rather than the literal \`Completed\` named in the work order; the strict gate cannot pass with \`Completed\`.`
-- **CI Evidence**: `Pending push; exact-head Linux/Windows CI is recorded on the PR body (a commit cannot carry its own run).`
+- **Verification Evidence**: `Exact-head CI run 49101550637 on 64ab16d33e3e9233efd32de80cebf3e3014ea54b passed 12/12 jobs with 0 skipped. Both shells: behavioral contracts 1235/0; release-archive export 39/0 (archive built from HEAD, which carries the new reference); reference-link harness 10/0; validate-references --strict . PASS; validate-workflow-invocation PASS; measure-tokens --strict PASS; measure-per-task-tokens --strict PASS; measure-ceremony-overhead --strict PASS; measure-turbo-overhead --strict PASS; validate-execution-control --strict --authorization-baseline origin/main VALID, 126 records; check-changelog-entry PASS; check-math-labels PASS; scan-staged-secrets PASS; git diff --check PASS. Design-system: 41,060 B / 439 lines / 10,265 tok -> 34,518 B / 321 lines / 8,630 tok at Commit 1 (canonical). Reference: 10,990 B / 152 lines / 2,748 tok, outside the workflow totals. Size units: 34,518 B = 33.71 KiB = 34.52 kB, above both the 26,000 B decimal and 26,624 B binary references by 8,518 B and 7,894 B. Full set 135,234 -> 133,599 tok; core-six 30,977 tok unchanged. No check is claimed locally that did not complete locally. Deviation recorded: validate-execution-control maps execution state \`completed\` to board status \`Done\`, so the reconciled #914 record uses \`Done\` rather than the literal \`Completed\` named in the work order; the strict gate cannot pass with \`Completed\`.`
+- **CI Evidence**: `Exact-head CI run 49101550637 on 64ab16d33e3e9233efd32de80cebf3e3014ea54b: 12/12 jobs passed, 0 skipped. This docs-only follow-up commit follows that head; its own exact-head CI is recorded on PR #920 (a commit cannot carry its own run).`
 - **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed.`
 - **Commit Evidence**: `Commit 1 71d6dac89c738c22a2033b39c5f7af3ebe6434d7 refactor(workflows): modularize design-system workflow (#915), carrying the implementation, the reference, the four test-script updates, the finalized #914 record, this record, and the CHANGELOG entry. Commit 2 is this documentation-only commit (its own SHA cannot be embedded in itself). Explicit paths, no AI attribution trailer; Refs #915 only, no closing keyword.`
-- **Pull Request Evidence**: `Pending creation; the body lists the final changed files, both sizes, and the honest over-bound units.`
+- **Pull Request Evidence**: `PR #920 (https://github.com/lowqualityloey/promptkit-os/pull/920) off latest main referencing Refs #915. The body lists every changed file, both sizes with decimal and binary units, the honest over-bound statement, the dual-shell verification table, and the exact-head CI section for head 64ab16d / run 49101550637.`
 - **Release Evidence**: `N/A - no release action in scope.`
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-915-1 through AC-915-7 complete locally; AC-915-8 local dual-shell gates complete, with exact-head CI evidence recorded on the PR. Record stays Execution State in_progress / Completion State awaiting_review until human review and merge.`
+- **Acceptance Results**: `AC-915-1 through AC-915-8 complete. Exact-head CI 49101550637 passed 12/12 with 0 skipped on 64ab16d; the docs-only follow-up commit's own CI is recorded on PR #920. Record stays Execution State in_progress / Completion State awaiting_review until human review and merge.`
 - **Changed-File Summary**: `10 files: workflows/design-system.md, docs/references/design-system-reference.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, scripts/tests/run-reference-link-tests.sh, scripts/tests/run-reference-link-tests.ps1, docs/BENCHMARKS.md, CHANGELOG.md, the finalized #914 Task Record, and this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
 - **Completion Exception**: `None.`
-- **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. Kept in_progress until human review and merge per plan.`
+- **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. PR #920 is open with green exact-head CI (run 49101550637, 12/12, 0 skipped on 64ab16d); human review and merge remain with the maintainer.`
 
 Transition rows use the canonical edges from the full template; the last row matches Execution State.
