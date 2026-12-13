@@ -130,7 +130,7 @@ Match model tier to ceremony level (Level 0 economy → Level 3 maximum reasonin
 | Implementation → review/evidence | Engineer → `pk:checkpoint` / `pk:review` | Preserve checkpoints, handoffs, changed files, acceptance, blockers, findings. |
 | Review → commit/PR/release | `pk:review` → `pk:commit` → `pk:pr` → `pk:ship` | Link evidence; authorized `pk:auto` may commit/push/draft-PR in-run; other remote actions need explicit human authorization; a human alone merges. See Action Authority Model in `protocols/code-quality-gate.md`. |
 
-The Local Task Record remains authoritative; `docs/STATE.md` is a synchronized projection. Full table: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+The Local Task Record remains authoritative; `docs/STATE.md` is a synchronized projection.
 
 ### PromptKit Adaptation Compatibility Contract
 
@@ -140,8 +140,6 @@ The PromptKit SDLC Adaptation is an additive evidence layer over this router:
 - `Minimal`/`Full` Planning Interrogation describes planning depth only; neither is a new execution class or routing branch.
 - L0 Fast-Path unchanged by the Adaptation; Controlled Work keeps Task Record readiness/state/ownership/completion gates.
 - Existing workflow owners and human approval boundaries unchanged. Planning does not approve implementation, commits, PRs, releases, deployment, or rollback. Future fields are additive; no new execution-control trigger.
-
-Full contract: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
 The shared authority matrix and compatibility boundaries are maintained in [`docs/WORKFLOW-MAP.md`](../docs/WORKFLOW-MAP.md). Scope expansion or escalation across Levels 0–3 follows the existing classification and readiness rules above.
 
@@ -203,7 +201,7 @@ This overlay extends the existing lifecycle router without adding a new trigger.
 4. Ordinary path stays `pk:commit → pk:pr → pk:ship`; the handoff only supplies evidence.
 5. This policy applies only to PromptKit OS internal releases.
 
-Boundary: routing is not approval — a candidate, QA result, handoff, validator, CI result, or empty blocker list cannot become an Approved Release Version. The Release Coordinator must explicitly decide tag, hosted release, changelog publication, remote operations, production deployment, and rollback. No routing outcome approves or automatically invokes an external or remote action. Full rules: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+Boundary: routing is not approval — a candidate, QA result, handoff, validator, CI result, or empty blocker list cannot become an Approved Release Version. The Release Coordinator must explicitly decide tag, hosted release, changelog publication, remote operations, production deployment, and rollback. No routing outcome approves or automatically invokes an external or remote action.
 
 Use the existing [`pk:commit`](./commit.md), [`pk:checkpoint`](./checkpoint.md), and [`pk:ship`](./ship.md) workflows for the routed phase. Use [`docs/WORKFLOW-MAP.md`](../docs/WORKFLOW-MAP.md), [`templates/contract-impact-evidence-template.md`](../templates/contract-impact-evidence-template.md), and [`templates/release-evaluation-template.md`](../templates/release-evaluation-template.md) as supporting references; do not create a new command.
 
