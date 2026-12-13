@@ -23,14 +23,10 @@ Eliminate decision fatigue and guesswork by mapping every software development s
 
 `workflows/route.md` is the canonical authority for Level 0–3 task ceremony classification, level-selection criteria, escalation, downgrade, and Task Record rules.
 
-> **Terminology:** Use `Level 0`–`Level 3` in explanatory prose and canonical definitions. Use `L0`–`L3` as compact notation in tables, banners, telemetry, injected directives, and other token-sensitive contexts.
-
-> **Terminology:** `Level 0`–`Level 3` in prose/definitions; `L0`–`L3` in tables, banners, telemetry, and directives. A decision-grade summary ships in the directive; this file wins on any difference.
+> **Terminology:** Use `Level 0`–`Level 3` in explanatory prose and canonical definitions. Use `L0`–`L3` as compact notation in tables, banners, telemetry, injected directives, and other token-sensitive contexts. A decision-grade summary ships in the directive; this file wins on any difference.
 
 ### Upfront Ceremony Declaration Protocol (Turn 1 Announcement)
-In the opening turn (Turn 1) of every task or interaction — except informational Level 0 fast-path requests, which emit no banner per Tier 1 below — the assistant must explicitly classify the request and declare its ceremony level on the very first line of output. Emit **one** line: a level banner and a separate auto-route announcement are never stacked.
-
-On Turn 1 of every task (except informational Level 0, which emits no banner), emit **one** line — Never emit a second `[PromptKit OS: Auto-routed to ...]` line:
+In the opening turn (Turn 1) of every task or interaction — except informational Level 0 fast-path requests, which emit no banner per Tier 1 below — the assistant must explicitly classify the request and declare its ceremony level on the very first line of output. Emit **one** line: a level banner and a separate auto-route announcement are never stacked. Never emit a second `[PromptKit OS: Auto-routed to ...]` line:
 
 ```text
 [PromptKit OS: Level <0-3> (<Name>) — <1-line justification> · pk:<workflow>]
@@ -80,8 +76,6 @@ PromptKit OS enforces Evidence-Gated Verification: completion claims strictly re
 
 The 4-level ceremony model refines the earlier ceremony classes. Protocols and templates that still use the legacy vocabulary map as follows; scope and verification rules live in the level sections above and are not repeated here:
 
-The 4-level model refines the legacy classes (detail stays in the level sections above):
-
 | Level | Legacy Ceremony Class | Required Task Record? |
 | :--- | :--- | :--- |
 | **Level 0** | **Direct (L0 Work)** | **No** (fast-path + `fast` verify) |
@@ -120,8 +114,6 @@ To prevent framework bloat, load only stack playbooks declared in `PROMPTKIT.md`
 
 5. **Proactive Level-Fit Check (Milestone Boundaries)**: At each milestone start, re-check level fit instead of inheriting the prior level. Level-1 fit: single component, no schema/data migration, no auth/permission change, no public/breaking contract change, no new dependency surface. Downgrades are **Proposed, never forced** (announce rationale; silence is not confirmation). **Verification is not downgraded** — the Evidence-Gated Verification Matrix applies at every level. Schema/auth/multi-component/contract work keeps its level.
 
-5b. **Checkpoint Cadence by Project Size**:
-
 5b. **Checkpoint Cadence by Project Size**: Small projects use the milestone boundary (no manufactured checkpoint pairs — record-keeping is not progress); medium/large keep session-boundary cadence. Canonical numbers live in [`workflows/checkpoint.md`](./checkpoint.md); this never relaxes a Level 2/3 hard checkpoint.
 
 ### Model-Tiering & Resource Optimization Guidance
@@ -129,8 +121,6 @@ To prevent framework bloat, load only stack playbooks declared in `PROMPTKIT.md`
 Match model tier to ceremony level (Level 0 economy → Level 3 maximum reasoning). Never waste frontier reasoning on Level 0 formatting; never under-power Level 2/3 migrations. Full table: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md) (edge-case load only).
 
 ### Controlled Work Ownership Handoff
-
-| Handoff | Owner | Output and boundary |
 
 | Handoff | Owner | Output and boundary |
 | :--- | :--- | :--- |
@@ -153,13 +143,9 @@ The PromptKit SDLC Adaptation is an additive evidence layer over this router:
 
 Full contract: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
-
-
 The shared authority matrix and compatibility boundaries are maintained in [`docs/WORKFLOW-MAP.md`](../docs/WORKFLOW-MAP.md). Scope expansion or escalation across Levels 0–3 follows the existing classification and readiness rules above.
 
 ---
-
-## The Engineering Lifecycle Decision Matrix
 
 ## The Engineering Lifecycle Decision Matrix
 
@@ -197,15 +183,11 @@ Find your context below and activate the corresponding workflow. Full walkthroug
 
 ### Workflow Recommendation Coverage
 
-### Workflow Recommendation Coverage
-
 Risk level and workflow recommendation are decided independently. Aliases: `pk:design` -> `workflows/design-system.md`, `pk:spike` -> `workflows/research.md`, `pk:retro` -> `workflows/reflect.md`, `pk:grill` -> `workflows/tutor.md`, `pk:brainstorm` -> `workflows/plan.md` (Divergent Pre-Intake). Every target exists; no-signal requests fall back safely. Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
 ### PromptKit OS Release-Evidence Routing Overlay
 
-This overlay extends the existing lifecycle router without adding a new trigger. Classify requests using the Level 0–3 ceremony model, treat release and evidence work as Level 3 (retaining Task Record, pk:ship, QA review, and human-approval boundaries), and use the existing workflows:
-
-This overlay extends the router without a new trigger. Classify with Levels 0–3; treat release and evidence work as Level 3 (Task Record, `pk:ship`, QA review, human approval retained):
+This overlay extends the existing lifecycle router without adding a new trigger. Classify requests using the Level 0–3 ceremony model, treat release and evidence work as Level 3 (retaining Task Record, `pk:ship`, QA review, and human-approval boundaries), and use the existing workflows:
 
 | Request shape | Route | Required result |
 | :--- | :--- | :--- |
@@ -222,8 +204,6 @@ This overlay extends the router without a new trigger. Classify with Levels 0–
 5. This policy applies only to PromptKit OS internal releases.
 
 Boundary: routing is not approval — a candidate, QA result, handoff, validator, CI result, or empty blocker list cannot become an Approved Release Version. The Release Coordinator must explicitly decide tag, hosted release, changelog publication, remote operations, production deployment, and rollback. Full rules: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
-
-
 
 Use the existing [`pk:commit`](./commit.md), [`pk:checkpoint`](./checkpoint.md), and [`pk:ship`](./ship.md) workflows for the routed phase. Use [`docs/WORKFLOW-MAP.md`](../docs/WORKFLOW-MAP.md), [`templates/contract-impact-evidence-template.md`](../templates/contract-impact-evidence-template.md), and [`templates/release-evaluation-template.md`](../templates/release-evaluation-template.md) as supporting references; do not create a new command.
 
