@@ -198,12 +198,12 @@ This overlay extends the existing lifecycle router without adding a new trigger.
 #### Release-evidence routing rules
 
 1. Evidence/contract-impact per commit → `pk:commit` (a `feat`/`fix`/`perf` label does not set SemVer impact).
-2. Preserve evaluation across session/role boundary → `pk:checkpoint` handoff (never approves/tags/publishes/deploys/rolls back).
+2. Preserve evaluation across session/role boundary → `pk:checkpoint` handoff (never approves/tags/publishes/pushes/deploys/rolls back).
 3. Version candidate, history normalization, release notes, draft changelog, consistency, approval decision → `pk:ship`.
 4. Ordinary path stays `pk:commit → pk:pr → pk:ship`; the handoff only supplies evidence.
 5. This policy applies only to PromptKit OS internal releases.
 
-Boundary: routing is not approval — a candidate, QA result, handoff, validator, CI result, or empty blocker list cannot become an Approved Release Version. The Release Coordinator must explicitly decide tag, hosted release, changelog publication, remote operations, production deployment, and rollback. Full rules: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+Boundary: routing is not approval — a candidate, QA result, handoff, validator, CI result, or empty blocker list cannot become an Approved Release Version. The Release Coordinator must explicitly decide tag, hosted release, changelog publication, remote operations, production deployment, and rollback. No routing outcome approves or automatically invokes an external or remote action. Full rules: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
 Use the existing [`pk:commit`](./commit.md), [`pk:checkpoint`](./checkpoint.md), and [`pk:ship`](./ship.md) workflows for the routed phase. Use [`docs/WORKFLOW-MAP.md`](../docs/WORKFLOW-MAP.md), [`templates/contract-impact-evidence-template.md`](../templates/contract-impact-evidence-template.md), and [`templates/release-evaluation-template.md`](../templates/release-evaluation-template.md) as supporting references; do not create a new command.
 
@@ -233,11 +233,29 @@ If the request involves non-trivial engineering changes (new features, crashes, 
 **Action**:
 
 1. Announce level + workflow in the single Turn-1 banner — never a second auto-route line.
-2. Route by need: unknown-cause bugs/crashes → `pk:debug` (reproduction first); known defects/security → `pk:fix` (security-first); structural refactor → `pk:refactor`; schema/data → `pk:data`; auth/session/permissions → `pk:auth`; API/contracts → `pk:api`; tests → `pk:test`; PR review → `pk:review`; commits → `pk:commit`; PRs → `pk:pr`; bloat/handover → `pk:checkpoint`; deploy/rollback → `pk:ship`; unattended runs → `pk:auto` (`workflows/auto.md`, halt at review-ready). Full routing table: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+2. Automatically adhere to that workflow's quality gates, pre-conditions, and artifact outputs:
+   - **Bugs, errors, broken tests, unexpected behavior (unknown cause)** → `pk:debug`: establish the reproduction loop before proposing any fix.
+   - **Known defects, review findings, security patches, code smells** → `pk:fix`: security-first ordering, reproduction/measurement, single-concern scope.
+   - **Structural refactoring, technical debt, code modernization** → `pk:refactor`: pin behavior with Golden Master snapshots and follow the Mikado method.
+   - **Performance regressions, slow queries, latency, memory leaks, bundle bloat** → `pk:perf`: capture baseline metrics before modifying code.
+   - **Vague ideation, open-ended what-could-we-build, unshaped option space** → `pk:brainstorm` (`pk:plan` divergent pre-intake): keep it artifact-free; promote one direction before any spec or Task Record.
+   - **New features, cross-component additions, new pages** → `pk:plan`: create the RFC spec before writing code.
+   - **Existing codebase intake, repo analysis, setup** → `pk:onboard`: scan repository manifests and populate `PROMPTKIT.md`.
+   - **Task breakdowns, issue creation, acceptance criteria, Kanban cards** → `pk:tasks`: structure atomic 1–4 h issues with Gherkin AC.
+   - **Database tables, migrations, tenant isolation, indexing** → `pk:data`: enforce Expand-Contract phased sequencing.
+   - **Login, session tokens, cookies, permissions** → `pk:auth`: establish the capability matrix first.
+   - **API routes, endpoints, contracts, error envelopes** → `pk:api`: define schema types and error-envelope formats first.
+   - **Test suites, unit/integration splits, mock boundaries** → `pk:test`: allocate test-pyramid seams before code.
+   - **PR review, diff audit, refactoring assessment** → `pk:review`: audit against spec fidelity and Fowler smells.
+   - **Git commits, staging changes, commit message generation** → `pk:commit`: scan for secret leaks and format a Conventional Commit.
+   - **Pull requests, PR descriptions, or opening a PR** → `pk:pr`: compile verification evidence and format the PR description.
+   - **Context bloat, chat lag, session handover, or pausing** → `pk:checkpoint`: compress working state, sync `docs/STATE.md`, and generate the handover prompt.
+   - **Production deployment, env vars, rollback prep** → `pk:ship`: run runtime env validation and the release checklist.
+   - **Unattended execution, hands-off automation, end-to-end task runs** → `pk:auto` (`workflows/auto.md`): announce the active leash on Turn 1, halt at `review ready` (or declared boundary), and keep the 3-strike test circuit breaker.
 
 ### Tier 3: Subagent Delegation Guardrails
 
-Follow `<kit>/protocols/subagent-delegation.md`. Delegate read-only fan-out (`pk:spike` evaluation, `pk:review` axes, `pk:onboard` scanning, heavy exploration >3 files) in Balanced; parallel write waves need Turbo + worktree isolation. Retain in main thread: clarifications/approvals, quick edits (<10 lines), git staging/commits/PRs, final synthesis. Subagents return compact 5–15 line reports with paths. Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+Follow `<kit>/protocols/subagent-delegation.md`. Delegate read-only fan-out (`pk:spike` evaluation, `pk:review` axes, `pk:onboard` scanning, heavy exploration >3 files) in Balanced. Parallel write waves require `--turbo --experimental`, the [wave pre-flight checklist](../docs/recipes/auto-waves-preflight-checklist.md), and worktree isolation; a `pk:spike` benchmark that writes scaffolding is a write wave and stays Turbo-gated. Retain in main thread: clarifications/approvals, quick edits (<10 lines), git staging/commits/PRs, final synthesis. Subagents return compact 5–15 line reports with exact file paths and line numbers. Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
 ---
 
