@@ -1,6 +1,10 @@
 # Route Matrix Reference — Edge-Case Walkthroughs
 
-Optional illustrations and edge-case commentary for `workflows/route.md` (issue #914). This file restates no normative rule: L0–L3 classification, risk-before-size, tie-break, escalation, downgrade guardrails, release-evidence routing, handoff boundaries, and every other required guardrail stay inline in `workflows/route.md`, which is the sole authority. Load this file only for edge-case routing questions; ordinary routing never requires it.
+This reference provides conditional supplementary explanations, illustrations, and edge-case walkthroughs for `workflows/route.md` and related protocols. It is not an independent policy authority.
+
+`workflows/route.md` remains authoritative for Level 0–3 classification, risk assessment, workflow selection, routing guardrails, and release-evidence boundaries. Each canonical protocol remains authoritative for its own domain-specific requirements, such as subagent delegation and context acquisition. This reference may summarize or illustrate those requirements but must not introduce, override, or replace them.
+
+Load this file only when supplementary detail or an edge-case explanation is needed. Ordinary routing must never require it. Where supplementary wording differs from its authoritative source, follow the source that owns that requirement.
 
 ## Tier 1 Fast-Path Examples (illustration)
 
