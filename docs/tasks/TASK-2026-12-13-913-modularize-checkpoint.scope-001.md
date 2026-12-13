@@ -54,5 +54,5 @@ A scope expansion requires explicit Human Confirmation or a separate Task Record
 - **Task Record Updated**: `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md (Scope Change Records field and changed-file inventory)`
 - **New Task / Exception Links**: `None`
 - **Changed Scope Summary**: `Accepted: Test 36p reads the canonical QUICKSTART.md removal recipe; README.md duplication reverted.`
-- **Next Action**: `Completed: README.md reverted to zero diff and Test 36p retargeted to QUICKSTART.md in both suites (head c8cd003, exact-head CI 49053266659 passed 12/12). Remaining: await fresh exact-head CI on the record-cleanup head, human review, and separate maintainer merge authorization for PR #918.`
+- **Next Action**: `None. Completed: README.md reverted to zero diff and Test 36p retargeted to QUICKSTART.md in both suites. PR #918 merged at d0a5f2d06ea4883f8da6cd640639df788521b6c3 (2026-12-13T03:28:47Z, exact-head CI 49060081332 12/12 on a9ebeb3); issue #913 closed completed. No remaining action.`
 - **Recorded By and Timestamp**: `Field Engineer (external coding session), 2026-12-13 00:44 UTC`

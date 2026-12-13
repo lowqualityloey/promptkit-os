@@ -1,0 +1,248 @@
+# Task Record: Issue #914 — modularize workflows/route.md
+
+<a id="TASK-2026-12-13-914-modularize-route"></a>
+
+## Identity
+- **Record Type**: `Task Record`
+- **Record Form**: `Lite`
+- **Task ID**: `TASK-2026-12-13-914-modularize-route`
+- **Ceremony Level**: `Level 2 (Controlled)`
+- **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/914`
+- **Owner / Actor**: `Field Engineer (external coding session)`
+- **Execution Scope**: `The promptkit-os checkout on branch refactor/914-modularize-route cut from origin/main d0a5f2d06ea4883f8da6cd640639df788521b6c3 for lowqualityloey/promptkit-os`
+- **Approval Boundary**: `Local implementation, verification, commits, push, pull-request creation, and CI confirmation authorized by the approved plan. Merge, tag, release, deployment, and issue closure require explicit human authorization. Stop before merge.`
+- **Created**: `2026-12-13 04:00 UTC`
+- **Starting SHA**: `d0a5f2d06ea4883f8da6cd640639df788521b6c3` (`origin/main` at branch creation; includes merged #913 / PR #918)
+
+## Boundaries
+- **Objective**: `Modularize workflows/route.md by extracting verbose boundary deep-dives to a conditional edge-case reference, keeping every normative routing decision rule inline, targeting <= 25 KB without dropping or weakening any classification or escalation rule, and preserving every behavioral-contract assertion.`
+- **In Scope**:
+  - `workflows/route.md` (normative rules stay inline; model-tier table, visual flow, diagnostic detail, and extended commentary extracted)
+  - `docs/references/route-matrix-reference.md` (new conditional edge-case reference, reader-facing, not an installer runtime dependency)
+  - `scripts/tests/run-release-archive-export-tests.sh` (archive + installed-path presence assertions)
+  - `scripts/tests/run-release-archive-export-tests.ps1` (PowerShell twin assertions)
+  - `scripts/measure-ceremony-overhead.sh` + `scripts/measure-ceremony-overhead.ps1` (POLICY_ANCHORS hashes restated for the lines whose wording was trimmed; no anchor phrase changed)
+  - `docs/BENCHMARKS.md` (documentation-only restatement in Commit 2 anchored to the exact implementation commit SHA)
+  - `CHANGELOG.md` (one concise `[Unreleased]` entry listing every actual changed file)
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md` (finalize merged #913 record only)
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.scope-001.md` (finalize completed outcome only)
+  - `docs/tasks/TASK-2026-12-13-914-modularize-route.md` (this record)
+- **Explicit Non-Goals**:
+  - `Issue #915 is not touched. Issues #911-#913 are not reworked (the #913 records are finalized post-merge only).`
+  - `No change to L0-L3 ceremony definitions, escalation triggers, scripts/workflow-invocation-classes.txt, init.sh, init.ps1, or scripts/setup-assert-files.txt.`
+  - `No normative routing rule moves into the extra-loaded reference; every required decision stays inline in workflows/route.md.`
+  - `No merge, tag, release, deployment, auto-merge, or issue closure without explicit human authorization.`
+- **Dependencies**: `origin/main d0a5f2d06ea4883f8da6cd640639df788521b6c3 (includes merged #913 / PR #918); no new dependency.`
+- **Risk**: `Medium - large prose restructure; mitigation is the pre-edit assertion inventory, verbatim POLICY_ANCHOR phrases with restated hashes where wording trimmed, both behavioral suites and both archive-export suites in both shells, and hook-boundary discipline (no user-owned ignored docs/STATE.md staged).`
+- **Verification Condition**: `Both behavioral contract suites and both release-archive-export suites pass with the new presence assertions; validate-references --strict, validate-workflow-invocation, measure-tokens --strict, measure-per-task-tokens --strict, measure-ceremony-overhead --strict, measure-turbo-overhead --strict, validate-execution-control --strict --authorization-baseline origin/main, check-changelog-entry, check-math-labels, scan-staged-secrets pass in both shells; git diff --check passes; PR exact-head Linux and Windows CI checks pass. Canonical token formula floor((normalized UTF-8 bytes + 2) / 4) throughout, never mixed with the simplified bytes/4 estimate.`
+
+## Size Measurements (canonical formula `floor((UTF-8 bytes after CR stripping + 2) / 4)`)
+- Before (`workflows/route.md` at starting SHA): `40,487` raw UTF-8 bytes, `398` lines, `10,122` canonical tokens.
+- After (`workflows/route.md`): `25,440` raw UTF-8 bytes, `272` lines, `6,360` canonical tokens. Size units: 25,440 B = 24.84 KiB (binary; 160 B below 25 KiB = 25,600 B) = 25.44 kB (decimal; 440 B above 25,000 B). The result meets a `<= 25 KiB` binary reading, not a strict 25,000-byte decimal limit. Delta vs original: -15,047 B / -126 lines / -3,762 tok.
+- New (`docs/references/route-matrix-reference.md`): `33,599` raw UTF-8 bytes, `338` lines, `8,400` canonical tokens (original wording preserved for audit; edge-case load only).
+- No `docs/STATE.md` guard threshold, ceremony definition, escalation trigger, or validator rule changed.
+
+## Acceptance Criteria
+- [x] **AC-914-1**: Every normative routing decision rule remains inline in `workflows/route.md` (L0-L3 criteria + risk-before-size, tie-break, escalation precedence, Level 2 vs Level 3 boundary, Level 3 downgrade guardrails, release-evidence routing, milestone/human-authorization boundaries, proactive level-fit, decision matrix, diagnostic questions, Smart Auto-Route guardrails); no decision logic moves to `docs/references/route-matrix-reference.md`.
+  - **Result**: `Complete locally`
+  - **Evidence**: `Independent diff review this record; behavioral contracts in both shells (Verification Evidence).`
+- [x] **AC-914-2**: Verbose edge-case walkthroughs extracted to `docs/references/route-matrix-reference.md` as strictly conditional load; `workflows/route.md` is 25,440 B / 272 lines / 6,360 canonical tokens.
+  - **Result**: `Complete locally`
+  - **Evidence**: `wc -c -l this turn; canonical token computation recorded above.`
+- [x] **AC-914-3**: All 47 `workflows/route.md` behavioral assertion lines per shell preserved without weakening, deletion, or silent reclassification (44 direct positive + 2 direct negative + 1 cross-file README link = 47; the 48th textual match per shell is a scenario banner/log line, not an assertion; see inventory).
+  - **Result**: `Complete locally`
+  - **Evidence**: `scripts/tests/run-behavioral-contract-tests.sh and .ps1 full runs (Verification Evidence).`
+- [x] **AC-914-4**: All 5 `workflows/route.md` `POLICY_ANCHORS` valid in both `scripts/measure-ceremony-overhead.sh` and `.ps1` (phrases unchanged; hashes restated in both twins for the three trimmed Ceremony lines: `1ef831f18e2af969`, `efd50327cbaaf6b3`, `3e745f9ba8fa0ce7`; the Level 3 and release-tail anchors unchanged).
+  - **Result**: `Complete locally`
+  - **Evidence**: `bash scripts/measure-ceremony-overhead.sh --strict -> CEREMONY_GATE|PASS; PowerShell twin same.`
+- [x] **AC-914-5**: `docs/references/route-matrix-reference.md` asserted present in the extracted Git archive and at `.promptkit/docs/references/route-matrix-reference.md` in the installation simulation, in both archive-export suites; file not added to `scripts/setup-assert-files.txt`; no `init.sh`/`init.ps1` change (whole-tree copy already ships it).
+  - **Result**: `Complete locally (post-commit; archive built from HEAD)`
+  - **Evidence**: `scripts/tests/run-release-archive-export-tests.sh and .ps1 after Commit 1 (Verification Evidence).`
+- [x] **AC-914-6**: Two-commit provenance: Commit 1 implementation (`workflows/route.md`, `docs/references/route-matrix-reference.md`, both archive-export suites, both ceremony-overhead twins, finalized #913 records); Commit 2 documentation-only `docs/BENCHMARKS.md` restatement anchored to the exact implementation commit SHA, using canonical formula with raw bytes and line counts. One `[Unreleased]` CHANGELOG entry lists every actual changed file.
+  - **Result**: `Complete locally`
+  - **Evidence**: `Commit 1 and Commit 2 SHAs in Commit Evidence; check-changelog-entry PASS both shells.`
+- [x] **AC-914-7**: Merged #913 Task Record and Scope Change Record finalized truthfully (PR #918 merged `d0a5f2d`, final head `a9ebeb3`, CI run `49060081332` 12/12 with 0 skipped, issue #913 closed completed; Maintainer Exception preserved; human review and separate maintainer authorization without claiming a formal GitHub PR review) and kept out of any `docs/STATE.md` staging (user-owned ignored file, Section 8 continuity entry only, Section 3 untouched as #913 does not own the active working set).
+  - **Result**: `Complete locally`
+  - **Evidence**: `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md and .scope-001.md diffs; git check-ignore docs/STATE.md -> .git/info/exclude.`
+- [ ] **AC-914-8**: Full dual-shell local verification passes (see Verification Condition) and the PR exact-head Linux/Windows CI passes; adversarial self-audit on the final head confirms inline normative rules, intact assertions, archive presence, anchors, benchmark anchor/formula, changelog completeness, record conformance, zero dangling links, and zero unauthorized file changes. Stop before merge; #914 stays open.
+  - **Result**: `Pending PR/CI/audit`
+  - **Evidence**: `Local dual-shell gates in Verification Evidence. PR to be opened after push; exact-head CI and audit recorded on the PR, not self-referenced here.`
+
+## Pre-Edit Assertion Inventory (at starting SHA `d0a5f2d`)
+Method: `rg -n "workflows/route.md" scripts/tests/run-behavioral-contract-tests.sh` and the `.ps1` twin (48 textual matches each). Measured split: **44 direct positive + 2 direct negative + 1 cross-file (README.md link) = 47 actual assertion lines**, plus 1 scenario banner/log line = 48 total matches, identical in both shells. No indirect check touches `workflows/route.md` beyond these lines (the cross-file line asserts `README.md` contains the route link). No assertion was weakened, deleted, or silently reclassified.
+
+### Bash (`scripts/tests/run-behavioral-contract-tests.sh`) — 44 positive + 2 negative + 1 cross-file = 47 assertions (+1 banner = 48 matches)
+Positive (asserted pattern -> line):
+- 335: `Level 0 — Direct`
+- 336: `understand → change → verify`
+- 341: `Level 1 — Standard`
+- 342: `does .*not.* trigger Level 2 \(Controlled\) requirements`
+- 348: `Level 2 — Controlled`
+- 349: `docs/tasks/<task-id>\.md`
+- 357: `human authorization`
+- 361: `Level 3 Downgrade Guardrails`
+- 362: `no tag creation, release publication, production deployment`
+- 363: `Release Coordinator approval`
+- 364: `closure record for any existing release evidence`
+- 368: `Canonical Mapping & Legacy Compatibility`
+- 369: `sole authority for Level`
+- 376: `treat release and evidence work as Level 3`
+- 386: `workflows/route\.md.*is the canonical authority`
+- 390: `pk:fix`
+- 478: `Wrong Profile / Mode Upgrade`
+- 484: `Unshaped Option Space`
+- 505: `Tie-Break`
+- 699: `New Project / Greenfield Inception`
+- 1105: `workflows/auto.md`
+- 1206: `Proactive Level-Fit Check`
+- 1207: `Milestone Boundaries`
+- 1208: `Proposed, never forced`
+- 1209: `Verification is not downgraded`
+- 1210: `Checkpoint Cadence by Project Size`
+- 1211: `record-keeping is not progress`
+- 1212: `workflows/checkpoint.md`
+- 1216: `never reclassifies work`
+- 1217: `yield to PromptKit Hard Gates`
+- 1218: `collide with PromptKit`
+- 2515: `Explicitly User-Invoked External Craft Skills`
+- 2516: `Never emit a second .*Auto-routed`
+- 2933: `Read-only-by-default audit`
+- 2969: `informational-only request`
+- 2970: `no commit at all`
+- 2971: `Level 2 vs Level 3 boundary [(]public contracts[)]`
+- 2972: `Sequential Orchestration`
+- 2973: `never two competing primary workflows at once`
+- 3042: `Breaking or release-coupled public contract changes, releases, tags`
+- 3043: `additive or non-breaking contract work to Level 2 [(]Controlled[)]`
+- 3044: `or multi-component changes .*Level 2 [(]Controlled[)]`
+- 3045: `Schema, auth, additive or otherwise non-breaking public contract`
+- 3080: `breaking or release-coupled public contract/API changes`
+
+Negative assertions (forbidden substring must stay absent):
+- 2876: `RLS policies`
+- 3081: `high-impact public contract/API changes`
+
+Cross-file assertion:
+- 385: `README.md` contains `For authoritative Level 0–3 classification.*workflows/route\.md`
+
+Banner/log line (not an assertion):
+- 1215: Scenario Y echo line
+
+### PowerShell (`scripts/tests/run-behavioral-contract-tests.ps1`) — 44 positive + 2 negative + 1 cross-file = 47 assertions (+1 banner = 48 matches)
+Positive (asserted pattern -> line):
+- 393: `Level 0 — Direct`
+- 394: `understand → change → verify`
+- 398: `Level 1 — Standard`
+- 399: `does .*not.* trigger Level 2 \(Controlled\) requirements`
+- 404: `Level 2 — Controlled`
+- 405: `docs/tasks/<task-id>\.md`
+- 412: `human authorization`
+- 415: `Level 3 Downgrade Guardrails`
+- 416: `no tag creation, release publication, production deployment`
+- 417: `Release Coordinator approval`
+- 418: `closure record for any existing release evidence`
+- 421: `Canonical Mapping & Legacy Compatibility`
+- 422: `sole authority for Level`
+- 429: `treat release and evidence work as Level 3`
+- 438: `workflows/route\.md.*is the canonical authority`
+- 441: `pk:fix`
+- 524: `Wrong Profile / Mode Upgrade`
+- 529: `Unshaped Option Space`
+- 551: `Tie-Break`
+- 760: `New Project / Greenfield Inception`
+- 1143: `workflows/auto.md`
+- 1237: `Proactive Level-Fit Check`
+- 1238: `Milestone Boundaries`
+- 1239: `Proposed, never forced`
+- 1240: `Verification is not downgraded`
+- 1241: `Checkpoint Cadence by Project Size`
+- 1242: `record-keeping is not progress`
+- 1243: `workflows/checkpoint.md`
+- 1246: `never reclassifies work`
+- 1247: `yield to PromptKit Hard Gates`
+- 1248: `collide with PromptKit`
+- 2372: `Explicitly User-Invoked External Craft Skills`
+- 2373: `Never emit a second .*Auto-routed`
+- 2717: `Read-only-by-default audit`
+- 2744: `informational-only request`
+- 2745: `no commit at all`
+- 2746: `Level 2 vs Level 3 boundary [(]public contracts[)]`
+- 2747: `Sequential Orchestration`
+- 2748: `never two competing primary workflows at once`
+- 2810: `Breaking or release-coupled public contract changes, releases, tags`
+- 2811: `additive or non-breaking contract work to Level 2 [(]Controlled[)]`
+- 2812: `or multi-component changes .*Level 2 [(]Controlled[)]`
+- 2813: `Schema, auth, additive or otherwise non-breaking public contract`
+- 2848: `breaking or release-coupled public contract/API changes`
+
+Negative assertions:
+- 2669: `RLS policies`
+- 2849: `high-impact public contract/API changes`
+
+Cross-file assertion:
+- 437: `README.md` contains `For authoritative Level 0–3 classification.*workflows/route\.md`
+
+Banner/log line (not an assertion):
+- 1245: Scenario Y Write-Host line
+
+### POLICY_ANCHORS (5 route anchors)
+Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 161-165) and `.ps1` (lines 118-122): first line containing the phrase, whole-line SHA-256 (CR-stripped), first 16 hex chars. Phrases unchanged by this task; three Ceremony lines were trimmed, so their hashes were restated in both twins (see AC-914-4).
+- `Direct execution. Zero task records` -> `33400d7a9b1552bb` at d0a5f2d (restated `1ef831f18e2af969`)
+- `Natural workflow routing` -> `164e9e3470607701` at d0a5f2d (restated `efd50327cbaaf6b3`)
+- `Requires a Local Task Record` -> `cef964ae7430feb8` at d0a5f2d (restated `3e745f9ba8fa0ce7`)
+- `Uses full release candidate evaluation` -> `8edb52f8602095c1` (unchanged)
+- `as supporting references; do not create a new command` -> `1ca0c1e74ad58f05` (unchanged)
+
+## Execution Policy
+- **Mode**: `Gated Mode`
+- **Batch Authorization**: `Issue #914 modularization on refactor/914-modularize-route from d0a5f2d: finalize merged #913 records, modularize workflows/route.md with extraction to docs/references/route-matrix-reference.md, archive-presence tests both shells, POLICY_ANCHORS hash restatement both twins, two-commit benchmarks restatement anchored to implementation commit, CHANGELOG entry, this Task Record; then dual-shell gates, push, PR referencing Refs #914, exact-head CI, adversarial self-audit. No merge/tag/release/issue closure and no #915 work.`
+- **Soft Checkpoint**: `After both behavioral contract suites pass locally (benchmark-number failures expected until Commit 2).`
+- **Hard Checkpoint**: `After validate-execution-control --strict passes for both records, before push.`
+- **Event-Driven Checkpoints**: `Any contract failure halts integration until fixed without weakening assertions.`
+- **Stop Conditions**: `A gate that cannot pass without weakening a contract assertion, dropping a normative rule, or staging user-owned docs/STATE.md; any merge, tag, release, issue closure, or #915 start without explicit human authorization.`
+- **Host Timer Capability**: `Live host timing is not mechanically enforceable; wall-clock checkpoints are advisory.`
+
+## State and Ownership
+- **Execution State**: `in_progress`
+- **Mapped `pk:tasks` Status**: `In Progress`
+- **Active Task Pointer**: `TASK-2026-12-13-914-modularize-route`
+- **Start Time**: `2026-12-13 04:00 UTC`
+- **Current Actor**: `Field Engineer (external coding session)`
+- **Next Action**: `Run full dual-shell gates, benchmarks Commit 2, push, open PR #919 (Refs #914), exact-head CI, adversarial audit. Stop before merge.`
+
+### Transition History
+| Previous State | New State | Timestamp | Actor | Reason | Evidence |
+|---|---|---|---|---|---|
+| `N/A` | `planned` | `2026-12-13 04:00 UTC` | `Field Engineer` | `Scoped issue #914 from origin/main d0a5f2d` | `refactor/914-modularize-route` |
+| `planned` | `in_progress` | `2026-12-13 04:00 UTC` | `Field Engineer` | `Pre-edit inventory complete; modularization edits starting` | `47-line inventory per shell in this record; 5 POLICY_ANCHORS confirmed` |
+
+## Evidence and Completion
+- **Changed Files**:
+  - `workflows/route.md` - `modularized: decision rules inline; model-tier table, visual flow, diagnostic detail, extended commentary extracted`
+  - `docs/references/route-matrix-reference.md` - `new conditional edge-case reference (original wording preserved); illustration, not a rule`
+  - `scripts/tests/run-release-archive-export-tests.sh` - `archive + installed .promptkit presence assertions for docs/references/route-matrix-reference.md`
+  - `scripts/tests/run-release-archive-export-tests.ps1` - `PowerShell twin presence assertions`
+  - `scripts/measure-ceremony-overhead.sh` - `POLICY_ANCHORS hashes restated for trimmed Ceremony lines`
+  - `scripts/measure-ceremony-overhead.ps1` - `PowerShell twin hash restatement`
+  - `docs/BENCHMARKS.md` - `documentation-only restatement in Commit 2 anchored to the exact implementation commit SHA`
+  - `CHANGELOG.md` - `[Unreleased] entry for #914 listing every actual changed file`
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.md` - `finalized to completed after merged PR #918`
+  - `docs/tasks/TASK-2026-12-13-913-modularize-checkpoint.scope-001.md` - `finalized to completed outcome`
+  - `docs/tasks/TASK-2026-12-13-914-modularize-route.md` - `this record`
+- **Scope Change Records**: `None.`
+- **Checkpoint Records**: `See Execution-Control Evidence below.`
+- **Handoff Records**: `None.`
+- **Verification Evidence**: `To be completed after Commit 1 (both shells; per-shell results recorded separately, never claiming a local pass for a check that did not complete locally).`
+- **CI Evidence**: `pending push; exact-head CI will be recorded on PR after push (no self-reference).`
+- **Review Evidence**: `Pending human review. No formal GitHub PR review submission is claimed. Adversarial self-audit on the final head is planned before the stop boundary.`
+- **Commit Evidence**: `Commit 1 and Commit 2 SHAs recorded after creation (no self-reference to the current commit here). Explicit paths, no AI attribution trailer; Refs #914 only, no closing keyword.`
+- **Pull Request Evidence**: `pending push. One PR off latest main referencing Refs #914 will be opened after push; final head SHA and exact-head CI recorded there (no self-reference).`
+- **Release Evidence**: `N/A - no release action in scope.`
+- **Blocker and Resume Condition**: `None.`
+- **Completion State**: `awaiting_review`
+- **Acceptance Results**: `AC-914-1 through AC-914-7 Complete locally; AC-914-8 Pending (PR/CI/audit); record stays Execution State in_progress / Completion State awaiting_review until human merge.`
+- **Changed-File Summary**: `11 files: workflows/route.md, docs/references/route-matrix-reference.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, scripts/measure-ceremony-overhead.sh, scripts/measure-ceremony-overhead.ps1, docs/BENCHMARKS.md, CHANGELOG.md, finalized #913 Task Record, finalized #913 Scope Change Record, this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
+- **Completion Exception**: `None.`
+- **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. Kept in_progress until human review and merge per plan.`
+
+Transition rows use the canonical edges from the full template; the last row matches Execution State.

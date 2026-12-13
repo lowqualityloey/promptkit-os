@@ -63,6 +63,11 @@ if [ -f "$KIT/docs/references/checkpoint-examples.md" ]; then
 else
     fail "consumer path missing from the archive: docs/references/checkpoint-examples.md"
 fi
+if [ -f "$KIT/docs/references/route-matrix-reference.md" ]; then
+    pass "consumer path retained: docs/references/route-matrix-reference.md"
+else
+    fail "consumer path missing from the archive: docs/references/route-matrix-reference.md"
+fi
 
 TRACKED=$(git -C "$REPO_ROOT" ls-tree -r --name-only HEAD | wc -l | tr -d ' ')
 EXTRACTED=$(find "$KIT" -type f | wc -l | tr -d ' ')
@@ -113,6 +118,11 @@ if [ -f "$PROJECT/.promptkit/docs/references/checkpoint-examples.md" ]; then
     pass "installed path retained: .promptkit/docs/references/checkpoint-examples.md"
 else
     fail "installed path missing: .promptkit/docs/references/checkpoint-examples.md"
+fi
+if [ -f "$PROJECT/.promptkit/docs/references/route-matrix-reference.md" ]; then
+    pass "installed path retained: .promptkit/docs/references/route-matrix-reference.md"
+else
+    fail "installed path missing: .promptkit/docs/references/route-matrix-reference.md"
 fi
 if ( cd "$PROJECT" && PROMPTKIT_NO_INTERACTIVE=1 bash .promptkit/init.sh --host=agents --balanced </dev/null >"$TEMP_ROOT/init.log" 2>&1 ); then
     pass 'init.sh installed the extracted archive'
