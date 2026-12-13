@@ -94,15 +94,11 @@ The 4-level model refines the legacy classes (detail stays in the level sections
 ### Level Decision, Escalation, Upgrade, and Downgrade Rules
 
 1. **How an Agent Decides Which Level Applies**:
-
-1. **How an Agent Decides Which Level Applies**:
    - Risk indicators: schema changes, auth/security logic, public API contract changes, multi-component scope, release/tagging.
    - No risk indicators + trivial/informational → **Level 0 (Direct)**.
    - Localized bug fix or small single-component feature → **Level 1 (Standard)**.
    - Schema, auth, additive or otherwise non-breaking public contract, or multi-component changes → **Level 2 (Controlled)**.
    - Breaking or release-coupled public contract changes, releases, tags, publication, or production deployment → **Level 3 (Release-Critical)**.
-
-2. **Task Escalation / Upgrade**:
 
 2. **Task Escalation / Upgrade**: If Level 0/1 work expands to persistent data, authorization, public contracts, or multiple components, escalate before further code: additive or non-breaking contract work to Level 2 (Controlled); breaking/release-coupled (and any release action) to Level 3 (Release-Critical). Announce: `[PromptKit OS: Escalating to Level 2 (Controlled) due to schema/auth impact]`.
 
@@ -115,15 +111,12 @@ The 4-level model refines the legacy classes (detail stays in the level sections
 4c. **Hierarchical Workflow Composition (Primary vs. Supporting)**:
 To eliminate cognitive confusion, duplicate context loads, and conflicting instructions when a task touches multiple domains (e.g., implementing a feature while modifying database schemas and writing tests):
 
-Exactly **one** primary lifecycle workflow owns the active turn. Other domains are **Supporting Checks** under it (data-safety, quality-gate, auth invariants as applicable), never competing primaries. `pk:auto`**Sequential Orchestration**:  runs stages sequentially (classify → plan → implement → verify → hand off), never two competing primary workflows at once. Declare `Primary: <workflow>` and `Supporting Checks: [...]`. Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
+Exactly **one** primary lifecycle workflow owns the active turn. Other domains are **Supporting Checks** under it (data-safety, quality-gate, auth invariants as applicable), never competing primaries. `pk:auto` **Sequential Orchestration**: runs stages sequentially (classify → plan → implement → verify → hand off), never two competing primary workflows at once. Declare `Primary: <workflow>` and `Supporting Checks: [...]`. Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
 
 4d. **JIT Stack Playbook Discovery & Injection**:
-To prevent framework bloat while providing deep architectural invariants, the router checks `PROMPTKIT.md` for active stack playbooks:
-- **Repository Manifest Signals**: Candidate manifests (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `render.yaml`) map to bounded playbooks in `docs/stacks/`.
+**Repository Manifest Signals** (router checks `PROMPTKIT.md` for active stack playbooks): Candidate manifests (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `render.yaml`) map to bounded playbooks in `docs/stacks/`.
 
 To prevent framework bloat, load only stack playbooks declared in `PROMPTKIT.md` (`docs/stacks/`); exclude unrelated playbooks. Precedence: Local Project Profile > Explicitly User-Invoked External Craft Skills > PromptKit Stack Playbooks > Ambient Host Skills. Invocation never reclassifies work; skill process instructions yield to PromptKit Hard Gates; avoid `pk-*` host-skill names (they collide with PromptKit triggers). Full detail: [`docs/references/route-matrix-reference.md`](../docs/references/route-matrix-reference.md).
-
-5. **Proactive Level-Fit Check (Milestone Boundaries)**:
 
 5. **Proactive Level-Fit Check (Milestone Boundaries)**: At each milestone start, re-check level fit instead of inheriting the prior level. Level-1 fit: single component, no schema/data migration, no auth/permission change, no public/breaking contract change, no new dependency surface. Downgrades are **Proposed, never forced** (announce rationale; silence is not confirmation). **Verification is not downgraded** — the Evidence-Gated Verification Matrix applies at every level. Schema/auth/multi-component/contract work keeps its level.
 
