@@ -65,6 +65,11 @@ try {
     } else {
         Fail "consumer path missing from the archive: docs/references/route-matrix-reference.md"
     }
+    if (Test-Path -LiteralPath (Join-Path $Kit "docs/references/design-system-reference.md") -PathType Leaf) {
+        Pass "consumer path retained: docs/references/design-system-reference.md"
+    } else {
+        Fail "consumer path missing from the archive: docs/references/design-system-reference.md"
+    }
 
     $Tracked = @(& git -C $RepoRoot ls-tree -r --name-only HEAD).Count
     $Extracted = @(Get-ChildItem -LiteralPath $Kit -Force -Recurse -File).Count
@@ -106,6 +111,11 @@ try {
         Pass "installed path retained: .promptkit/docs/references/route-matrix-reference.md"
     } else {
         Fail "installed path missing: .promptkit/docs/references/route-matrix-reference.md"
+    }
+    if (Test-Path -LiteralPath (Join-Path $Project ".promptkit/docs/references/design-system-reference.md") -PathType Leaf) {
+        Pass "installed path retained: .promptkit/docs/references/design-system-reference.md"
+    } else {
+        Fail "installed path missing: .promptkit/docs/references/design-system-reference.md"
     }
     $env:PROMPTKIT_NO_INTERACTIVE = "1"
     $InitLog = Join-Path $TempRoot "init.log"
