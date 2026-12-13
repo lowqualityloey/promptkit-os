@@ -21,6 +21,7 @@
   - `docs/references/route-matrix-reference.md` (new conditional edge-case reference, reader-facing, not an installer runtime dependency)
   - `scripts/tests/run-release-archive-export-tests.sh` (archive + installed-path presence assertions)
   - `scripts/tests/run-release-archive-export-tests.ps1` (PowerShell twin assertions)
+  - `scripts/tests/run-reference-link-tests.sh` + `scripts/tests/run-reference-link-tests.ps1` (fixture stub so the link-resolution harness resolves the new reference link)
   - `scripts/measure-ceremony-overhead.sh` + `scripts/measure-ceremony-overhead.ps1` (POLICY_ANCHORS hashes restated for the lines whose wording was trimmed; no anchor phrase changed)
   - `docs/BENCHMARKS.md` (documentation-only restatement in Commit 2 anchored to the exact implementation commit SHA)
   - `CHANGELOG.md` (one concise `[Unreleased]` entry listing every actual changed file)
@@ -221,7 +222,9 @@ Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 161-165) and `.p
   - `workflows/route.md` - `modularized: decision rules inline; model-tier table, visual flow, diagnostic detail, extended commentary extracted`
   - `docs/references/route-matrix-reference.md` - `new conditional edge-case reference (original wording preserved); illustration, not a rule`
   - `scripts/tests/run-release-archive-export-tests.sh` - `archive + installed .promptkit presence assertions for docs/references/route-matrix-reference.md`
+  - `scripts/tests/run-reference-link-tests.sh` - `fixture stub for docs/references/route-matrix-reference.md (link-resolution harness)`
   - `scripts/tests/run-release-archive-export-tests.ps1` - `PowerShell twin presence assertions`
+  - `scripts/tests/run-reference-link-tests.ps1` - `PowerShell twin fixture stub for docs/references/route-matrix-reference.md`
   - `scripts/measure-ceremony-overhead.sh` - `POLICY_ANCHORS hashes restated for trimmed Ceremony lines`
   - `scripts/measure-ceremony-overhead.ps1` - `PowerShell twin hash restatement`
   - `docs/BENCHMARKS.md` - `documentation-only restatement in Commit 2 anchored to the exact implementation commit SHA`
@@ -241,7 +244,7 @@ Mechanism in both `scripts/measure-ceremony-overhead.sh` (lines 161-165) and `.p
 - **Blocker and Resume Condition**: `None.`
 - **Completion State**: `awaiting_review`
 - **Acceptance Results**: `AC-914-1 through AC-914-7 Complete locally; AC-914-8 Pending (PR/CI/audit); record stays Execution State in_progress / Completion State awaiting_review until human merge.`
-- **Changed-File Summary**: `11 files: workflows/route.md, docs/references/route-matrix-reference.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, scripts/measure-ceremony-overhead.sh, scripts/measure-ceremony-overhead.ps1, docs/BENCHMARKS.md, CHANGELOG.md, finalized #913 Task Record, finalized #913 Scope Change Record, this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
+- **Changed-File Summary**: `13 files: workflows/route.md, docs/references/route-matrix-reference.md, scripts/tests/run-release-archive-export-tests.sh, scripts/tests/run-release-archive-export-tests.ps1, scripts/tests/run-reference-link-tests.sh, scripts/tests/run-reference-link-tests.ps1, scripts/measure-ceremony-overhead.sh, scripts/measure-ceremony-overhead.ps1, docs/BENCHMARKS.md, CHANGELOG.md, finalized #913 Task Record, finalized #913 Scope Change Record, this Task Record. No init, template, protocol, validator, setup-assert, or STATE-guard file changed; docs/STATE.md (user-owned, ignored) is never staged.`
 - **Completion Exception**: `None.`
 - **Completion Decision and Timestamp**: `awaiting_review; Field Engineer; 2026-12-13. Kept in_progress until human review and merge per plan.`
 
