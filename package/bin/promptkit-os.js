@@ -558,9 +558,164 @@ function kitTargetKind(kitDir, root) {
   return "directory";
 }
 
-function projectRootFrom(args) {
+function normalizeWinPathForCompare(p) {
+  const s = String(p || "").trim().replace(/\//g, "\\");
+  if (/^[A-Za-z]:\\*$/.test(s)) return `${s[0].toLowerCase()}:\\`;
+  return s.replace(/\\+$/, "").toLowerCase();
+}
+
+function isWindowsSystemRoot(dir, env = process.env) {
+  const target = normalizeWinPathForCompare(dir);
+  if (!target) return false;
+  const candidates = [env && env.SystemRoot, env && env.WINDIR, "C:\\Windows"]
+    .filter((v) => typeof v === "string" && v.trim().length > 0)
+    .map(normalizeWinPathForCompare);
+  return candidates.includes(target);
+}
+
+function isFullyQualifiedWindowsPath(arg) {
+  if (typeof arg !== "string" || !arg) return false;
+  if (/^[A-Za-z]:[\\/]/.test(arg)) return true;
+  if (/^(?:\\\\|\/\/)[^\\/\r\n]+[\\/][^\\/\r\n]+/.test(arg)) return true;
+  return false;
+}
+
+function classifyInitCwd(rawInitCwd, statFn = fs.statSync) {
+  if (typeof rawInitCwd !== "string" || !rawInitCwd.trim()) {
+    return { kind: "absent", raw: null };
+  }
+  const trimmed = rawInitCwd.trim();
+  if (!trimmed.startsWith("\\\\") && !trimmed.startsWith("//")) {
+    return { kind: "non_unc", raw: trimmed };
+  }
+  const winForm = trimmed.replace(/\//g, "\\");
+  if (!/^\\\\[^\\]+\\[^\\]+/.test(winForm)) {
+    return { kind: "malformed_unc", raw: trimmed };
+  }
+  try {
+    const st = statFn(trimmed);
+    if (st && typeof st.isDirectory === "function" && st.isDirectory()) {
+      return { kind: "unc_dir", raw: trimmed };
+    }
+    return { kind: "unc_non_dir", raw: trimmed };
+  } catch (err) {
+    const code = err && err.code ? err.code : "ERROR";
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return { kind: "missing_unc", raw: trimmed, code };
+    }
+    return { kind: "inaccessible_unc", raw: trimmed, code };
+  }
+}
+
+function formatSystemRootRefusal({ version, modeFlags = [], forwardedFlags = [], rawPositional, cwd, initCwdInfo }) {
+  const flagsAll = [...modeFlags, ...forwardedFlags];
+  const wslCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "<wsl-linux-project-path>"], "sh");
+  const absLocalCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "C:\\path\\to\\project"], "pwsh");
+  const lines = [];
+
+  if (rawPositional) {
+    lines.push(
+      `refusing to resolve relative or drive-relative path '${rawPositional}' under Windows system directory (${cwd}).`
+    );
+    lines.push(
+      "            Pass a fully qualified absolute project path (e.g. C:\\path\\to\\project or \\\\server\\share\\project), or cd into the project directory first."
+    );
+  } else {
+    lines.push(
+      `refusing unsafe implicit installation/update in Windows system directory (${cwd}) with no explicit project root.`
+    );
+  }
+
+  if (initCwdInfo && initCwdInfo.kind === "unc_dir") {
+    const pwshPositionalCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, initCwdInfo.raw], "pwsh");
+    lines.push(
+      `            INIT_CWD (${initCwdInfo.raw}) points to an existing UNC directory, which is consistent with cmd.exe's UNC working-directory fallback (cmd.exe cannot use a UNC cwd and resets child processes to ${cwd}).`
+    );
+    lines.push(
+      "            INIT_CWD is shown for diagnostic context only and is never adopted automatically."
+    );
+    lines.push("            Use one of these paths instead (nothing was modified):");
+    lines.push(`              1) For a WSL2/Linux share (recommended), run via native WSL/Linux Node.js & npm: ${wslCmd}`);
+    lines.push(
+      `              2) Or pass an explicit fully qualified project root (note: PowerShell init.ps1 on UNC shares remains subject to #925 execution-policy preflight): ${pwshPositionalCmd}`
+    );
+    lines.push(`              3) Or target a local directory path: ${absLocalCmd}`);
+    return lines.join("\n");
+  }
+
+  if (initCwdInfo && initCwdInfo.kind === "unc_non_dir") {
+    lines.push(`            Diagnostic: INIT_CWD (${initCwdInfo.raw}) is a UNC path, but not a directory (diagnostic only; not adopted).`);
+  } else if (initCwdInfo && initCwdInfo.kind === "missing_unc") {
+    lines.push(`            Diagnostic: INIT_CWD (${initCwdInfo.raw}) points to a nonexistent UNC path (${initCwdInfo.code}; diagnostic only; not adopted).`);
+  } else if (initCwdInfo && initCwdInfo.kind === "inaccessible_unc") {
+    lines.push(`            Diagnostic: INIT_CWD (${initCwdInfo.raw}) is an inaccessible UNC path (${initCwdInfo.code}; diagnostic only; not adopted).`);
+  } else if (initCwdInfo && initCwdInfo.kind === "malformed_unc") {
+    lines.push(`            Diagnostic: INIT_CWD (${initCwdInfo.raw}) is a malformed UNC path (diagnostic only; not adopted).`);
+  } else {
+    lines.push(
+      `            If you ran from a UNC share (e.g. \\\\wsl.localhost\\...), Windows cmd.exe/npx.cmd falls back to ${cwd} before Node/npm starts and can lose the original path.`
+    );
+  }
+
+  lines.push("            Use one of these options (nothing was fetched or modified):");
+  lines.push(`              1) Pass a fully qualified project root: ${absLocalCmd}`);
+  lines.push(`              2) Or for a WSL2/Linux share, run via native WSL/Linux Node.js & npm: ${wslCmd}`);
+  lines.push("              3) Or open a local project directory before running npx promptkit-os");
+  return lines.join("\n");
+}
+
+function resolveProjectRoot(args, options = {}) {
+  const platform = options.platform || process.platform;
+  const cwd = options.cwd !== undefined ? options.cwd : process.cwd();
+  const env = options.env || process.env;
+  const statFn = options.statSync || fs.statSync;
+  const pathImpl = options.path || (platform === "win32" ? path.win32 : path);
+  const version = options.version || PKG.version;
+  const modeFlags = options.modeFlags || [];
+  const forwardedFlags = options.forwardedFlags || args.filter((a) => a.startsWith("-"));
   const positional = args.filter((a) => !a.startsWith("-"));
-  return path.resolve(positional[0] || process.cwd());
+  const hasPositional = positional.length > 0;
+  const rawPositional = hasPositional ? positional[0] : null;
+
+  if (platform === "win32" && isWindowsSystemRoot(cwd, env)) {
+    if (hasPositional && isFullyQualifiedWindowsPath(rawPositional)) {
+      return {
+        ok: true,
+        root: pathImpl.resolve(cwd, rawPositional),
+        usedPositional: true,
+        fromSystemRoot: true,
+        initCwdInfo: null,
+      };
+    }
+    const initCwdInfo = classifyInitCwd(env.INIT_CWD, statFn);
+    return {
+      ok: false,
+      reason: hasPositional ? "relative_under_system_root" : "implicit_system_root",
+      initCwdInfo,
+      message: formatSystemRootRefusal({
+        version,
+        modeFlags,
+        forwardedFlags,
+        rawPositional,
+        cwd,
+        initCwdInfo,
+      }),
+    };
+  }
+
+  return {
+    ok: true,
+    root: hasPositional ? pathImpl.resolve(cwd, rawPositional) : pathImpl.resolve(cwd),
+    usedPositional: hasPositional,
+    fromSystemRoot: false,
+    initCwdInfo: null,
+  };
+}
+
+function projectRootFrom(args) {
+  const res = resolveProjectRoot(args);
+  if (!res.ok) die(res.message);
+  return res.root;
 }
 
 function normalizedDigest(digest, version) {
@@ -853,7 +1008,15 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     die("--update and --force are mutually exclusive — --update replaces a courier install with the release tarball; --force overlays an existing tree without removing stale files");
   }
 
-  const root = projectRootFrom(args);
+  const forwardedFlagArgs = args.filter((a) => a.startsWith("-"));
+  const modeCourierFlag = update ? ["--update"] : (force ? ["--force"] : []);
+  const rootResolution = resolveProjectRoot(args, {
+    version,
+    modeFlags: modeCourierFlag,
+    forwardedFlags: forwardedFlagArgs,
+  });
+  if (!rootResolution.ok) die(rootResolution.message);
+  const root = rootResolution.root;
   if (!fs.existsSync(root)) die(`project root not found: ${root}`);
 
   const url = `https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz`;
@@ -877,8 +1040,6 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     die(`failed to create transaction status file before modifying ${KIT_DIR}/: ${err && err.message ? err.message : String(err)}`);
   }
 
-  const forwardedFlagArgs = args.filter((a) => a.startsWith("-"));
-  const modeCourierFlag = update ? ["--update"] : (force ? ["--force"] : []);
   const retryCourierArgv = ["npx", `promptkit-os@${version}`, ...modeCourierFlag, ...forwardedFlagArgs, root];
   const retryShellKind = process.platform === "win32" ? "pwsh" : "sh";
   const shDirectCmd = formatShellCommand(["bash", path.join(kitDir, "init.sh"), ...forwardedFlagArgs, root, `--engine-version=v${version}`], "sh");
@@ -1049,5 +1210,9 @@ if (require.main === module) {
     formatShellCommand,
     quoteShArg,
     quotePwshArg,
+    isWindowsSystemRoot,
+    isFullyQualifiedWindowsPath,
+    classifyInitCwd,
+    resolveProjectRoot,
   };
 }

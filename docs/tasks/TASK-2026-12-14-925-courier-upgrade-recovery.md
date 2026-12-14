@@ -59,18 +59,19 @@
 - **Host Timer Capability**: `Live host timing and forced termination are unavailable inside the kit; commands use host harness timeouts.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-14-925-courier-upgrade-recovery`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-14 03:25 UTC`
 - **Current Actor**: `Antigravity`
-- **Next Action**: `Push Commit 3 to PR #928, verify fresh exact-head CI (12/12, 0 skipped), run a fresh independent adversarial final-head review, update PR #928 description with final head, CI run ID, and review distinction, and stop for human review and separate merge authorization (do not merge, close #925, tag, publish, or start #924/#927/#926).`
+- **Next Action**: `None — PR #928 merged at bc4b2747b2a2170bdd3b63e52a177381e6241ce4 and Issue #925 closed completed; mandatory .github/workflows/release-npm.yml (dry_run=true) gate remains required before the next release.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-14 03:25 UTC` | `Antigravity` | `Created after @lowqualityloey authorized PR 1 (#925) under Level 2 (Controlled)` | `origin/main @ 375fc9a; issue #925 comment 7686457266` |
-| `planned` | `in_progress` | `2026-12-14 03:26 UTC` | `Antigravity` | `Implemented Commit 1-2 (#925 core, audit fixes) and Commit 3 targeted fixes after retrospective scope approval (2026-12-14 05:03 UTC)` | `Commit 1 a2c191d (CI 49208719874 12/12), Commit 2 19941cf (CI 49212343457 12/12), PR #928, scope-001, 44 courier fixtures, Test 41a-f` |
+| `planned` | `in_progress` | `2026-12-14 03:26 UTC` | `Antigravity` | `Implemented Commit 1-2 (#925 core, audit fixes) and Commit 3 targeted fixes after retrospective scope approval (2026-12-14 05:03 UTC)` | `Commit 1 a2c191d (CI 49208719874 12/12), Commit 2 19941cf (CI 49212343457 12/12), Commit 3 e1bd189, PR #928, scope-001` |
+| `in_progress` | `completed` | `2026-12-14 05:48 UTC` | `Antigravity` | `PR #928 merged via --merge on maintainer merge authorization; Issue #925 closed completed` | `Merge commit bc4b2747b2a2170bdd3b63e52a177381e6241ce4; CI 49218772569 (12/12); final audit 7c470978 PASS` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -89,16 +90,16 @@
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
 - **Verification Evidence**: `Dual-shell local verification passed on Commit 3 tree: run-courier-integrity-pin-fixtures.sh (44/44 executable courier fixtures + #925 unit/preflight/handshake/spawn-error/recursive-backup/failedSlot-collision/quoting/restore/cleanup fault-injection assertions PASS in native-LF WSL clone), run-init-safety-tests.sh (PASS in native-LF WSL clone including Test 41a-f and manifest coverage guard for init.sh/init.ps1), run-init-safety-tests.ps1 (PASS in pwsh 7.7.1 with Git Bash on PATH including Test 41a-f and Test 36p), run-behavioral-contract-tests.sh (1235/0 PASS in native-LF WSL clone), run-behavioral-contract-tests.ps1 (1234/0 PASS), run-release-archive-export-tests.{sh,ps1} (39/0 PASS both shells), validate-references.{sh,ps1} --strict . (PASS), validate-workflow-invocation.{sh,ps1} (PASS, 26 rows), validate-execution-control.{sh,ps1} --strict --authorization-baseline origin/main (PASS), check-math-labels.{sh,ps1} (PASS), measure-tokens.{sh,ps1} --strict (BALANCED 2369/2425 PASS, LITE 1424/1450 PASS), measure-per-task-tokens.{sh,ps1} --strict (PASS), measure-ceremony-overhead.{sh,ps1} --strict (PASS), measure-turbo-overhead.{sh,ps1} --strict (PASS), check-changelog-entry.{sh,ps1} (PASS), scan-staged-secrets.{sh,ps1} (PASS on staged diff), node --check package/bin/promptkit-os.js (0), bash -n init.sh (0), pwsh AST parse init.ps1 and run-init-safety-tests.ps1 (0 errors), and git diff --check (clean).`
-- **CI Evidence**: `Commit 1 (a2c191d5bcc1571ed44ed2cfecf6b22963209be4): exact-head CI run 49208719874 (12/12 passed, 0 skipped). Commit 2 (19941cf7b05ea29cb363e12cadc44bcf88297675): exact-head CI run 49212343457 (12/12 passed, 0 skipped). Commit 3 fresh exact-head CI run and final-head audit evidence are recorded on PR #928 after push.`
-- **Review Evidence**: `(1) Independent adversarial self-audit of Commit 1 (a2c191d) via subagent 51ddbb64-4317-4fdd-b3f0-d770e3517770 identified 6 code defects and test gaps, fixed in Commit 2. (2) Commit 2 regression verification passed CI 49212343457 (12/12), followed by maintainer-relayed code review identifying spawn-error handshake discard, top-level-only --force backup validation, failedSlot collision gap, remediation command accuracy/quoting, over-broad guarantee wording, and missing Scope Change Record — all authorized retrospectively/fixed in Commit 3 (2026-12-14 05:03 UTC). (3) Fresh independent adversarial final-head review of Commit 3 is executed after Commit 3 CI and recorded on PR #928. No formal GitHub PR review has been submitted yet; awaiting human merge review.`
-- **Commit Evidence**: `Commit 1: a2c191d5bcc1571ed44ed2cfecf6b22963209be4 (initial #925 implementation, Refs #925); Commit 2: 19941cf7b05ea29cb363e12cadc44bcf88297675 (Commit 1 audit fixes); Commit 3: targeted findings 1-5 + retrospective Scope Change Record commit containing this updated record (final head recorded on PR #928).`
-- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/928 (OPEN, base origin/main 375fc9aca82aff9607754519aa5ead8c081478b4, Refs #925, auto-merge disabled).`
-- **Release Evidence**: `Not applicable — PR 1 implementation only; mandatory manual .github/workflows/release-npm.yml (dry_run=true) gate required before the next release because package/bin/promptkit-os.js changed.`
+- **CI Evidence**: `Commit 1 (a2c191d5bcc1571ed44ed2cfecf6b22963209be4): exact-head CI 49208719874 (12/12, 0 skipped). Commit 2 (19941cf7b05ea29cb363e12cadc44bcf88297675): exact-head CI 49212343457 (12/12, 0 skipped). Final Commit 3 (e1bd189035514d792d87bcc1634b90ba617b1797): exact-head CI 49218772569 (12/12 jobs passed, 0 skipped).`
+- **Review Evidence**: `(1) Commit 1 independent audit (subagent 51ddbb64-4317-4fdd-b3f0-d770e3517770) -> fixed in Commit 2. (2) Commit 2 regression CI + maintainer-relayed review -> fixed with retrospective Scope Change Record in Commit 3 (2026-12-14 05:03 UTC). (3) Fresh independent adversarial final-head review on e1bd189 (subagent 7c470978-8acb-430a-ac7d-5a47983f9a38): PASS (0 blockers/defects; 2 minor non-blocking observations accepted). No formal GitHub PR review submitted; human merge authorization granted 2026-12-14 05:48 UTC.`
+- **Commit Evidence**: `Commit 1: a2c191d5bcc1571ed44ed2cfecf6b22963209be4; Commit 2: 19941cf7b05ea29cb363e12cadc44bcf88297675; Commit 3: e1bd189035514d792d87bcc1634b90ba617b1797; Merge commit on main: bc4b2747b2a2170bdd3b63e52a177381e6241ce4.`
+- **Pull Request Evidence**: `https://github.com/lowqualityloey/promptkit-os/pull/928 (MERGED via --merge at 2026-12-14T05:48:45Z; remote/local branch fix/925-courier-upgrade-recovery deleted; Issue #925 closed COMPLETED at https://github.com/lowqualityloey/promptkit-os/issues/925#issuecomment-7689041315).`
+- **Release Evidence**: `Pending pre-release gate — mandatory manual .github/workflows/release-npm.yml (dry_run=true) dry run required before the next release because package/bin/promptkit-os.js changed.`
 - **Blocker and Resume Condition**: `None`
-- **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass (Commit 1 CI 49208719874 12/12 + audit 51ddbb64; Commit 2 CI 49212343457 12/12; Commit 3 dual-shell local pass + scope-001 approved 05:03 UTC; Commit 3 CI and final-head audit recorded on PR #928)`
-- **Changed-File Summary**: `Eleven files on fix/925-courier-upgrade-recovery (package/bin/promptkit-os.js, init.sh, init.ps1, package/README.md, package/test/smoke.sh, scripts/tests/run-courier-integrity-pin-fixtures.sh, scripts/tests/run-init-safety-tests.sh, scripts/tests/run-init-safety-tests.ps1, CHANGELOG.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.scope-001.md).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass (CI 49218772569 12/12 on e1bd189, final audit 7c470978 PASS, merged at bc4b274, Issue #925 closed completed)`
+- **Changed-File Summary**: `Eleven files merged in PR #928 (package/bin/promptkit-os.js, init.sh, init.ps1, package/README.md, package/test/smoke.sh, scripts/tests/run-courier-integrity-pin-fixtures.sh, scripts/tests/run-init-safety-tests.sh, scripts/tests/run-init-safety-tests.ps1, CHANGELOG.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.scope-001.md); post-merge lifecycle reconciliation completed in PR 2 (#924).`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `awaiting_review; Antigravity; 2026-12-14 05:11 UTC (Commit 3 fixes verified locally across both shells with retrospective Scope Change Record; stopped at human review boundary on PR #928 pending Commit 3 exact-head CI, final-head adversarial review, and maintainer merge authorization)`
+- **Completion Decision and Timestamp**: `completed; Antigravity (on @lowqualityloey merge authorization); 2026-12-14 05:48 UTC`
 
 Transition rows use the canonical edges from the full template; the last row matches Execution State.

@@ -198,9 +198,11 @@ try {
   let cases = 0;
   function run(name, bin, opts = {}) {
     const root = opts.root || path.join(work, 'projects', name);
-    fs.mkdirSync(root, { recursive: true });
+    if (!opts.skipProjectSetup) {
+      fs.mkdirSync(root, { recursive: true });
+    }
     let externalDir;
-    if (!opts.existingRoot) {
+    if (!opts.existingRoot && !opts.skipProjectSetup) {
       fs.writeFileSync(path.join(root, 'keep.txt'), 'untouched');
       if (opts.symlink) {
         externalDir = path.join(work, 'external', name);
@@ -235,21 +237,27 @@ try {
     if (opts.stubSpawnError !== undefined) env.PROMPTKIT_STUB_SPAWN_ERROR = opts.stubSpawnError;
     else delete env.PROMPTKIT_STUB_SPAWN_ERROR;
     if (opts.path !== undefined) env.PATH = opts.path;
+    if (opts.initCwd === null) delete env.INIT_CWD;
+    else if (opts.initCwd !== undefined) env.INIT_CWD = opts.initCwd;
+    else delete env.INIT_CWD;
     delete env.PROMPTKIT_TARBALL_SHA256;
     delete env.PROMPTKIT_REQUIRE_INTEGRITY_PIN;
     if (opts.override !== undefined) env.PROMPTKIT_TARBALL_SHA256 = opts.override;
     if (opts.strict) env.PROMPTKIT_REQUIRE_INTEGRITY_PIN = '1';
     const args = opts.args || ['--balanced', '--host=cursor', '--target=cursor', '--tracking=off', '--reconfigure'];
+    const spawnCwd = opts.cwd || (opts.skipProjectSetup ? work : root);
+    const cmdArgs = opts.omitRoot ? [...args] : [...args, opts.positionalArg !== undefined ? opts.positionalArg : root];
     const outFd = fs.openSync(stdout, 'w');
     const errFd = fs.openSync(stderr, 'w');
     let result;
     try {
-      result = spawnSync(process.execPath, [bin, ...args, root],
-        { cwd: root, env, stdio: ['ignore', outFd, errFd] });
+      result = spawnSync(process.execPath, [bin, ...cmdArgs],
+        { cwd: spawnCwd, env, stdio: ['ignore', outFd, errFd] });
     } finally {
       fs.closeSync(outFd); fs.closeSync(errFd);
     }
     if (result.error) throw result.error;
+    const outText = fs.readFileSync(stdout, 'utf8');
     const diagnostic = fs.readFileSync(stderr, 'utf8');
     const fetched = fs.existsSync(fetchMarker);
     const installed = fs.existsSync(installerMarker);
@@ -257,6 +265,13 @@ try {
     assert.equal(result.status, opts.exit ?? 0, `${name}: ${diagnostic}`);
     assert.equal(fetched, opts.fetch ?? true, `${name}: fetch`);
     assert.equal(installed, opts.install ?? true, `${name}: stub installer`);
+    if (opts.stdoutMessage) assert.match(outText, opts.stdoutMessage, `${name}: stdout`);
+    if (opts.skipProjectChecks) {
+      if (opts.message) assert.match(diagnostic, opts.message, `${name}: diagnostic`);
+      console.log(`PASS|${name}: exit=${result.status}, fetch=${fetched}, installer=${installed}`);
+      cases++;
+      return;
+    }
     assert.equal(fs.existsSync(kitDir), opts.kit ?? true, `${name}: target mutation`);
     if (opts.kitEntries) assert.deepEqual(fs.readdirSync(kitDir).sort(), [...opts.kitEntries].sort(), `${name}: kit contents`);
     assert.equal(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8'), 'untouched');
@@ -293,7 +308,7 @@ try {
     if (installed) {
       if (opts.kit !== false && !opts.expectRestored) assert.ok(fs.existsSync(path.join(kitDir, 'init.sh')), `${name}: archive extracted`);
       const forwarded = fs.readFileSync(installerMarker, 'utf8').trim().split(/\r?\n/);
-      assert.deepEqual(forwarded, [...args.filter(arg => arg !== '--force' && arg !== '--update'), root, `--engine-version=v${version}`], `${name}: installer arguments`);
+      assert.deepEqual(forwarded, [...args.filter(arg => arg !== '--force' && arg !== '--update'), opts.positionalArg !== undefined ? opts.positionalArg : root, `--engine-version=v${version}`], `${name}: installer arguments`);
     } else if (opts.update) {
       const nonBkpEntries = fs.readdirSync(root).filter((entry) => !opts.expectBackupPreserved || !entry.startsWith('.promptkit-backup-')).sort();
       assert.deepEqual(nonBkpEntries, ['.promptkit', 'keep.txt'], `${name}: unexpected project entries after update refusal/restore`);
@@ -381,7 +396,7 @@ try {
   run('update-eio-with-missing-handshake-preserves-backup', good, { update: true, oldEngineJson: true, stubSpawnError: 'EIO', args: ['--update', '--balanced'], exit: 1, install: false, expectBackupPreserved: true, message: /unclassified spawn error \(EIO\) with handshake state MISSING[\s\S]*Preserved backup:/ });
   // Project path with spaces + preserved flags renders properly shell-quoted retry command.
   const spacedProject = path.join(work, 'projects', 'My Projects', 'PromptKit Test');
-  run('rollback-spaced-path-quotes-retry-cmd', good, { root: spacedProject, update: true, oldEngineJson: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--update', '--lite', '--host=claude'], exit: 1, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /retry: npx promptkit-os@9\.8\.7 --update --lite --host=claude ['"]?[^'"]*My Projects\/PromptKit Test['"]?/ });
+  run('rollback-spaced-path-quotes-retry-cmd', good, { root: spacedProject, update: true, oldEngineJson: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--update', '--lite', '--host=claude'], exit: 1, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /retry: npx promptkit-os@9\.8\.7 --update --lite --host=claude ['"]?[^'"]*My Projects[\\/]PromptKit Test['"]?/ });
 
   // Issue #925: direct unit & fault-injection checks on exported handshake,
   // preflight probe, recursive structural backup verification, failedSlot collision,
@@ -551,6 +566,130 @@ try {
     }
   }
   console.log('PASS|issue-925 unit, preflight, handshake, backup, restore, and cleanup fault-injection assertions');
+
+  // Issue #924: conservative project-root resolution & diagnostic INIT_CWD classification.
+  assert.equal(courierMod.isWindowsSystemRoot('C:\\Windows', { SystemRoot: 'C:\\WINDOWS' }), true);
+  assert.equal(courierMod.isWindowsSystemRoot('c:/windows/', { SystemRoot: 'C:\\WINDOWS' }), true);
+  assert.equal(courierMod.isWindowsSystemRoot('D:\\CustomWin', { WINDIR: 'd:\\customwin' }), true);
+  assert.equal(courierMod.isWindowsSystemRoot('C:\\Windows\\Temp', { SystemRoot: 'C:\\WINDOWS' }), false);
+  assert.equal(courierMod.isWindowsSystemRoot('C:\\Users\\dev\\proj', { SystemRoot: 'C:\\WINDOWS' }), false);
+
+  for (const fq of ['C:\\Users\\dev\\proj', 'D:/proj', '\\\\wsl.localhost\\Ubuntu\\home\\u\\proj', '//server/share/proj']) {
+    assert.equal(courierMod.isFullyQualifiedWindowsPath(fq), true, `expected fully qualified: ${fq}`);
+  }
+  for (const rel of ['', '   ', '.', './proj', '..\\proj', 'my-proj', '\\proj', '/proj', 'C:proj', 'C:.', ' C:\\Users\\dev\\proj', '\tD:/proj', ' \\\\wsl.localhost\\Ubuntu\\home\\u\\proj', ' //server/share/proj', '\\\\', '\\\\server', '\\\\server\\']) {
+    assert.equal(courierMod.isFullyQualifiedWindowsPath(rel), false, `expected non-fully-qualified: ${rel}`);
+  }
+
+  assert.equal(courierMod.classifyInitCwd(undefined).kind, 'absent');
+  assert.equal(courierMod.classifyInitCwd('   ').kind, 'absent');
+  assert.equal(courierMod.classifyInitCwd('C:\\Windows').kind, 'non_unc');
+  assert.equal(courierMod.classifyInitCwd('\\\\').kind, 'malformed_unc');
+  assert.equal(courierMod.classifyInitCwd('\\\\server').kind, 'malformed_unc');
+  assert.equal(courierMod.classifyInitCwd('\\\\server\\').kind, 'malformed_unc');
+  assert.equal(courierMod.classifyInitCwd('\\\\wsl.localhost\\Ubuntu\\tmp', () => ({ isDirectory: () => true })).kind, 'unc_dir');
+  assert.equal(courierMod.classifyInitCwd('\\\\wsl.localhost\\Ubuntu\\file.txt', () => ({ isDirectory: () => false })).kind, 'unc_non_dir');
+  assert.equal(courierMod.classifyInitCwd('\\\\wsl.localhost\\Ubuntu\\missing', () => { throw Object.assign(new Error('nope'), { code: 'ENOENT' }); }).kind, 'missing_unc');
+  assert.equal(courierMod.classifyInitCwd('\\\\wsl.localhost\\Ubuntu\\denied', () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); }).kind, 'inaccessible_unc');
+
+  const winSysEnv = { SystemRoot: 'C:\\WINDOWS', WINDIR: 'C:\\WINDOWS', INIT_CWD: '\\\\wsl.localhost\\Ubuntu\\home\\u\\app' };
+  const uncDirStat = () => ({ isDirectory: () => true });
+  // Implicit %SystemRoot% + existing UNC INIT_CWD: refuse, diagnose consistent with cmd.exe fallback, never auto-adopt.
+  const resUncDiag = courierMod.resolveProjectRoot(['--balanced'], {
+    platform: 'win32',
+    cwd: 'C:\\Windows',
+    env: winSysEnv,
+    statSync: uncDirStat,
+    version,
+    modeFlags: ['--update'],
+    forwardedFlags: ['--balanced'],
+  });
+  assert.equal(resUncDiag.ok, false);
+  assert.equal(resUncDiag.reason, 'implicit_system_root');
+  assert.equal(resUncDiag.initCwdInfo.kind, 'unc_dir');
+  assert.match(resUncDiag.message, /refusing unsafe implicit installation\/update in Windows system directory/);
+  assert.match(resUncDiag.message, /consistent with cmd\.exe's UNC working-directory fallback/);
+  assert.match(resUncDiag.message, /never adopted automatically/);
+  assert.match(resUncDiag.message, /--update --balanced/);
+  assert.match(resUncDiag.message, /#925 execution-policy preflight/);
+
+  // Implicit %SystemRoot% + absent / non-UNC (npx.cmd) / file / missing / inaccessible / malformed INIT_CWD: all fail closed safely.
+  for (const [envCase, statCase, expectedPattern] of [
+    [{ SystemRoot: 'C:\\WINDOWS' }, uncDirStat, /cmd\.exe\/npx\.cmd falls back to c:\\windows\\/i],
+    [{ SystemRoot: 'C:\\WINDOWS', INIT_CWD: 'C:\\Windows' }, uncDirStat, /cmd\.exe\/npx\.cmd falls back/],
+    [{ SystemRoot: 'C:\\WINDOWS', INIT_CWD: '\\\\wsl.localhost\\Ubuntu\\not-a-dir' }, () => ({ isDirectory: () => false }), /not a directory/],
+    [{ SystemRoot: 'C:\\WINDOWS', INIT_CWD: '\\\\wsl.localhost\\Ubuntu\\gone' }, () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }, /nonexistent UNC path \(ENOENT/],
+    [{ SystemRoot: 'C:\\WINDOWS', INIT_CWD: '\\\\wsl.localhost\\Ubuntu\\locked' }, () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); }, /inaccessible UNC path \(EACCES/],
+    [{ SystemRoot: 'C:\\WINDOWS', INIT_CWD: '\\\\badonly' }, uncDirStat, /malformed UNC path/],
+  ]) {
+    const r = courierMod.resolveProjectRoot([], { platform: 'win32', cwd: 'c:\\windows\\', env: envCase, statSync: statCase, version, modeFlags: ['--force'], forwardedFlags: [] });
+    assert.equal(r.ok, false);
+    assert.match(r.message, expectedPattern);
+  }
+
+  // Relative, drive-relative, and leading-whitespace positional paths while cwd is SystemRoot must fail closed inside resolveProjectRoot itself.
+  for (const badArg of ['.', './sub', 'my-project', '\\root-rel', 'C:project', ' C:\\Users\\dev\\proj', ' \\\\wsl.localhost\\Ubuntu\\home\\dev\\app']) {
+    const relRes = courierMod.resolveProjectRoot([badArg], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: uncDirStat, version });
+    assert.equal(relRes.ok, false, `must refuse invalid/relative arg '${badArg}' under SystemRoot`);
+    assert.equal(relRes.reason, 'relative_under_system_root');
+    assert.match(relRes.message, /relative or drive-relative path/);
+  }
+
+  // Explicit absolute local and UNC paths succeed even when cwd is SystemRoot, without calling statSync on INIT_CWD.
+  let absStatCalls = 0;
+  const forbidAbsStat = () => {
+    absStatCalls += 1;
+    throw new Error('classifyInitCwd must not stat INIT_CWD when explicit root is fully qualified');
+  };
+  const absLocal = courierMod.resolveProjectRoot(['C:\\Users\\dev\\My App'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: forbidAbsStat, version });
+  assert.equal(absLocal.ok, true);
+  assert.equal(absLocal.root, 'C:\\Users\\dev\\My App');
+  assert.equal(absLocal.initCwdInfo, null);
+  const absUnc = courierMod.resolveProjectRoot(['\\\\wsl.localhost\\Ubuntu\\home\\dev\\app'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: forbidAbsStat, version });
+  assert.equal(absUnc.ok, true);
+  assert.equal(absUnc.root, '\\\\wsl.localhost\\Ubuntu\\home\\dev\\app');
+  assert.equal(absUnc.initCwdInfo, null);
+  assert.equal(absStatCalls, 0, 'explicit fully qualified local/UNC roots must never probe INIT_CWD');
+
+  // Relative paths in ordinary Windows directories preserve existing behavior; POSIX unaffected.
+  const ordinaryRel = courierMod.resolveProjectRoot(['my-project'], { platform: 'win32', cwd: 'C:\\Users\\dev\\workspace', env: { SystemRoot: 'C:\\WINDOWS' }, version });
+  assert.equal(ordinaryRel.ok, true);
+  assert.equal(ordinaryRel.root, 'C:\\Users\\dev\\workspace\\my-project');
+  const linuxRel = courierMod.resolveProjectRoot(['.'], { platform: 'linux', cwd: '/tmp/workspace', env: { INIT_CWD: '\\\\ignored' }, version });
+  assert.equal(linuxRel.ok, true);
+  assert.equal(linuxRel.root, path.resolve('/tmp/workspace', '.'));
+  console.log('PASS|issue-924 root-resolution, relative-path guard, and INIT_CWD diagnostic unit matrix');
+
+  // Subprocess checks confirming --help and relative project paths work cleanly with zero regressions.
+  run('help-flag-unaffected', good, { args: ['--help'], omitRoot: true, skipProjectSetup: true, skipProjectChecks: true, exit: 0, fetch: false, install: false, stdoutMessage: /promptkit-os <version>[\s\S]*Usage:/ });
+  const relParent = path.join(work, 'projects', 'rel-parent');
+  const relChild = path.join(relParent, 'sub-proj');
+  fs.mkdirSync(relChild, { recursive: true });
+  fs.writeFileSync(path.join(relChild, 'keep.txt'), 'untouched');
+  run('ordinary-relative-positional-root', good, { root: relChild, existingRoot: true, cwd: relParent, args: ['--balanced'], positionalArg: 'sub-proj', kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
+
+  // Live Windows host subprocess checks against real %SystemRoot% (zero mutation / zero fetch).
+  if (process.platform === 'win32') {
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    if (fs.existsSync(sysRoot)) {
+      run('win32-systemroot-implicit-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: sysRoot, exit: 1, fetch: false, install: false, message: /refusing unsafe implicit installation\/update in Windows system directory/ });
+      run('win32-systemroot-dot-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update'], positionalArg: '.', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path '\.' under Windows system directory/ });
+      run('win32-systemroot-drive-relative-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: 'C:project', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path 'C:project'/ });
+      run('win32-systemroot-leading-space-local-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: ' C:\\Users\\dev\\proj', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path ' C:\\Users\\dev\\proj' under Windows system directory/ });
+      run('win32-systemroot-leading-space-unc-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: ' \\\\server\\share\\proj', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path ' \\\\server\\share\\proj' under Windows system directory/ });
+      run('win32-systemroot-help-ok', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--help'], omitRoot: true, exit: 0, fetch: false, install: false, stdoutMessage: /Usage:/ });
+      const explicitFromSysRoot = path.join(work, 'projects', 'win32-explicit-from-sysroot');
+      fs.mkdirSync(explicitFromSysRoot, { recursive: true });
+      fs.writeFileSync(path.join(explicitFromSysRoot, 'keep.txt'), 'untouched');
+      run('win32-systemroot-explicit-abs-succeeds', good, { root: explicitFromSysRoot, existingRoot: true, cwd: sysRoot, args: ['--balanced'], kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
+      const existingUncProbeDir = '\\\\wsl.localhost\\Ubuntu\\tmp';
+      let hasWslUnc = false;
+      try { hasWslUnc = fs.statSync(existingUncProbeDir).isDirectory(); } catch (_) { hasWslUnc = false; }
+      if (hasWslUnc) {
+        run('win32-systemroot-unc-init-cwd-diagnostic', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /consistent with cmd\.exe's UNC working-directory fallback[\s\S]*never adopted automatically/ });
+      }
+    }
+  }
 
   console.log(`PASS|${cases} executable courier policy fixtures (stub archive, no real installer)`);
 } finally {
