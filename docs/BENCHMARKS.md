@@ -99,7 +99,7 @@ Two units are reported separately because they are paid differently:
 | **Level 1 (Standard)** | 0 | 0 | **0 tok** (optional quick-tier checkpoint 267 tok) |
 | **Level 2 (Controlled)** | 2 | 3,991 | **998 tok** (Lite form default) |
 | **Level 3 (Release-Critical)** | 5 | 57,249 | **14,313 tok** (full form) |
-| *Shared setup, once per project* | 1 | 3,999 | *1,000 tok* |
+| *Shared setup, once per project* | 1 | 4,407 | *1,102 tok* |
 
 > **L3 byte correction:** the checklist line adds 72 B, and the L3 byte cell also corrects a stale 56,307 total that could not have produced the published 14,295 tok. Both L3 cells now come from the same measurement (57,249 B / 14,313 tok).
 
