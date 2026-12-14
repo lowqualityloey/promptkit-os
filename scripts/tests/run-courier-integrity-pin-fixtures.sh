@@ -153,7 +153,25 @@ try {
   const badPin = createCourier('bad-pin', pin(`${digest}junk`));
   const wrongPin = createCourier('wrong-pin', pin('0'.repeat(64)));
   const preload = path.join(work, 'stub-fetch.js');
-  fs.writeFileSync(preload, `const fs=require('node:fs');\nglobalThis.fetch=async url=>{fs.writeFileSync(process.env.PROMPTKIT_STUB_FETCH_MARKER,String(url));return {ok:true,arrayBuffer:async()=>fs.readFileSync(process.env.PROMPTKIT_STUB_ARCHIVE)};};\n`);
+  fs.writeFileSync(
+    preload,
+    `const fs = require('node:fs');\n` +
+      `const cp = require('node:child_process');\n` +
+      `globalThis.fetch = async url => { fs.writeFileSync(process.env.PROMPTKIT_STUB_FETCH_MARKER, String(url)); return { ok: true, arrayBuffer: async () => fs.readFileSync(process.env.PROMPTKIT_STUB_ARCHIVE) }; };\n` +
+      `if (process.env.PROMPTKIT_STUB_SPAWN_ERROR) {\n` +
+      `  const origSpawnSync = cp.spawnSync;\n` +
+      `  cp.spawnSync = function(cmd, args, opts) {\n` +
+      `    if (Array.isArray(args) && args.some(a => /init\\.(sh|ps1)$/.test(String(a)))) {\n` +
+      `      if (process.env.PROMPTKIT_STUB_TX_STATES && opts && opts.env && opts.env.PROMPTKIT_TX_STATUS_FILE) {\n` +
+      `        fs.appendFileSync(opts.env.PROMPTKIT_TX_STATUS_FILE, process.env.PROMPTKIT_STUB_TX_STATES.split(',').map(s => s + '\\n').join(''), 'utf8');\n` +
+      `      }\n` +
+      `      const err = Object.assign(new Error('stub spawn error: ' + process.env.PROMPTKIT_STUB_SPAWN_ERROR), { code: process.env.PROMPTKIT_STUB_SPAWN_ERROR });\n` +
+      `      return { status: null, signal: null, stdout: null, stderr: null, error: err };\n` +
+      `    }\n` +
+      `    return origSpawnSync.call(this, cmd, args, opts);\n` +
+      `  };\n` +
+      `}\n`
+  );
   // Byte-level snapshot of a tree outside the project root, so a refused
   // install through a symlinked .promptkit/ can prove the link target was not
   // touched at all.
@@ -182,7 +200,7 @@ try {
     const root = opts.root || path.join(work, 'projects', name);
     fs.mkdirSync(root, { recursive: true });
     let externalDir;
-    if (!opts.root) {
+    if (!opts.existingRoot) {
       fs.writeFileSync(path.join(root, 'keep.txt'), 'untouched');
       if (opts.symlink) {
         externalDir = path.join(work, 'external', name);
@@ -214,6 +232,8 @@ try {
     if (opts.installerExit !== undefined) env.PROMPTKIT_STUB_EXIT = String(opts.installerExit);
     if (opts.txStates !== undefined) env.PROMPTKIT_STUB_TX_STATES = opts.txStates;
     else delete env.PROMPTKIT_STUB_TX_STATES;
+    if (opts.stubSpawnError !== undefined) env.PROMPTKIT_STUB_SPAWN_ERROR = opts.stubSpawnError;
+    else delete env.PROMPTKIT_STUB_SPAWN_ERROR;
     if (opts.path !== undefined) env.PATH = opts.path;
     delete env.PROMPTKIT_TARBALL_SHA256;
     delete env.PROMPTKIT_REQUIRE_INTEGRITY_PIN;
@@ -250,9 +270,10 @@ try {
       }
     }
     // Issue #901: every successful install writes the engine identity record
-    // with the verified tarball digest; refused or failed runs do not. A fresh
-    // cancel removes the whole kit (engine.json included) and is exempt.
-    if ((opts.install ?? true) && !opts.expectRestored && fs.existsSync(kitDir)) {
+    // with the verified tarball digest; refused or failed runs do not unless
+    // post-extract uncertain state intentionally preserves v${version} in .promptkit/
+    // alongside the previous kit in .promptkit-backup-*.
+    if (((opts.install ?? true) || opts.expectBackupPreserved) && !opts.expectRestored && fs.existsSync(kitDir)) {
       const rec = JSON.parse(fs.readFileSync(path.join(kitDir, 'engine.json'), 'utf8'));
       assert.equal(rec.version, version, `${name}: engine.json version`);
       assert.equal(rec.channel, 'courier', `${name}: engine.json channel`);
@@ -274,7 +295,8 @@ try {
       const forwarded = fs.readFileSync(installerMarker, 'utf8').trim().split(/\r?\n/);
       assert.deepEqual(forwarded, [...args.filter(arg => arg !== '--force' && arg !== '--update'), root, `--engine-version=v${version}`], `${name}: installer arguments`);
     } else if (opts.update) {
-      assert.deepEqual(fs.readdirSync(root).sort(), ['.promptkit', 'keep.txt'], `${name}: unexpected project entries after update refusal/restore`);
+      const nonBkpEntries = fs.readdirSync(root).filter((entry) => !opts.expectBackupPreserved || !entry.startsWith('.promptkit-backup-')).sort();
+      assert.deepEqual(nonBkpEntries, ['.promptkit', 'keep.txt'], `${name}: unexpected project entries after update refusal/restore`);
     } else if (!opts.overlay && !opts.submodule && !opts.symlink) {
       assert.deepEqual(fs.readdirSync(root), ['keep.txt'], `${name}: no project mutation`);
     }
@@ -283,6 +305,10 @@ try {
     assert.equal(stagings.length, 0, `${name}: staging directory left behind`);
     if (opts.expectBackupPreserved) {
       assert.equal(backups.length, 1, `${name}: expected preserved backup directory`);
+      if (opts.oldEngineJson) {
+        const bkpRec = JSON.parse(fs.readFileSync(path.join(root, backups[0], 'engine.json'), 'utf8'));
+        assert.equal(bkpRec.version, '2.12.0', `${name}: preserved backup engine.json version`);
+      }
     } else {
       assert.equal(backups.length, 0, `${name}: unexpected backup directory left behind: ${backups.join(', ')}`);
     }
@@ -308,7 +334,7 @@ try {
   run('corrupt-archive', good, { archive: corruptArchive, override: corruptDigest, exit: 1, install: false, kit: false, message: /failed to extract release tarball \(tar exit \d+\)/ });
   run('missing-tar', good, { path: emptyBin, exit: 1, install: false, kit: false, message: /tar not found on PATH/ });
   run('force-with-corrupt-archive', good, { overlay: true, args: ['--force'], archive: corruptArchive, override: corruptDigest, exit: 1, install: false, kit: true, kitEntries: ['existing.txt'], message: /failed to extract release tarball/ });
-  run('corrupt-archive-retry', good, { root: path.join(work, 'projects', 'corrupt-archive'), kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
+  run('corrupt-archive-retry', good, { root: path.join(work, 'projects', 'corrupt-archive'), existingRoot: true, kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
   // --update replaces a courier install cleanly with a retained sibling backup;
   // it must never forward the courier-only flag, resurrect a stale entry, or leave a backup behind.
   run('update-replaces-courier-install', good, { update: true, args: ['--update', '--balanced'], kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
@@ -346,12 +372,20 @@ try {
   run('update-contradictory-exit0-rollback-failed-preserves-backup', good, { update: true, oldEngineJson: true, installerExit: 0, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_FAILED', args: ['--update', '--balanced'], exit: 1, expectBackupPreserved: true, message: /contradictory success signal \(exit 0 with handshake state ROLLBACK_FAILED\)[\s\S]*Preserved backup:/ });
   run('update-nonzero-after-committed-preserves-backup', good, { update: true, oldEngineJson: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,COMMITTED', args: ['--update', '--balanced'], exit: 1, expectBackupPreserved: true, message: /Preserved backup:[\s\S]*do not blindly revert \.promptkit\// });
   // Empty pre-existing .promptkit/ without --force is a fresh install, never --force.
-  run('empty-kit-dir-rollback-is-fresh', good, { emptyKitDir: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--balanced'], exit: 1, kit: false, message: /removed the newly created \.promptkit\/[\s\S]*retry: npx promptkit-os@9\.8\.7\n/ });
+  run('empty-kit-dir-rollback-is-fresh', good, { emptyKitDir: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--balanced'], exit: 1, kit: false, message: /removed the newly created \.promptkit\/[\s\S]*retry: npx promptkit-os@9\.8\.7 --balanced / });
   // Pre-execution launch failure (missing installer inside extracted archive) restores --update backup cleanly.
-  run('update-missing-installer-restores-backup', good, { update: true, oldEngineJson: true, archive: noInitArchive, override: noInitDigest, args: ['--update', '--balanced'], exit: 1, install: false, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /pre-execution installer launch failure[\s\S]*restored previous \.promptkit\// });
+  run('update-missing-installer-restores-backup', good, { update: true, oldEngineJson: true, archive: noInitArchive, override: noInitDigest, args: ['--update', '--balanced'], exit: 1, install: false, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /verified pre-spawn failure[\s\S]*restored previous \.promptkit\// });
+  // Recognized spawn error (ENOENT) coexisting with COMMIT_STARTED must NOT ignore handshake or blindly restore.
+  run('update-enoent-with-commit-started-preserves-backup', good, { update: true, oldEngineJson: true, stubSpawnError: 'ENOENT', txStates: 'ENTERED,COMMIT_STARTED', args: ['--update', '--balanced'], exit: 1, install: false, expectBackupPreserved: true, message: /contradictory launch error \(ENOENT\)[\s\S]*Preserved backup:/ });
+  // Unclassified spawnSync error (EIO) with MISSING handshake preserves backup as uncertain state.
+  run('update-eio-with-missing-handshake-preserves-backup', good, { update: true, oldEngineJson: true, stubSpawnError: 'EIO', args: ['--update', '--balanced'], exit: 1, install: false, expectBackupPreserved: true, message: /unclassified spawn error \(EIO\) with handshake state MISSING[\s\S]*Preserved backup:/ });
+  // Project path with spaces + preserved flags renders properly shell-quoted retry command.
+  const spacedProject = path.join(work, 'projects', 'My Projects', 'PromptKit Test');
+  run('rollback-spaced-path-quotes-retry-cmd', good, { root: spacedProject, update: true, oldEngineJson: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--update', '--lite', '--host=claude'], exit: 1, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /retry: npx promptkit-os@9\.8\.7 --update --lite --host=claude ['"]?[^'"]*My Projects\/PromptKit Test['"]?/ });
 
   // Issue #925: direct unit & fault-injection checks on exported handshake,
-  // preflight probe, backup validation, restore, and cleanup failure helpers.
+  // preflight probe, recursive structural backup verification, failedSlot collision,
+  // quoting, restore, and cleanup failure helpers.
   const courierMod = require(good);
   assert.equal(courierMod.parseTxStatus('').kind, 'MISSING');
   assert.equal(courierMod.parseTxStatus('ENTERED\nCOMMIT_STARTED\nCOMMITTED\n').kind, 'COMMITTED');
@@ -367,12 +401,30 @@ try {
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 0, spawnError: null, txKind: 'COMMITTED' }).action, 'SUCCESS');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 0, spawnError: null, txKind: 'MISSING' }).action, 'SUCCESS_LEGACY');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 0, spawnError: null, txKind: 'ROLLBACK_FAILED' }).action, 'PRESERVE_UNCERTAIN');
-  assert.equal(courierMod.decideRecoveryAction({ exitCode: 1, spawnError: new Error('ENOENT'), txKind: 'MISSING' }).action, 'RESTORE_AND_FAIL');
+  const enoentErr = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+  const eaccesErr = Object.assign(new Error('EACCES'), { code: 'EACCES' });
+  const eioErr = Object.assign(new Error('EIO'), { code: 'EIO' });
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: new Error('missing init.sh'), preSpawnConfirmed: true, txKind: 'MISSING' }).action, 'RESTORE_AND_FAIL');
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: new Error('missing init.sh'), preSpawnConfirmed: true, txKind: 'ENTERED' }).action, 'PRESERVE_UNCERTAIN');
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: 1, spawnError: enoentErr, txKind: 'MISSING' }).action, 'RESTORE_AND_FAIL');
+  for (const badState of ['UNKNOWN', 'COMMITTED', 'ROLLBACK_FAILED', 'ROLLBACK_CONFIRMED', 'PRE_MUTATION_ABORT']) {
+    assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: enoentErr, txKind: badState }).action, 'PRESERVE_UNCERTAIN', `ENOENT + ${badState} must preserve`);
+    assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: eaccesErr, txKind: badState }).action, 'PRESERVE_UNCERTAIN', `EACCES + ${badState} must preserve`);
+  }
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: eioErr, txKind: 'MISSING' }).action, 'PRESERVE_UNCERTAIN');
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: eioErr, txKind: 'UNKNOWN' }).action, 'PRESERVE_UNCERTAIN');
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: eioErr, txKind: 'COMMITTED' }).action, 'PRESERVE_UNCERTAIN');
+  assert.equal(courierMod.decideRecoveryAction({ exitCode: null, spawnError: eioErr, txKind: 'ROLLBACK_CONFIRMED' }).action, 'RESTORE_AND_FAIL');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 130, spawnError: null, txKind: 'PRE_MUTATION_CANCEL' }).action, 'RESTORE_AND_CANCEL');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 130, spawnError: null, txKind: 'MISSING' }).action, 'PRESERVE_UNCERTAIN');
   const sigDecision = courierMod.decideRecoveryAction({ exitCode: null, signal: 'SIGKILL', spawnError: null, txKind: 'UNKNOWN' });
   assert.equal(sigDecision.action, 'PRESERVE_UNCERTAIN');
   assert.match(sigDecision.reason, /signal SIGKILL/, 'signal termination must report signal name, not exit null');
+
+  // Shell quoting checks for paths with spaces, quotes, $, and Windows backslashes.
+  assert.equal(courierMod.quoteShArg("C:\\Users\\jonel\\My O'Projects\\PromptKit Test"), `'C:\\Users\\jonel\\My O'"'"'Projects\\PromptKit Test'`);
+  assert.equal(courierMod.quotePwshArg("C:\\Users\\jonel\\My O'Projects\\$HOME Test"), `'C:\\Users\\jonel\\My O''Projects\\$HOME Test'`);
+  assert.equal(courierMod.formatShellCommand(['npx', 'promptkit-os@9.8.7', '--update', '/tmp/My Projects/App'], 'sh'), `npx promptkit-os@9.8.7 --update '/tmp/My Projects/App'`);
 
   // Representative preflight probe fault injection (policy rejection, missing pwsh, pass,
   // non-bypass argv guard, and probe cleanup). Uses platform-native shims so the Node
@@ -427,7 +479,53 @@ try {
   assert.equal(fs.readFileSync(path.join(occupiedDir, 'keep.txt'), 'utf8'), 'keep-me-dir', 'pre-existing colliding directory must not be overwritten or deleted');
   assert.equal(fs.readFileSync(path.join(bkpFailRoot, '.promptkit', 'existing.txt'), 'utf8'), 'safe');
 
-  // Restore failure and backup-cleanup failure paths.
+  // Restore failure, failedSlot collision preservation, recursive backup structure checks, and backup-cleanup failure paths.
+  const nestedSrc = path.join(work, 'nested-force-src', '.promptkit');
+  fs.mkdirSync(path.join(nestedSrc, 'custom', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(nestedSrc, 'engine.json'), '{"version":"2.12.0"}\n');
+  fs.writeFileSync(path.join(nestedSrc, 'custom', 'deep', 'local.md'), 'custom nested content\n');
+  const outsideTargetDir = path.join(work, 'outside-symlink-target');
+  fs.mkdirSync(outsideTargetDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideTargetDir, 'secret.txt'), 'do-not-traverse');
+  let symlinksTested = false;
+  try {
+    fs.symlinkSync(outsideTargetDir, path.join(nestedSrc, 'custom', 'ext-link'), process.platform === 'win32' ? 'junction' : 'dir');
+    symlinksTested = true;
+  } catch (_) {
+    // Symlinks may require elevated privileges on some Windows hosts; nested dirs/files/engine.json still verify.
+  }
+  const nestedBkp = path.join(work, 'nested-force-bkp');
+  courierMod.backupKitTree(nestedSrc, nestedBkp, 'force');
+  assert.equal(fs.readFileSync(path.join(nestedBkp, 'engine.json'), 'utf8'), '{"version":"2.12.0"}\n');
+  assert.equal(fs.readFileSync(path.join(nestedBkp, 'custom', 'deep', 'local.md'), 'utf8'), 'custom nested content\n');
+  if (symlinksTested) {
+    assert.ok(fs.lstatSync(path.join(nestedBkp, 'custom', 'ext-link')).isSymbolicLink(), 'force backup preserves symlink without dereferencing');
+    assert.equal(fs.readlinkSync(path.join(nestedBkp, 'custom', 'ext-link')), fs.readlinkSync(path.join(nestedSrc, 'custom', 'ext-link')));
+  }
+  // Mutate backup nested size and verify structural check rejects it cleanly.
+  fs.writeFileSync(path.join(nestedBkp, 'custom', 'deep', 'local.md'), 'short');
+  assert.throws(() => courierMod.verifyBackupStructure(nestedSrc, nestedBkp), /size mismatch/);
+  fs.rmSync(path.join(nestedBkp, 'custom', 'deep', 'local.md'));
+  assert.throws(() => courierMod.verifyBackupStructure(nestedSrc, nestedBkp), /count mismatch/);
+
+  // failedSlot collision in restoreKitTree must refuse without overwriting pre-existing failed recovery dir.
+  const failedCollideRoot = path.join(work, 'failed-collide');
+  const failedCollideKit = path.join(failedCollideRoot, '.promptkit');
+  const failedCollideBkp = path.join(failedCollideRoot, '.promptkit-backup-1');
+  const occupiedFailedSlot = path.join(failedCollideRoot, '.promptkit-failed-existing');
+  fs.mkdirSync(failedCollideKit, { recursive: true });
+  fs.mkdirSync(failedCollideBkp, { recursive: true });
+  fs.mkdirSync(occupiedFailedSlot, { recursive: true });
+  fs.writeFileSync(path.join(failedCollideKit, 'new.txt'), 'new');
+  fs.writeFileSync(path.join(failedCollideBkp, 'old.txt'), 'old');
+  fs.writeFileSync(path.join(occupiedFailedSlot, 'preserve.txt'), 'do-not-clobber');
+  const slotCollisionRes = courierMod.restoreKitTree(failedCollideRoot, failedCollideKit, failedCollideBkp, 'update', { failedSlot: occupiedFailedSlot });
+  assert.equal(slotCollisionRes.ok, false, 'existing failedSlot must refuse restore without overwriting');
+  assert.match(slotCollisionRes.error, /already exists/);
+  assert.equal(fs.readFileSync(path.join(occupiedFailedSlot, 'preserve.txt'), 'utf8'), 'do-not-clobber');
+  assert.equal(fs.readFileSync(path.join(failedCollideBkp, 'old.txt'), 'utf8'), 'old');
+  assert.equal(fs.readFileSync(path.join(failedCollideKit, 'new.txt'), 'utf8'), 'new');
+
   const missingRestore = courierMod.restoreKitTree(bkpFailRoot, path.join(bkpFailRoot, '.promptkit'), path.join(bkpFailRoot, '.promptkit-backup-missing'), 'update');
   assert.equal(missingRestore.ok, false, 'missing backup restore must return ok=false');
   const cleanDir = path.join(work, 'bkp-clean-test');

@@ -142,14 +142,50 @@ function cleanupTxStatus(txInfo) {
   }
 }
 
+const PRELAUNCH_SPAWN_CODES = new Set([
+  "ENOENT",
+  "EACCES",
+  "EPERM",
+  "ENOEXEC",
+  "ENOTDIR",
+  "EISDIR",
+  "ENAMETOOLONG",
+]);
+
 // Explicit precedence between installer exit status and PROMPTKIT_TX_STATUS_FILE.
+// Distinguishes courier-detected pre-spawn failures from spawnSync() errors, and
+// always pairs error codes with the actual transaction file before deciding.
 // Missing handshake on exit 0 stays compatible with older release installers;
-// missing/malformed/contradictory status on non-zero exit (or contradictory
-// status on exit 0) never claims rollback or clean completion.
-function decideRecoveryAction({ exitCode, signal, spawnError, txKind }) {
+// contradictory, malformed, unreadable, non-terminal, or unclassified errors preserve recovery artifacts.
+function decideRecoveryAction({ exitCode, signal, spawnError, preSpawnConfirmed = false, txKind }) {
   const exitDesc = exitCode !== null && exitCode !== undefined ? `exit ${exitCode}` : `signal ${signal || "unknown"}`;
   if (spawnError) {
-    return { action: "RESTORE_AND_FAIL", reason: "pre-execution installer launch failure" };
+    const code = spawnError && typeof spawnError.code === "string" ? spawnError.code : "";
+    if (preSpawnConfirmed) {
+      if (txKind === "MISSING") {
+        return { action: "RESTORE_AND_FAIL", reason: "verified pre-spawn failure (installer never invoked)" };
+      }
+      return {
+        action: "PRESERVE_UNCERTAIN",
+        reason: `contradictory pre-spawn failure with unexpected handshake state ${txKind}`,
+      };
+    }
+    if (code && PRELAUNCH_SPAWN_CODES.has(code)) {
+      if (txKind === "MISSING") {
+        return { action: "RESTORE_AND_FAIL", reason: `pre-execution installer launch failure (${code})` };
+      }
+      return {
+        action: "PRESERVE_UNCERTAIN",
+        reason: `contradictory launch error (${code}) with handshake state ${txKind}`,
+      };
+    }
+    if (txKind === "PRE_MUTATION_ABORT" || txKind === "ROLLBACK_CONFIRMED") {
+      return { action: "RESTORE_AND_FAIL", reason: `spawn error (${code || "unknown"}) after verified safe rollback (${txKind})` };
+    }
+    return {
+      action: "PRESERVE_UNCERTAIN",
+      reason: `unclassified spawn error (${code || "unknown"}) with handshake state ${txKind}`,
+    };
   }
   if (exitCode === 0) {
     if (txKind === "COMMITTED") {
@@ -204,7 +240,7 @@ function preflightInstaller(stagingDir, options = {}) {
     });
     if (res.error) {
       const hint = res.error.code === "ENOENT"
-        ? "pwsh not found — PowerShell 7 is required on Windows (aka.ms/powershell); or use the git-submodule door and run bash .promptkit/init.sh"
+        ? "pwsh not found — PowerShell 7 is required on Windows (aka.ms/powershell); or install via native WSL/Linux Node.js (not Windows node.exe inside Git Bash/WSL)"
         : res.error.message;
       probeResult = { ok: false, spawnError: res.error, policyRejected: false, detail: hint };
     } else {
@@ -253,6 +289,60 @@ function pathExistsOrSymlink(p) {
   }
 }
 
+function verifyBackupStructure(sourceRoot, backupRoot) {
+  const srcRootStat = fs.lstatSync(sourceRoot);
+  const bkpRootStat = fs.lstatSync(backupRoot);
+  if (!srcRootStat.isDirectory() || !bkpRootStat.isDirectory()) {
+    throw new Error("backup root is not a plain directory");
+  }
+  const stack = [""];
+  while (stack.length > 0) {
+    const relDir = stack.pop();
+    const srcDir = relDir ? path.join(sourceRoot, relDir) : sourceRoot;
+    const bkpDir = relDir ? path.join(backupRoot, relDir) : backupRoot;
+    const srcNames = fs.readdirSync(srcDir).sort();
+    const bkpNames = fs.readdirSync(bkpDir).sort();
+    if (srcNames.length !== bkpNames.length) {
+      throw new Error(`backup entry count mismatch in ${relDir || "."} (${bkpNames.length} vs ${srcNames.length})`);
+    }
+    for (let i = 0; i < srcNames.length; i++) {
+      if (srcNames[i] !== bkpNames[i]) {
+        throw new Error(`backup entry mismatch in ${relDir || "."} (${bkpNames[i]} vs ${srcNames[i]})`);
+      }
+      const name = srcNames[i];
+      const relEntry = relDir ? path.join(relDir, name) : name;
+      const srcPath = path.join(sourceRoot, relEntry);
+      const bkpPath = path.join(backupRoot, relEntry);
+      const srcStat = fs.lstatSync(srcPath);
+      const bkpStat = fs.lstatSync(bkpPath);
+      if (srcStat.isSymbolicLink()) {
+        if (!bkpStat.isSymbolicLink()) {
+          throw new Error(`backup entry type mismatch at ${relEntry} (expected symlink)`);
+        }
+        const srcTarget = fs.readlinkSync(srcPath);
+        const bkpTarget = fs.readlinkSync(bkpPath);
+        if (srcTarget !== bkpTarget) {
+          throw new Error(`backup symlink target mismatch at ${relEntry}`);
+        }
+      } else if (srcStat.isDirectory()) {
+        if (!bkpStat.isDirectory()) {
+          throw new Error(`backup entry type mismatch at ${relEntry} (expected directory)`);
+        }
+        stack.push(relEntry);
+      } else if (srcStat.isFile()) {
+        if (!bkpStat.isFile()) {
+          throw new Error(`backup entry type mismatch at ${relEntry} (expected regular file)`);
+        }
+        if (srcStat.size !== bkpStat.size) {
+          throw new Error(`backup file size mismatch at ${relEntry} (${bkpStat.size} vs ${srcStat.size} bytes)`);
+        }
+      } else {
+        throw new Error(`unsupported entry type at ${relEntry} during recursive structural verification`);
+      }
+    }
+  }
+}
+
 function backupKitTree(dest, backupPath, mode) {
   if (mode !== "update" && mode !== "force") return null;
   if (pathExistsOrSymlink(backupPath)) {
@@ -265,13 +355,9 @@ function backupKitTree(dest, backupPath, mode) {
     }
     return backupPath;
   }
-  const sourceEntries = fs.readdirSync(dest);
   try {
     fs.cpSync(dest, backupPath, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
-    const backupEntries = fs.readdirSync(backupPath);
-    if (backupEntries.length !== sourceEntries.length) {
-      throw new Error(`backup entry count mismatch (${backupEntries.length} vs ${sourceEntries.length})`);
-    }
+    verifyBackupStructure(dest, backupPath);
   } catch (err) {
     try { fs.rmSync(backupPath, { recursive: true, force: true }); } catch (_) { /* best effort on newly created partial copy */ }
     throw new Error(`failed to create pre-overlay backup at ${backupPath}: ${err && err.message ? err.message : String(err)} (no changes were made to ${KIT_DIR}/)`);
@@ -298,7 +384,7 @@ function cleanupBackupDirectory(backupPath, version) {
   }
 }
 
-function restoreKitTree(root, kitDir, backupPath, mode) {
+function restoreKitTree(root, kitDir, backupPath, mode, options = {}) {
   if (mode === "fresh") {
     try {
       if (fs.existsSync(kitDir)) {
@@ -315,16 +401,23 @@ function restoreKitTree(root, kitDir, backupPath, mode) {
   if (!backupPath || !fs.existsSync(backupPath)) {
     return { ok: false, error: `backup directory missing: ${backupPath || "(none)"}` };
   }
-  const failedSlot = path.join(root, `${KIT_DIR}-failed-${process.pid}-${Date.now()}`);
+  const failedSlot = options.failedSlot || path.join(root, `${KIT_DIR}-failed-${process.pid}-${Date.now()}`);
+  if (pathExistsOrSymlink(failedSlot)) {
+    return {
+      ok: false,
+      error: `temporary recovery destination ${failedSlot} already exists — refusing to overwrite; ${KIT_DIR}/ and backup left untouched`,
+      preservedBackup: backupPath,
+    };
+  }
   let movedCurrent = false;
   try {
-    if (fs.existsSync(kitDir)) {
+    if (pathExistsOrSymlink(kitDir)) {
       fs.renameSync(kitDir, failedSlot);
       movedCurrent = true;
     }
     fs.renameSync(backupPath, kitDir);
   } catch (err) {
-    if (movedCurrent && !fs.existsSync(kitDir) && fs.existsSync(failedSlot)) {
+    if (movedCurrent && !pathExistsOrSymlink(kitDir) && pathExistsOrSymlink(failedSlot)) {
       try { fs.renameSync(failedSlot, kitDir); } catch (_) { /* preserve both */ }
     }
     return {
@@ -334,7 +427,7 @@ function restoreKitTree(root, kitDir, backupPath, mode) {
     };
   }
   let cleanupWarning = null;
-  if (movedCurrent && fs.existsSync(failedSlot)) {
+  if (movedCurrent && pathExistsOrSymlink(failedSlot)) {
     try {
       fs.rmSync(failedSlot, { recursive: true, force: true });
     } catch (err) {
@@ -342,6 +435,23 @@ function restoreKitTree(root, kitDir, backupPath, mode) {
     }
   }
   return { ok: true, cleanupWarning };
+}
+
+function quoteShArg(value) {
+  const s = String(value);
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, `'\"'\"'`)}'`;
+}
+
+function quotePwshArg(value) {
+  const s = String(value);
+  if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "''")}'`;
+}
+
+function formatShellCommand(argv, shellKind = "sh") {
+  const q = shellKind === "pwsh" ? quotePwshArg : quoteShArg;
+  return argv.map((arg) => q(arg)).join(" ");
 }
 
 function die(msg) {
@@ -647,34 +757,44 @@ function runInstaller(kitDir, args, txStatusFile) {
   if (isWindows) {
     const ps = path.join(kitDir, "init.ps1");
     if (!fs.existsSync(ps)) {
-      return { status: null, error: new Error("init.ps1 missing from release tarball") };
+      const err = new Error("init.ps1 missing from release tarball");
+      err.code = "PRE_SPAWN_MISSING_INSTALLER";
+      return { status: null, signal: null, preSpawnConfirmed: true, error: err };
     }
     const res = spawnSync("pwsh", ["-NoProfile", "-File", ps, ...args], { stdio: "inherit", env });
     if (res.error) {
       const hint = res.error.code === "ENOENT"
-        ? "pwsh not found — PowerShell 7 is required on Windows (aka.ms/powershell); or use the git-submodule door and run bash .promptkit/init.sh"
+        ? "pwsh not found — PowerShell 7 is required on Windows (aka.ms/powershell); or install via native WSL/Linux Node.js (not Windows node.exe inside Git Bash/WSL)"
         : res.error.message;
-      return { status: null, error: new Error(`failed to launch init.ps1: ${hint}`) };
+      const err = new Error(`failed to launch init.ps1: ${hint}`);
+      err.code = res.error.code;
+      return { status: res.status ?? null, signal: res.signal ?? null, preSpawnConfirmed: false, error: err };
     }
-    return { status: res.status, signal: res.signal, error: null };
+    return { status: res.status, signal: res.signal, preSpawnConfirmed: false, error: null };
   } else {
     const sh = path.join(kitDir, "init.sh");
     if (!fs.existsSync(sh)) {
-      return { status: null, signal: null, error: new Error("init.sh missing from release tarball") };
+      const err = new Error("init.sh missing from release tarball");
+      err.code = "PRE_SPAWN_MISSING_INSTALLER";
+      return { status: null, signal: null, preSpawnConfirmed: true, error: err };
     }
     try {
       fs.chmodSync(sh, 0o755);
     } catch (err) {
-      return { status: null, signal: null, error: new Error(`failed to mark init.sh executable: ${err && err.message ? err.message : String(err)}`) };
+      const wrapped = new Error(`failed to mark init.sh executable: ${err && err.message ? err.message : String(err)}`);
+      wrapped.code = err && err.code;
+      return { status: null, signal: null, preSpawnConfirmed: true, error: wrapped };
     }
     const res = spawnSync("bash", [sh, ...args], { stdio: "inherit", env });
     if (res.error) {
       const hint = res.error.code === "ENOENT"
         ? "bash not found — a POSIX shell is required to run init.sh"
         : res.error.message;
-      return { status: null, error: new Error(`failed to launch init.sh: ${hint}`) };
+      const err = new Error(`failed to launch init.sh: ${hint}`);
+      err.code = res.error.code;
+      return { status: res.status ?? null, signal: res.signal ?? null, preSpawnConfirmed: false, error: err };
     }
-    return { status: res.status, signal: res.signal, error: null };
+    return { status: res.status, signal: res.signal, preSpawnConfirmed: false, error: null };
   }
 }
 
@@ -757,13 +877,20 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     die(`failed to create transaction status file before modifying ${KIT_DIR}/: ${err && err.message ? err.message : String(err)}`);
   }
 
+  const forwardedFlagArgs = args.filter((a) => a.startsWith("-"));
+  const modeCourierFlag = update ? ["--update"] : (force ? ["--force"] : []);
+  const retryCourierArgv = ["npx", `promptkit-os@${version}`, ...modeCourierFlag, ...forwardedFlagArgs, root];
+  const retryShellKind = process.platform === "win32" ? "pwsh" : "sh";
+  const shDirectCmd = formatShellCommand(["bash", path.join(kitDir, "init.sh"), ...forwardedFlagArgs, root, `--engine-version=v${version}`], "sh");
+  const pwshDirectCmd = formatShellCommand(["pwsh", "-NoProfile", "-File", path.join(kitDir, "init.ps1"), ...forwardedFlagArgs, root, `--engine-version=v${version}`], "pwsh");
+
   let extractResult;
   try {
     extractResult = extract(tarball, root, kitDir, { replace: update, force });
   } catch (err) {
     cleanupTxStatus(txInfo);
     if (err && err.code === "PREFLIGHT_FAILED") {
-      const modeFlag = update ? " --update" : (force ? " --force" : "");
+      const wslTemplateCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...modeCourierFlag, ...forwardedFlagArgs, "<wsl-linux-project-path>"], "sh");
       const policyNote = err.preflight && err.preflight.policyRejected
         ? "PowerShell execution policy rejected running an unsigned script from this project path (common on UNC/network shares under RemoteSigned). PromptKit never silently bypasses execution policy."
         : "PowerShell preflight check failed before modifying any files.";
@@ -772,9 +899,9 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
           `            Detail: ${err.message}\n` +
           `            No changes were made to ${KIT_DIR}/ or your project files.\n` +
           `            To perform the intended v${version} installation:\n` +
-          `              1) Run from WSL/POSIX shell: npx promptkit-os@${version}${modeFlag}\n` +
-          `              2) Or map the share to a drive letter (net use / subst) and re-run from the mapped drive\n` +
-          `              3) Or use the git-submodule door (git submodule add/update && bash .promptkit/init.sh)`
+          `              1) Run via native WSL/Linux Node.js & npm (not Windows node.exe inside Git Bash/WSL): ${wslTemplateCmd}\n` +
+          `              2) Or install into a local directory (a mapped drive may still inherit zone/execution policy depending on host settings)\n` +
+          `              3) Or, if switching manually to a git-submodule workflow, manage .promptkit via git submodule (note: not a drop-in courier upgrade for an existing copy)`
       );
     }
     throw err;
@@ -812,11 +939,12 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   const forwardedArgs = installerArgs(args, version);
   const runRes = runInstaller(kitDir, forwardedArgs, txInfo.file);
   const installerName = process.platform === "win32" ? "init.ps1" : "init.sh";
-  const tx = runRes.error ? { kind: "MISSING", states: [], terminal: null, reason: null } : readTxStatus(txInfo.file);
+  const tx = readTxStatus(txInfo.file);
   const decision = decideRecoveryAction({
     exitCode: runRes.status,
     signal: runRes.signal,
     spawnError: runRes.error,
+    preSpawnConfirmed: Boolean(runRes.preSpawnConfirmed),
     txKind: tx.kind,
   });
 
@@ -845,8 +973,8 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
           `            Preserved backup: ${backupPath || "(none)"}\n` +
           `            Preserved transaction status: ${txInfo.file}\n` +
           `            Manual recovery: replace ${KIT_DIR}/ with ${backupPath || "your previous kit"}, or complete configuration of v${version} with:\n` +
-          `              bash .promptkit/init.sh --engine-version=v${version}   (POSIX / Git Bash)\n` +
-          `              pwsh -NoProfile -File .promptkit/init.ps1 --engine-version=v${version}   (Windows)`
+          `              ${shDirectCmd}   (POSIX / Git Bash)\n` +
+          `              ${pwshDirectCmd}   (Windows)`
       );
     }
     if (restored.cleanupWarning) {
@@ -856,7 +984,6 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     if (!txClean.ok) {
       process.stderr.write(`[promptkit-os] warning: failed to remove transaction status dir ${txInfo.dir}: ${txClean.error}\n`);
     }
-    const modeFlag = mode === "update" ? " --update" : (mode === "force" ? " --force" : "");
     if (decision.action === "RESTORE_AND_CANCEL") {
       if (mode === "fresh") {
         process.stderr.write(`[promptkit-os] setup cancelled (${tx.kind}) — removed the newly created ${KIT_DIR}/\n`);
@@ -869,27 +996,30 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     const stateDesc = mode === "fresh"
       ? `removed the newly created ${KIT_DIR}/ (any newly created empty project directories were left in place).`
       : `restored previous ${KIT_DIR}/ and its engine.json from backup (v${version} was not applied; any newly created empty project directories were left in place).`;
+    const retryCmd = formatShellCommand(retryCourierArgv, retryShellKind);
     die(
       `${cause} (${decision.reason}) — ${stateDesc}\n` +
-        `            After fixing the underlying cause, retry: npx promptkit-os@${version}${modeFlag}`
+        `            After fixing the underlying cause, retry: ${retryCmd}`
     );
   }
 
   // PRESERVE_UNCERTAIN: contradictory success, missing/unknown handshake on failure
-  // or cancel, ROLLBACK_FAILED, or post-commit failure (exit != 0 with COMMITTED).
-  const exitLabel = runRes.status ?? runRes.signal;
+  // or cancel, unclassified/contradictory spawn errors, ROLLBACK_FAILED, or post-commit failure.
+  const exitLabel = (runRes.status !== null && runRes.status !== undefined)
+    ? runRes.status
+    : (runRes.signal || (runRes.error ? `error (${runRes.error.message})` : "unknown"));
   const repairGuidance = tx.kind === "COMMITTED" && runRes.status !== 0
-    ? `            Consumer files were already updated by ${installerName} before exiting ${exitLabel}; do not blindly revert ${KIT_DIR}/.\n` +
+    ? `            Consumer files were already updated by ${installerName} (${exitLabel}); do not blindly revert ${KIT_DIR}/.\n` +
       `            Inspect the output above and run pk:doctor to verify installation consistency.`
     : `            ${KIT_DIR}/ currently holds v${version}, while host directives or consumer files may still reflect the previous state.\n` +
       `            To finish configuring the installed v${version} kit:\n` +
-      `              bash .promptkit/init.sh --engine-version=v${version}   (POSIX / Git Bash)\n` +
-      `              pwsh -NoProfile -File .promptkit/init.ps1 --engine-version=v${version}   (Windows)\n` +
+      `              ${shDirectCmd}   (POSIX / Git Bash)\n` +
+      `              ${pwshDirectCmd}   (Windows)\n` +
       (backupPath
         ? `            Or to manually revert ${KIT_DIR}/, inspect and restore the preserved backup: ${backupPath}`
         : `            Or inspect and remove ${KIT_DIR}/ manually if you want to retry a fresh install.`);
   process.stderr.write(
-    `[promptkit-os] ${installerName} exited ${exitLabel} with unverified recovery state (${decision.reason}).\n` +
+    `[promptkit-os] ${installerName} terminated (${exitLabel}) with unverified recovery state (${decision.reason}).\n` +
       (tx.reason ? `[promptkit-os] Handshake detail: ${tx.reason}\n` : "") +
       (backupPath ? `[promptkit-os] Preserved backup: ${backupPath}\n` : "") +
       `[promptkit-os] Preserved transaction status: ${txInfo.file}\n` +
@@ -913,7 +1043,11 @@ if (require.main === module) {
     decideRecoveryAction,
     preflightInstaller,
     backupKitTree,
+    verifyBackupStructure,
     restoreKitTree,
     cleanupBackupDirectory,
+    formatShellCommand,
+    quoteShArg,
+    quotePwshArg,
   };
 }
