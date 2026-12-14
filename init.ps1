@@ -36,6 +36,41 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+
+# Issue #925: optional courier-owned transaction status file. Direct installer runs
+# leave PROMPTKIT_TX_STATUS_FILE unset and perform zero status-file I/O.
+$script:TxStatusFile = if ($env:PROMPTKIT_TX_STATUS_FILE) { [string]$env:PROMPTKIT_TX_STATUS_FILE } else { "" }
+$script:TxStage = "INIT"
+function Write-TxState {
+    param([string]$State)
+    if ([string]::IsNullOrEmpty($script:TxStatusFile)) {
+        $script:TxStage = $State
+        return $true
+    }
+    try {
+        $utf8NoBomTx = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::AppendAllText($script:TxStatusFile, "$State`n", $utf8NoBomTx)
+        $script:TxStage = $State
+        return $true
+    } catch {
+        [Console]::Error.WriteLine("Warning: unable to write transaction state '$State' to PROMPTKIT_TX_STATUS_FILE ($($script:TxStatusFile)): $($_.Exception.Message)")
+        return $false
+    }
+}
+function Exit-PreMutationError {
+    param([int]$Code = 1)
+    if ($script:TxStage -eq "ENTERED") {
+        [void](Write-TxState "PRE_MUTATION_ABORT")
+    }
+    exit $Code
+}
+trap {
+    if ($script:TxStage -eq "ENTERED") {
+        [void](Write-TxState "PRE_MUTATION_ABORT")
+    }
+    break
+}
+[void](Write-TxState "ENTERED")
 . (Join-Path $PSScriptRoot "scripts/terminal-picker.ps1")
 $UsePicker = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and $env:TERM -ne "dumb" -and [string]::IsNullOrEmpty($env:PROMPTKIT_NO_INTERACTIVE)
 $ProfileInteractive = $false
@@ -78,6 +113,7 @@ $KnownHostsList = @("claude","opencode","cursor","gemini","windsurf","copilot","
 $HostPickerLabels = @("Claude Code", "OpenCode", "Cursor", "Gemini CLI", "Windsurf", "GitHub Copilot", "Cline", "Trae", "Aider", "Codex CLI")
 
 function Stop-PromptKitSetup {
+    [void](Write-TxState "PRE_MUTATION_CANCEL")
     Write-Host "`nSetup cancelled before any project files were changed."
     exit 130
 }
@@ -642,7 +678,7 @@ if ($Hosts -ne "") { $HostSet = $true }
 if ($AddHost -ne "") {
     if ((Get-HostFile $AddHost) -eq "") {
         Write-Host "[!] Unknown host: $AddHost" -ForegroundColor Red
-        exit 1
+        Exit-PreMutationError 1
     }
     $Hosts = "agents,$AddHost"
     $HostSet = $true
@@ -684,7 +720,7 @@ foreach ($a in $AllArgs) {
             $trackingValue = $_.Substring(11)
             if ($trackingValue -notin @("local", "github", "jira", "linear")) {
                 Write-Host "[!] Unknown tracking: $trackingValue (use local|github|jira|linear)" -ForegroundColor Red
-                exit 1
+                Exit-PreMutationError 1
             }
             $Tracking = $trackingValue
             $TrackingSet = $true
@@ -695,7 +731,7 @@ foreach ($a in $AllArgs) {
             $ah = $_.Substring(11)
             if ((Get-HostFile $ah) -eq "" -and $ah -ne "agents") {
                 Write-Host "[!] Unknown host: $ah" -ForegroundColor Red
-                exit 1
+                Exit-PreMutationError 1
             }
             $Hosts = "agents,$ah"
             $HostSet = $true
@@ -714,13 +750,13 @@ foreach ($a in $AllArgs) {
             if ($a -like "-*") {
                 Write-Host "[!] Unknown flag: $a" -ForegroundColor Red
                 Write-Host "Use --help for usage."
-                exit 1
+                Exit-PreMutationError 1
             }
             if ($TargetDir -eq "") {
                 $TargetDir = $a
             } else {
                 Write-Host "[!] Multiple project roots provided: $TargetDir and $a" -ForegroundColor Red
-                exit 1
+                Exit-PreMutationError 1
             }
         }
     }
@@ -733,13 +769,13 @@ foreach ($a in $AllArgs) {
 foreach ($t in $ExtraTargets) {
     if ($t.StartsWith("/") -or $t.StartsWith("\") -or $t -match '^[A-Za-z]:' -or $t -match '(^|[/\\])\.\.([/\\]|$)' -or [string]::IsNullOrWhiteSpace($t)) {
         Write-Host "[!] --target must be a project-relative path without '..': $t" -ForegroundColor Red
-        exit 1
+        Exit-PreMutationError 1
     }
 }
 
 if ($DryRun -and -not $StripDirectives) {
     Write-Host "[!] --dry-run only applies to --strip-directives" -ForegroundColor Red
-    exit 1
+    Exit-PreMutationError 1
 }
 # Strip mode runs before the install settings probe, banner, picker, or any
 # write: it only removes directive blocks from host files, then exits.
@@ -747,7 +783,7 @@ if ($StripDirectives) {
     $stripRoot = if ($TargetDir -ne "") { $TargetDir } elseif ((Split-Path -Leaf (Split-Path -Parent $MyInvocation.MyCommand.Path)) -in @(".promptkit", "promptkit")) { Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) ".." } else { (Get-Location).Path }
     if ($TargetDir -ne "" -and -not (Test-Path -LiteralPath $TargetDir -PathType Container)) {
         Write-Host "[!] Project root not found: $TargetDir" -ForegroundColor Red
-        exit 1
+        Exit-PreMutationError 1
     }
     $stripRootPath = (Resolve-Path -LiteralPath $stripRoot).Path
     Invoke-StripDirectives -Root $stripRootPath -DryRunMode:$DryRun
@@ -815,7 +851,7 @@ if ($Profile -eq "turbo" -and -not $Experimental) {
     Write-Host "   Turbo uses parallel subagent waves (up to ~2x measured token cost) and is experimental." -ForegroundColor DarkGray
     Write-Host "   It still requires human approval for Level 3 (releases/tags/deploys)." -ForegroundColor DarkGray
     Write-Host "   Run: .\init.ps1 --turbo --experimental [project-root]`n" -ForegroundColor DarkGray
-    exit 1
+    Exit-PreMutationError 1
 }
 
 # Determine PromptKit OS directory and Host Project Root
@@ -824,7 +860,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($TargetDir -ne "") {
     if (-not (Test-Path -LiteralPath $TargetDir -PathType Container)) {
         Write-Host "[!] Project root not found: $TargetDir" -ForegroundColor Red
-        exit 1
+        Exit-PreMutationError 1
     }
     $ProjectRoot = Resolve-Path -LiteralPath $TargetDir
 } elseif ((Split-Path -Leaf $ScriptDir) -in @(".promptkit", "promptkit")) {
@@ -1010,7 +1046,7 @@ if ($HostSet) {
     foreach ($h in ($Hosts -split ',')) {
         if ((Get-HostFile $h) -eq "") {
             Write-Host "[!] Unknown host: $h (use comma-separated from: $($KnownHostsList -join ','))" -ForegroundColor Red
-            exit 1
+            Exit-PreMutationError 1
         }
     }
 }
@@ -1618,7 +1654,8 @@ ${dateLine}- **Engine**: $EngineDir
     $text = ($lines -join "`n") + "`n"
 
     if (-not [string]::IsNullOrEmpty($Preset)) {
-        $text = $text -replace "?
+        $text = $text -replace "
+?
 $", ""
         $lines = @($text -split "`r?`n" | Where-Object { $_ -notmatch "^preset:" })
         $lines += "preset: $Preset"
@@ -1640,6 +1677,8 @@ $comparison = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
 } else {
     [System.StringComparison]::Ordinal
 }
+
+$preserveBackupDir = $false
 
 try {
     # Snapshot all existing destinations ONCE before ANY disk mutation begins (R5 - P2)
@@ -1691,6 +1730,12 @@ try {
             $backedUpFiles.Add($StateTracker)
             $backupSources.Add($bkp)
         }
+    }
+
+    # Mark commit start only after all pre-mutation snapshots succeed and immediately
+    # before any project directory or file write begins.
+    if (-not (Write-TxState "COMMIT_STARTED")) {
+        throw "Error: cannot record transaction start in PROMPTKIT_TX_STATUS_FILE before mutating files."
     }
 
     # Ensure doc directories
@@ -1799,26 +1844,63 @@ try {
             Write-Host "  [+] Injected PromptKit OS directives into: $($item.RelTarget) (profile: $Profile)" -ForegroundColor Green
         }
     }
+    [void](Write-TxState "COMMITTED")
 } catch {
-    # Rollback! Containment guard: a path swapped to a symlink after staging
-    # must not be deleted through, and the restore must not write through, a
-    # destination that escapes the project root.
-    for ($i = $createdFiles.Count - 1; $i -ge 0; $i--) {
-        $f = $createdFiles[$i]
-        if ((Test-Path -LiteralPath $f) -and (Test-PathContained $ProjectRoot $f)) {
-            Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+    if ($script:TxStage -eq "COMMIT_STARTED") {
+        # Rollback! Containment guard: a path swapped to a symlink after staging
+        # must not be deleted through, and the restore must not write through, a
+        # destination that escapes the project root.
+        $rollbackOk = $true
+        $failedItems = New-Object System.Collections.Generic.List[string]
+        for ($i = $createdFiles.Count - 1; $i -ge 0; $i--) {
+            $f = $createdFiles[$i]
+            if (Test-Path -LiteralPath $f) {
+                if (Test-PathContained $ProjectRoot $f) {
+                    try {
+                        Remove-Item -LiteralPath $f -Force -ErrorAction Stop
+                        if (Test-Path -LiteralPath $f) {
+                            $rollbackOk = $false
+                            $failedItems.Add($f)
+                        }
+                    } catch {
+                        $rollbackOk = $false
+                        $failedItems.Add($f)
+                    }
+                } else {
+                    $rollbackOk = $false
+                    $failedItems.Add($f)
+                }
+            }
         }
-    }
-    for ($i = 0; $i -lt $backedUpFiles.Count; $i++) {
-        $dest = $backedUpFiles[$i]
-        $bkp = $backupSources[$i]
-        if ((Test-Path -LiteralPath $bkp) -and (Test-PathContained $ProjectRoot $dest)) {
-            Copy-Item -LiteralPath $bkp -Destination $dest -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt $backedUpFiles.Count; $i++) {
+            $dest = $backedUpFiles[$i]
+            $bkp = $backupSources[$i]
+            if ((Test-Path -LiteralPath $bkp) -and (Test-PathContained $ProjectRoot $dest)) {
+                try {
+                    Copy-Item -LiteralPath $bkp -Destination $dest -Force -ErrorAction Stop
+                } catch {
+                    $rollbackOk = $false
+                    $failedItems.Add($dest)
+                }
+            } else {
+                $rollbackOk = $false
+                $failedItems.Add($dest)
+            }
         }
+        if ($rollbackOk) {
+            [void](Write-TxState "ROLLBACK_CONFIRMED")
+            [Console]::Error.WriteLine("[init] Rolled back project file changes after setup failure.")
+        } else {
+            $preserveBackupDir = $true
+            [void](Write-TxState "ROLLBACK_FAILED")
+            [Console]::Error.WriteLine("[init] Rollback incomplete ($($failedItems -join ', ')) — preserved installer backup at: $backupDir")
+        }
+    } elseif ($script:TxStage -eq "ENTERED") {
+        [void](Write-TxState "PRE_MUTATION_ABORT")
     }
     throw
 } finally {
-    if (Test-Path -LiteralPath $backupDir) {
+    if (-not $preserveBackupDir -and (Test-Path -LiteralPath $backupDir)) {
         Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

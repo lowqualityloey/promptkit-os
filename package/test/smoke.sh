@@ -174,6 +174,15 @@ COUNT="$(grep -c '<!-- PROMPTKIT_START -->' "$COURIER_DIR/AGENTS.md")"
 echo "  ok: directive count = 1"
 [ -f "$COURIER_DIR/.promptkit/engine.json" ] || { echo "FAIL: engine.json lost on --force re-run"; exit 1; }
 echo "  ok: engine.json present after --force re-run"
+if ls -d "$COURIER_DIR"/.promptkit-backup-* "$COURIER_DIR"/.promptkit-staging-* >/dev/null 2>&1; then
+    echo "FAIL: backup or staging directory left behind after successful courier run"
+    exit 1
+fi
+if ls "$COURIER_DIR/.promptkit"/.promptkit-preflight-probe-* >/dev/null 2>&1; then
+    echo "FAIL: preflight probe left behind in .promptkit/"
+    exit 1
+fi
+echo "  ok: no backup, staging, or preflight probe leftovers"
 
 echo "== 5. removal leaves nothing =="
 rm -rf "$COURIER_DIR/.promptkit" "$COURIER_DIR/PROMPTKIT.md" "$COURIER_DIR/docs/STATE.md"

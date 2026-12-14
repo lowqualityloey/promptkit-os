@@ -2042,6 +2042,90 @@ mkdir -p "$ENGINE_FRESH"
 HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$ENGINE_KIT/init.sh" --lite --solo-fast --host=agents "$ENGINE_FRESH" >/dev/null
 grep -qF 'Engine: unknown' "$ENGINE_FRESH/AGENTS.md"
 
+# Test 41a-f: Issue #925 transaction handshake (PROMPTKIT_TX_STATUS_FILE) & verified rollback.
+TX_OK_HOST="$TEST_ROOT/tx_ok_host"
+mkdir -p "$TX_OK_HOST"
+TX_OK_FILE="$TEST_ROOT/tx_ok.log"
+: > "$TX_OK_FILE"
+PROMPTKIT_TX_STATUS_FILE="$TX_OK_FILE" HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --lite --host=agents "$TX_OK_HOST" >/dev/null
+TX_OK_LINES="$(tr '\n' ',' < "$TX_OK_FILE")"
+[[ "$TX_OK_LINES" == "ENTERED,COMMIT_STARTED,COMMITTED," ]] || { echo "Test 41a: unexpected tx log: $TX_OK_LINES" >&2; exit 1; }
+
+TX_ABORT_HOST="$TEST_ROOT/tx_abort_host"
+mkdir -p "$TX_ABORT_HOST"
+TX_ABORT_FILE="$TEST_ROOT/tx_abort.log"
+: > "$TX_ABORT_FILE"
+if PROMPTKIT_TX_STATUS_FILE="$TX_ABORT_FILE" HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --lite --host=nonexistent_host "$TX_ABORT_HOST" >/dev/null 2>&1; then
+    echo "Test 41b: invalid host unexpectedly succeeded" >&2
+    exit 1
+fi
+TX_ABORT_LINES="$(tr '\n' ',' < "$TX_ABORT_FILE")"
+[[ "$TX_ABORT_LINES" == "ENTERED,PRE_MUTATION_ABORT," ]] || { echo "Test 41b: unexpected abort tx log: $TX_ABORT_LINES" >&2; exit 1; }
+[[ ! -e "$TX_ABORT_HOST/PROMPTKIT.md" && ! -e "$TX_ABORT_HOST/AGENTS.md" ]] || { echo "Test 41b: pre-mutation abort wrote project files" >&2; exit 1; }
+
+TX_BAD_STATUS_HOST="$TEST_ROOT/tx_bad_status_host"
+mkdir -p "$TX_BAD_STATUS_HOST"
+if PROMPTKIT_TX_STATUS_FILE="$TEST_ROOT/nonexistent_dir_925/status.log" HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --lite --host=agents "$TX_BAD_STATUS_HOST" >/dev/null 2>&1; then
+    echo "Test 41c: unwritable PROMPTKIT_TX_STATUS_FILE unexpectedly succeeded" >&2
+    exit 1
+fi
+[[ ! -e "$TX_BAD_STATUS_HOST/PROMPTKIT.md" && ! -e "$TX_BAD_STATUS_HOST/AGENTS.md" ]] || { echo "Test 41c: unwritable status file mutated consumer files" >&2; exit 1; }
+
+TX_RB_HOST="$TEST_ROOT/tx_rb_host"
+mkdir -p "$TX_RB_HOST/ro_dir"
+HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --lite --host=agents "$TX_RB_HOST" >/dev/null
+tx_rb_prof_before="$(sha256sum "$TX_RB_HOST/PROMPTKIT.md" | cut -d' ' -f1)"
+tx_rb_agents_before="$(sha256sum "$TX_RB_HOST/AGENTS.md" | cut -d' ' -f1)"
+chmod 555 "$TX_RB_HOST/ro_dir"
+TX_RB_FILE="$TEST_ROOT/tx_rb.log"
+: > "$TX_RB_FILE"
+if PROMPTKIT_TX_STATUS_FILE="$TX_RB_FILE" HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --balanced --host=agents --target=ro_dir/fail.md "$TX_RB_HOST" >/dev/null 2>&1; then
+    chmod 755 "$TX_RB_HOST/ro_dir"
+    echo "Test 41d: commit-time failure unexpectedly succeeded" >&2
+    exit 1
+fi
+chmod 755 "$TX_RB_HOST/ro_dir"
+TX_RB_LINES="$(tr '\n' ',' < "$TX_RB_FILE")"
+[[ "$TX_RB_LINES" == "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED," ]] || { echo "Test 41d: unexpected rollback tx log: $TX_RB_LINES" >&2; exit 1; }
+[[ "$tx_rb_prof_before" == "$(sha256sum "$TX_RB_HOST/PROMPTKIT.md" | cut -d' ' -f1)" ]] || { echo "Test 41d: PROMPTKIT.md not restored" >&2; exit 1; }
+[[ "$tx_rb_agents_before" == "$(sha256sum "$TX_RB_HOST/AGENTS.md" | cut -d' ' -f1)" ]] || { echo "Test 41d: AGENTS.md not restored" >&2; exit 1; }
+
+# Test 41e: ROLLBACK_FAILED preserves installer backup dir when restore itself fails (non-root).
+if [[ "$(id -u)" -ne 0 ]]; then
+    TX_RBF_HOST="$TEST_ROOT/tx_rbf_host"
+    mkdir -p "$TX_RBF_HOST"
+    HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --lite --host=agents "$TX_RBF_HOST" >/dev/null
+    chmod 444 "$TX_RBF_HOST/AGENTS.md"
+    TX_RBF_FILE="$TEST_ROOT/tx_rbf.log"
+    : > "$TX_RBF_FILE"
+    set +e
+    TX_RBF_ERR="$(PROMPTKIT_TX_STATUS_FILE="$TX_RBF_FILE" HOME="$FAKE_HOME" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$TX_RBF_HOST" 2>&1 >/dev/null)"
+    TX_RBF_RC=$?
+    set -e
+    chmod 644 "$TX_RBF_HOST/AGENTS.md"
+    [[ "$TX_RBF_RC" -ne 0 ]] || { echo "Test 41e: read-only AGENTS.md update unexpectedly succeeded" >&2; exit 1; }
+    TX_RBF_LINES="$(tr '\n' ',' < "$TX_RBF_FILE")"
+    [[ "$TX_RBF_LINES" == "ENTERED,COMMIT_STARTED,ROLLBACK_FAILED," ]] || { echo "Test 41e: expected ROLLBACK_FAILED, got: $TX_RBF_LINES (err: $TX_RBF_ERR)" >&2; exit 1; }
+    TX_RBF_BKP="$(printf '%s\n' "$TX_RBF_ERR" | sed -n 's/.*preserved installer backup at: //p' | head -n 1)"
+    [[ -n "$TX_RBF_BKP" && -d "$TX_RBF_BKP" && -f "$TX_RBF_BKP/PROMPTKIT.md" && -f "$TX_RBF_BKP/target_0" ]] || { echo "Test 41e: preserved backup dir missing: '$TX_RBF_BKP'" >&2; exit 1; }
+    rm -rf "$TX_RBF_BKP"
+fi
+
+# Test 41f: Post-commit Step 8 assert failure still records COMMITTED before non-zero exit.
+TX_POST_KIT="$TEST_ROOT/tx_post_kit"
+TX_POST_HOST="$TEST_ROOT/tx_post_host"
+mkdir -p "$TX_POST_HOST"
+copy_kit "$TX_POST_KIT"
+rm -f "$TX_POST_KIT/workflows/route.md"
+TX_POST_FILE="$TEST_ROOT/tx_post.log"
+: > "$TX_POST_FILE"
+if PROMPTKIT_TX_STATUS_FILE="$TX_POST_FILE" HOME="$FAKE_HOME" bash "$TX_POST_KIT/init.sh" --lite --host=agents "$TX_POST_HOST" >/dev/null 2>&1; then
+    echo "Test 41f: partial kit assert unexpectedly exited 0" >&2
+    exit 1
+fi
+TX_POST_LINES="$(tr '\n' ',' < "$TX_POST_FILE")"
+[[ "$TX_POST_LINES" == "ENTERED,COMMIT_STARTED,COMMITTED," ]] || { echo "Test 41f: expected COMMITTED on post-commit assert failure, got: $TX_POST_LINES" >&2; exit 1; }
+
 # Test 37: manifest coverage guard. Every engine-relative path the installers
 # resolve must be a row of scripts/setup-assert-files.txt or sit on the
 # exemption list below with a written reason. The manifest is what the installer

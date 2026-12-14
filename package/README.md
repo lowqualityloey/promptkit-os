@@ -27,15 +27,22 @@ Requires Node 18+ (the courier runs on Node; the installed product does not) —
 If `.promptkit/` already exists and is not empty, the courier **refuses to overlay it** — a tarball merge can leave stale files behind and mix delivery doors. The right update path depends on how it was installed:
 
 ```bash
-# courier install — download, SHA-verify, extract to a staging tree, then swap
-# atomically with rollback on failure
+# courier install — download, SHA-verify, extract to a staging tree, run
+# Windows preflight, swap kit tree with a retained sibling backup until
+# installer completion, and restore on verified rollback
 npx promptkit-os@latest --update
 
 # git-submodule install
 git submodule update --remote --merge .promptkit && bash .promptkit/init.sh
 ```
 
-`--update` is courier-only: it refuses when `.promptkit/.git` exists and points you at the submodule command, refuses a missing `.promptkit/`, and is mutually exclusive with `--force`. Without `--update` the courier detects which case applies and prints the matching command. `--force` overlays anyway, but it is not recommended.
+`--update` is courier-only: it refuses when `.promptkit/.git` exists and points you at the submodule command, refuses a missing `.promptkit/`, and is mutually exclusive with `--force`. Without `--update` the courier detects which case applies and prints the matching command. `--force` overlays anyway (not recommended), taking a pre-overlay sibling backup first and running recursive structural verification (comparing exact relative paths, `lstat` entry types, regular-file sizes, and symlink targets without following symlinks) before aborting if backup creation or structural verification fails.
+
+### Upgrade Recovery & Documented Limitations
+
+- **Representative Windows preflight**: On Windows, before modifying `.promptkit/`, the courier runs a best-effort `pwsh -NoProfile -File` probe inside the staging directory (same filesystem/UNC share and unsigned-script policy context) and cleans up the probe afterward. It never silently passes `-ExecutionPolicy Bypass` and never automatically falls back to `bash` after an arbitrary PowerShell failure. If preflight detects a policy rejection, `.promptkit/` and consumer files stay untouched.
+- **Verified rollback vs uncertain state**: On `--update` and `--force`, the courier retains its sibling `.promptkit-backup-*` directory until the installer completes. When the installer confirms pre-mutation cancellation/abort or verified complete consumer-file rollback via its internal `PROMPTKIT_TX_STATUS_FILE` handshake (or when a verified pre-launch error occurs with an empty handshake), the courier restores the previous `.promptkit/` (or removes the newly created `.promptkit/` on a fresh install). When recovery cannot be verified (missing/malformed handshake on non-zero exit, failed rollback, contradictory success signal, unclassified or contradictory spawn error, or post-commit assert failure), the courier preserves recovery artifacts and prints shell-quoted repair commands instead of claiming a clean rollback.
+- **Known limits**: Multi-file install recovery is not an atomic filesystem transaction. Newly created empty project directories (`docs/tasks`, `.github`, etc.) are not removed on rollback; abrupt process termination (`SIGKILL`/power loss) leaves recovery artifacts for manual inspection; and concurrent courier invocations against the same project directory are not serialized by a cross-process lock.
 
 ## Version pinning
 
