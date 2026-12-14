@@ -577,7 +577,7 @@ try {
   for (const fq of ['C:\\Users\\dev\\proj', 'D:/proj', '\\\\wsl.localhost\\Ubuntu\\home\\u\\proj', '//server/share/proj']) {
     assert.equal(courierMod.isFullyQualifiedWindowsPath(fq), true, `expected fully qualified: ${fq}`);
   }
-  for (const rel of ['', '.', './proj', '..\\proj', 'my-proj', '\\proj', '/proj', 'C:proj', 'C:.', '\\\\', '\\\\server', '\\\\server\\']) {
+  for (const rel of ['', '   ', '.', './proj', '..\\proj', 'my-proj', '\\proj', '/proj', 'C:proj', 'C:.', ' C:\\Users\\dev\\proj', '\tD:/proj', ' \\\\wsl.localhost\\Ubuntu\\home\\u\\proj', ' //server/share/proj', '\\\\', '\\\\server', '\\\\server\\']) {
     assert.equal(courierMod.isFullyQualifiedWindowsPath(rel), false, `expected non-fully-qualified: ${rel}`);
   }
 
@@ -627,21 +627,29 @@ try {
     assert.match(r.message, expectedPattern);
   }
 
-  // Relative and drive-relative positional paths while cwd is SystemRoot must also fail closed.
-  for (const badArg of ['.', './sub', 'my-project', '\\root-rel', 'C:project']) {
+  // Relative, drive-relative, and leading-whitespace positional paths while cwd is SystemRoot must fail closed inside resolveProjectRoot itself.
+  for (const badArg of ['.', './sub', 'my-project', '\\root-rel', 'C:project', ' C:\\Users\\dev\\proj', ' \\\\wsl.localhost\\Ubuntu\\home\\dev\\app']) {
     const relRes = courierMod.resolveProjectRoot([badArg], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: uncDirStat, version });
-    assert.equal(relRes.ok, false, `must refuse relative arg '${badArg}' under SystemRoot`);
+    assert.equal(relRes.ok, false, `must refuse invalid/relative arg '${badArg}' under SystemRoot`);
     assert.equal(relRes.reason, 'relative_under_system_root');
     assert.match(relRes.message, /relative or drive-relative path/);
   }
 
-  // Explicit absolute local and UNC paths succeed even when cwd is SystemRoot.
-  const absLocal = courierMod.resolveProjectRoot(['C:\\Users\\dev\\My App'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: uncDirStat, version });
+  // Explicit absolute local and UNC paths succeed even when cwd is SystemRoot, without calling statSync on INIT_CWD.
+  let absStatCalls = 0;
+  const forbidAbsStat = () => {
+    absStatCalls += 1;
+    throw new Error('classifyInitCwd must not stat INIT_CWD when explicit root is fully qualified');
+  };
+  const absLocal = courierMod.resolveProjectRoot(['C:\\Users\\dev\\My App'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: forbidAbsStat, version });
   assert.equal(absLocal.ok, true);
   assert.equal(absLocal.root, 'C:\\Users\\dev\\My App');
-  const absUnc = courierMod.resolveProjectRoot(['\\\\wsl.localhost\\Ubuntu\\home\\dev\\app'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: uncDirStat, version });
+  assert.equal(absLocal.initCwdInfo, null);
+  const absUnc = courierMod.resolveProjectRoot(['\\\\wsl.localhost\\Ubuntu\\home\\dev\\app'], { platform: 'win32', cwd: 'C:\\Windows', env: winSysEnv, statSync: forbidAbsStat, version });
   assert.equal(absUnc.ok, true);
   assert.equal(absUnc.root, '\\\\wsl.localhost\\Ubuntu\\home\\dev\\app');
+  assert.equal(absUnc.initCwdInfo, null);
+  assert.equal(absStatCalls, 0, 'explicit fully qualified local/UNC roots must never probe INIT_CWD');
 
   // Relative paths in ordinary Windows directories preserve existing behavior; POSIX unaffected.
   const ordinaryRel = courierMod.resolveProjectRoot(['my-project'], { platform: 'win32', cwd: 'C:\\Users\\dev\\workspace', env: { SystemRoot: 'C:\\WINDOWS' }, version });
@@ -667,6 +675,8 @@ try {
       run('win32-systemroot-implicit-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: sysRoot, exit: 1, fetch: false, install: false, message: /refusing unsafe implicit installation\/update in Windows system directory/ });
       run('win32-systemroot-dot-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update'], positionalArg: '.', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path '\.' under Windows system directory/ });
       run('win32-systemroot-drive-relative-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: 'C:project', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path 'C:project'/ });
+      run('win32-systemroot-leading-space-local-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: ' C:\\Users\\dev\\proj', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path ' C:\\Users\\dev\\proj' under Windows system directory/ });
+      run('win32-systemroot-leading-space-unc-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: ' \\\\server\\share\\proj', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path ' \\\\server\\share\\proj' under Windows system directory/ });
       run('win32-systemroot-help-ok', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--help'], omitRoot: true, exit: 0, fetch: false, install: false, stdoutMessage: /Usage:/ });
       const explicitFromSysRoot = path.join(work, 'projects', 'win32-explicit-from-sysroot');
       fs.mkdirSync(explicitFromSysRoot, { recursive: true });

@@ -574,11 +574,9 @@ function isWindowsSystemRoot(dir, env = process.env) {
 }
 
 function isFullyQualifiedWindowsPath(arg) {
-  if (typeof arg !== "string") return false;
-  const s = arg.trim();
-  if (!s) return false;
-  if (/^[A-Za-z]:[\\/]/.test(s)) return true;
-  if (/^(?:\\\\|\/\/)[^\\/\r\n]+[\\/][^\\/\r\n]+/.test(s)) return true;
+  if (typeof arg !== "string" || !arg) return false;
+  if (/^[A-Za-z]:[\\/]/.test(arg)) return true;
+  if (/^(?:\\\\|\/\/)[^\\/\r\n]+[\\/][^\\/\r\n]+/.test(arg)) return true;
   return false;
 }
 
@@ -680,28 +678,28 @@ function resolveProjectRoot(args, options = {}) {
   const rawPositional = hasPositional ? positional[0] : null;
 
   if (platform === "win32" && isWindowsSystemRoot(cwd, env)) {
-    const initCwdInfo = classifyInitCwd(env.INIT_CWD, statFn);
-    if (!hasPositional || !isFullyQualifiedWindowsPath(rawPositional)) {
+    if (hasPositional && isFullyQualifiedWindowsPath(rawPositional)) {
       return {
-        ok: false,
-        reason: hasPositional ? "relative_under_system_root" : "implicit_system_root",
-        initCwdInfo,
-        message: formatSystemRootRefusal({
-          version,
-          modeFlags,
-          forwardedFlags,
-          rawPositional,
-          cwd,
-          initCwdInfo,
-        }),
+        ok: true,
+        root: pathImpl.resolve(cwd, rawPositional),
+        usedPositional: true,
+        fromSystemRoot: true,
+        initCwdInfo: null,
       };
     }
+    const initCwdInfo = classifyInitCwd(env.INIT_CWD, statFn);
     return {
-      ok: true,
-      root: pathImpl.resolve(cwd, rawPositional),
-      usedPositional: true,
-      fromSystemRoot: true,
+      ok: false,
+      reason: hasPositional ? "relative_under_system_root" : "implicit_system_root",
       initCwdInfo,
+      message: formatSystemRootRefusal({
+        version,
+        modeFlags,
+        forwardedFlags,
+        rawPositional,
+        cwd,
+        initCwdInfo,
+      }),
     };
   }
 
