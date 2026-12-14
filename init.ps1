@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     PromptKit OS 1-Click Setup Script for Windows (PowerShell)
     Supports profiles: --lite, --balanced (default), --turbo --experimental

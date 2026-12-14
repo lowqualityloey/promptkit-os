@@ -2380,7 +2380,7 @@ try {
         $txPostLines = (([System.IO.File]::ReadAllText($txPostFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
         if ($txPostLines -ne "ENTERED,COMMIT_STARTED,COMMITTED") { throw "Failed Test 41f (post-commit assert): expected COMMITTED, got '$txPostLines'." }
 
-        # Test 42a-p: Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
+        # Test 42a-m (19 shared cases): Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
         # encoding/duplicate guards, archive provenance wording, and post-commit/rollback accuracy.
         $s927Kit = Join-Path $TestRoot "s927_archive_kit"
         New-AssertKitCopy -Destination $s927Kit

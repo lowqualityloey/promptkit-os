@@ -2126,7 +2126,7 @@ fi
 TX_POST_LINES="$(tr '\n' ',' < "$TX_POST_FILE")"
 [[ "$TX_POST_LINES" == "ENTERED,COMMIT_STARTED,COMMITTED," ]] || { echo "Test 41f: expected COMMITTED on post-commit assert failure, got: $TX_POST_LINES" >&2; exit 1; }
 
-# Test 42a-p: Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
+# Test 42a-m (19 shared cases): Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
 # encoding/duplicate guards, archive provenance wording, and post-commit/rollback accuracy.
 S927_KIT="$TEST_ROOT/s927_archive_kit"
 copy_kit "$S927_KIT"
@@ -2325,6 +2325,103 @@ fi
 step8_out="$(PROMPTKIT_TX_STATUS_FILE="$TEST_ROOT/s927_step8.tx" HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$TX_POST_KIT/init.sh" --lite --host=agents --engine-version=v2.12.1 "$TX_POST_HOST" 2>&1 || true)"
 grep -qF 'Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown' <<< "$step8_out" || { echo "Test 42m (Step 8): missing committed Stamped line: $step8_out" >&2; exit 1; }
 grep -qFx -- '- **Engine Version**: v2.12.1 @ unknown' "$TX_POST_HOST/docs/STATE.md" || { echo "Test 42m (Step 8): STATE.md not updated on post-commit Step 8 fail" >&2; exit 1; }
+
+# Test 42n (Bash-specific operational fault-injection cases): od read failure, partial od + non-zero exit,
+# awk exit 1/2, empty output exit 0, unexpected token exit 0, INVALID_UTF8 + non-zero exit,
+# validation mktemp failure, and ROLLBACK_FAILED backup preservation under operational failure.
+FAULT_BIN="$TEST_ROOT/s927_fault_bin"
+mkdir -p "$FAULT_BIN"
+REAL_OD="$(command -v od)"
+REAL_AWK="$(command -v awk)"
+REAL_MKTEMP="$(command -v mktemp)"
+cat > "$FAULT_BIN/od" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+    if [[ "\$arg" == *"/docs/STATE.md" ]]; then
+        if [[ "\${S927_FAULT_MODE:-}" == "od_fail" ]]; then
+            echo "mock od I/O error" >&2
+            exit 1
+        elif [[ "\${S927_FAULT_MODE:-}" == "od_partial_fail" ]]; then
+            printf ' 23 20 53 0a\n'
+            echo "mock od mid-read EIO" >&2
+            exit 1
+        fi
+    fi
+done
+exec "$REAL_OD" "\$@"
+EOF
+cat > "$FAULT_BIN/awk" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+    if [[ "\$arg" == *"VALID_UTF8"* ]]; then
+        case "\${S927_FAULT_MODE:-}" in
+            awk_exit1) echo "mock awk error" >&2; exit 1 ;;
+            awk_exit2) echo "mock awk fatal syntax" >&2; exit 2 ;;
+            awk_empty_0) exit 0 ;;
+            awk_weird_0) printf 'UNEXPECTED_TOKEN\n'; exit 0 ;;
+            awk_invalid_nonzero) printf 'INVALID_UTF8\n'; exit 2 ;;
+        esac
+    fi
+done
+exec "$REAL_AWK" "\$@"
+EOF
+cat > "$FAULT_BIN/mktemp" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+    if [[ "\$arg" == *"state_hex."* && "\${S927_FAULT_MODE:-}" == "mktemp_fail" ]]; then
+        echo "mock mktemp failure" >&2
+        exit 1
+    fi
+done
+exec "$REAL_MKTEMP" "\$@"
+EOF
+chmod +x "$FAULT_BIN/od" "$FAULT_BIN/awk" "$FAULT_BIN/mktemp"
+
+for fault_mode in od_fail od_partial_fail awk_exit1 awk_exit2 awk_empty_0 awk_weird_0 awk_invalid_nonzero mktemp_fail; do
+    fhost="$TEST_ROOT/s927_op_${fault_mode}"
+    mkdir -p "$fhost/docs"
+    HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --engine-version=v2.12.0 "$fhost" >/dev/null
+    printf '\357\273\277# State\r\n- **Engine Version**: v2.12.0 @ deadbee\r\n' > "$fhost/docs/STATE.md"
+    cp "$fhost/docs/STATE.md" "$TEST_ROOT/s927_op_${fault_mode}.orig"
+    ftx="$TEST_ROOT/s927_op_${fault_mode}.tx"; : > "$ftx"
+    fout="$TEST_ROOT/s927_op_${fault_mode}.out"
+    ferr="$TEST_ROOT/s927_op_${fault_mode}.err"
+    frc=0
+    S927_FAULT_MODE="$fault_mode" PROMPTKIT_TX_STATUS_FILE="$ftx" HOME="$FAKE_HOME" PATH="$FAULT_BIN:/usr/bin:/bin" \
+        bash "$S927_KIT/init.sh" --balanced --host=agents --engine-version=v2.12.1 "$fhost" >"$fout" 2>"$ferr" || frc=$?
+    [[ "$frc" -ne 0 ]] || { echo "Test 42n ($fault_mode): unexpectedly exited 0" >&2; exit 1; }
+    [[ "$(tr '\n' ',' < "$ftx")" == "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED," ]] || { echo "Test 42n ($fault_mode): expected ROLLBACK_CONFIRMED, got $(cat "$ftx")" >&2; exit 1; }
+    cmp -s "$fhost/docs/STATE.md" "$TEST_ROOT/s927_op_${fault_mode}.orig" || { echo "Test 42n ($fault_mode): STATE.md bytes not restored on rollback" >&2; exit 1; }
+    if grep -qF 'unsupported or malformed UTF-8' "$fout" "$ferr"; then
+        echo "Test 42n ($fault_mode): falsely classified operational failure as malformed UTF-8" >&2
+        exit 1
+    fi
+    if grep -qF 'Stamped docs/STATE.md' "$fout" "$ferr"; then
+        echo "Test 42n ($fault_mode): emitted Stamped output on rolled-back install" >&2
+        exit 1
+    fi
+done
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    frbf="$TEST_ROOT/s927_op_rbf"
+    mkdir -p "$frbf/docs"
+    HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --engine-version=v2.12.0 "$frbf" >/dev/null
+    chmod 444 "$frbf/AGENTS.md"
+    frbf_tx="$TEST_ROOT/s927_op_rbf.tx"; : > "$frbf_tx"
+    frbf_out="$TEST_ROOT/s927_op_rbf.out"; frbf_err="$TEST_ROOT/s927_op_rbf.err"; frbf_rc=0
+    S927_FAULT_MODE="od_fail" PROMPTKIT_TX_STATUS_FILE="$frbf_tx" HOME="$FAKE_HOME" PATH="$FAULT_BIN:/usr/bin:/bin" \
+        bash "$S927_KIT/init.sh" --balanced --host=agents --engine-version=v2.12.1 "$frbf" >"$frbf_out" 2>"$frbf_err" || frbf_rc=$?
+    chmod 644 "$frbf/AGENTS.md"
+    [[ "$frbf_rc" -ne 0 ]] || { echo "Test 42n (op ROLLBACK_FAILED): unexpectedly succeeded" >&2; exit 1; }
+    [[ "$(tr '\n' ',' < "$frbf_tx")" == "ENTERED,COMMIT_STARTED,ROLLBACK_FAILED," ]] || { echo "Test 42n (op ROLLBACK_FAILED): expected ROLLBACK_FAILED, got $(cat "$frbf_tx")" >&2; exit 1; }
+    if grep -qF 'Rolled back project file changes' "$frbf_out" "$frbf_err" || grep -qF 'Stamped docs/STATE.md' "$frbf_out" "$frbf_err"; then
+        echo "Test 42n (op ROLLBACK_FAILED): emitted false restore or Stamped message" >&2
+        exit 1
+    fi
+    frbf_bkp="$(sed -n 's/.*preserved installer backup at: //p' "$frbf_err" | head -n 1)"
+    [[ -n "$frbf_bkp" && -d "$frbf_bkp" && -f "$frbf_bkp/STATE.md" ]] || { echo "Test 42n (op ROLLBACK_FAILED): preserved backup missing STATE.md" >&2; exit 1; }
+    rm -rf "$frbf_bkp"
+fi
 
 # Test 37: manifest coverage guard. Every engine-relative path the installers
 # resolve must be a row of scripts/setup-assert-files.txt or sit on the

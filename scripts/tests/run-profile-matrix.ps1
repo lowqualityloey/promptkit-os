@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     E2E profile matrix tests for init.ps1 (issue #143, PowerShell parity for run-profile-matrix.sh).
 .DESCRIPTION

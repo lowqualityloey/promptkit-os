@@ -1761,8 +1761,16 @@ if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
         exit 1
     fi
     STAMP_ROW="- **Engine Version**: $ENGINE_VERSION @ $ENGINE_SHA"
-    if ! od -An -v -tx1 "$STATE_TRACKER" | awk '
-        BEGIN { need = 0; idx = 0; b0 = ""; b1 = "" }
+    STATE_HEX_TMP="$(mktemp "$STAGING_DIR/state_hex.XXXXXX")"
+    if ! od -An -v -tx1 "$STATE_TRACKER" > "$STATE_HEX_TMP"; then
+        rm -f "$STATE_HEX_TMP"
+        echo "Error: failed to read $STATE_TRACKER for UTF-8 validation." >&2
+        exit 1
+    fi
+    utf8_verdict=""
+    utf8_awk_rc=0
+    utf8_verdict="$(LC_ALL=C awk '
+        BEGIN { need = 0; idx = 0; b0 = ""; b1 = ""; verdict = "VALID_UTF8" }
         {
             for (i = 1; i <= NF; i++) {
                 h = tolower($i)
@@ -1770,11 +1778,11 @@ if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
                 if (idx == 0) b0 = h
                 else if (idx == 1) {
                     b1 = h
-                    if ((b0 == "ff" && b1 == "fe") || (b0 == "fe" && b1 == "ff")) exit 2
+                    if ((b0 == "ff" && b1 == "fe") || (b0 == "fe" && b1 == "ff")) { verdict = "INVALID_UTF8"; exit 0 }
                 }
                 idx++
                 v = hexbyte(h)
-                if (v < 0 || v == 0) exit 2
+                if (v < 0 || v == 0) { verdict = "INVALID_UTF8"; exit 0 }
                 if (need == 0) {
                     if (v <= 127) {
                         need = 0
@@ -1785,33 +1793,51 @@ if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
                     } else if (v >= 240 && v <= 244) {
                         need = 3; lead = v; pos = 1
                     } else {
-                        exit 2
+                        verdict = "INVALID_UTF8"; exit 0
                     }
                 } else {
-                    if (v < 128 || v > 191) exit 2
+                    if (v < 128 || v > 191) { verdict = "INVALID_UTF8"; exit 0 }
                     if (pos == 1) {
-                        if (lead == 224 && v < 160) exit 2
-                        if (lead == 237 && v > 159) exit 2
-                        if (lead == 240 && v < 144) exit 2
-                        if (lead == 244 && v > 143) exit 2
+                        if (lead == 224 && v < 160) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 237 && v > 159) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 240 && v < 144) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 244 && v > 143) { verdict = "INVALID_UTF8"; exit 0 }
                     }
                     pos++
                     need--
                 }
             }
         }
-        function hexbyte(s,    a, b, d1, d2) {
+        function hexbyte(s,    d1, d2) {
             if (length(s) != 2) return -1
             d1 = index("0123456789abcdef", substr(s, 1, 1)) - 1
             d2 = index("0123456789abcdef", substr(s, 2, 1)) - 1
             if (d1 < 0 || d2 < 0) return -1
             return d1 * 16 + d2
         }
-        END { if (need != 0) exit 2 }
-    '; then
-        STATE_STAMP_ACTION="skipped_encoding"
-        STATE_STAMP_WARNING="[init] Warning: skipped docs/STATE.md Engine Version stamp — unsupported or malformed UTF-8 encoding (existing file preserved)."
-    else
+        END {
+            if (verdict == "VALID_UTF8" && (idx == 0 || need != 0)) verdict = "INVALID_UTF8"
+            printf "%s\n", verdict
+        }
+    ' "$STATE_HEX_TMP")" || utf8_awk_rc=$?
+    rm -f "$STATE_HEX_TMP"
+    if [[ "$utf8_awk_rc" -ne 0 ]]; then
+        echo "Error: UTF-8 validator failed while inspecting $STATE_TRACKER (exit $utf8_awk_rc)." >&2
+        exit 1
+    fi
+    case "$utf8_verdict" in
+        VALID_UTF8)
+            ;;
+        INVALID_UTF8)
+            STATE_STAMP_ACTION="skipped_encoding"
+            STATE_STAMP_WARNING="[init] Warning: skipped docs/STATE.md Engine Version stamp — unsupported or malformed UTF-8 encoding (existing file preserved)."
+            ;;
+        *)
+            echo "Error: UTF-8 validator returned unexpected result '$utf8_verdict' for $STATE_TRACKER." >&2
+            exit 1
+            ;;
+    esac
+    if [[ "$STATE_STAMP_ACTION" != "skipped_encoding" ]]; then
         state_bom_hex="$(head -c 3 "$STATE_TRACKER" | od -An -v -tx1 | tr -d ' \r\n\t')"
         state_has_bom=0
         if [[ "$state_bom_hex" == "efbbbf" ]]; then state_has_bom=1; fi
@@ -1916,6 +1942,8 @@ if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
                 echo "Error: failed to compare staged docs/STATE.md against original file." >&2
                 exit 1
             fi
+            rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+        else
             rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
         fi
     fi
