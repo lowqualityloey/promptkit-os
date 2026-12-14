@@ -2379,6 +2379,219 @@ try {
         if ($txPostRes.ExitCode -eq 0) { throw "Failed Test 41f (post-commit assert): partial kit unexpectedly exited 0." }
         $txPostLines = (([System.IO.File]::ReadAllText($txPostFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
         if ($txPostLines -ne "ENTERED,COMMIT_STARTED,COMMITTED") { throw "Failed Test 41f (post-commit assert): expected COMMITTED, got '$txPostLines'." }
+
+        # Test 42a-m (19 shared cases): Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
+        # encoding/duplicate guards, archive provenance wording, and post-commit/rollback accuracy.
+        $s927Kit = Join-Path $TestRoot "s927_archive_kit"
+        New-AssertKitCopy -Destination $s927Kit
+        $s927Init = Join-Path $s927Kit "init.ps1"
+        $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+
+        function Assert-ByteEqual([byte[]]$Actual, [byte[]]$Expected, [string]$Label) {
+            if ($Actual.Length -ne $Expected.Length) {
+                throw "Failed Test 42 ($Label): byte length mismatch actual=$($Actual.Length) expected=$($Expected.Length)."
+            }
+            for ($idx = 0; $idx -lt $Actual.Length; $idx++) {
+                if ($Actual[$idx] -ne $Expected[$idx]) {
+                    throw "Failed Test 42 ($Label): byte mismatch at offset $idx actual=$($Actual[$idx]) expected=$($Expected[$idx])."
+                }
+            }
+        }
+
+        function Invoke-S927Case {
+            param(
+                [string]$Name,
+                [byte[]]$InitialBytes,
+                [byte[]]$ExpectedBytes,
+                [string]$EngineVer,
+                [string]$KitPath = $s927Init,
+                [bool]$ExpectChange = $true,
+                [string]$ExpectedOutPattern = "",
+                [bool]$CaptureSubprocess = $false
+            )
+            $proj = Join-Path $TestRoot ("s927_" + $Name)
+            $docs = Join-Path $proj "docs"
+            New-Item -ItemType Directory -Path $docs -Force | Out-Null
+            $state = Join-Path $docs "STATE.md"
+            [System.IO.File]::WriteAllBytes($state, $InitialBytes)
+            $staleTime = [DateTime]::SpecifyKind([DateTime]::Parse("2020-01-02T03:04:05"), [DateTimeKind]::Utc)
+            [System.IO.File]::SetLastWriteTimeUtc($state, $staleTime)
+            $argTokens = @('-ProjectRoot', $proj, '--lite', '--host=agents')
+            if (-not [string]::IsNullOrEmpty($EngineVer)) {
+                $argTokens += "--engine-version=$EngineVer"
+            }
+            if ($CaptureSubprocess) {
+                $subArgs = @('-NoProfile', '-File', $KitPath, '-ProjectRoot', $proj, '--lite', '--host=agents')
+                if (-not [string]::IsNullOrEmpty($EngineVer)) { $subArgs += "--engine-version=$EngineVer" }
+                $subOut = (& $pwshExe @subArgs 2>&1 | Out-String)
+                if ($LASTEXITCODE -ne 0) { throw "Failed Test 42 ($Name): subprocess init.ps1 exited $LASTEXITCODE ($subOut)" }
+                $outText = $subOut
+            } else {
+                $res = Invoke-InitInProcess -ScriptPath $KitPath -ArgTokens $argTokens
+                if ($res.ExitCode -ne 0) { throw "Failed Test 42 ($Name): init.ps1 exited $($res.ExitCode) ($($res.Output))" }
+                $outText = $res.Output
+            }
+            $actualBytes = [System.IO.File]::ReadAllBytes($state)
+            Assert-ByteEqual $actualBytes $ExpectedBytes $Name
+            if (-not $ExpectChange) {
+                $afterTime = [System.IO.File]::GetLastWriteTimeUtc($state)
+                if ($afterTime -ne $staleTime) {
+                    throw "Failed Test 42 ($Name): mtime changed on no-op ($staleTime -> $afterTime)."
+                }
+                if ($outText -match 'Stamped docs/STATE\.md') {
+                    throw "Failed Test 42 ($Name): unexpected Stamped line on no-op: $outText"
+                }
+            }
+            if (-not [string]::IsNullOrEmpty($ExpectedOutPattern) -and $outText -notmatch $ExpectedOutPattern) {
+                throw "Failed Test 42 ($Name): missing pattern '$ExpectedOutPattern' in output: $outText"
+            }
+        }
+
+        # 42a: Fresh seed without STATE.md -> created, stamped, archive provenance note printed.
+        $s927Fresh = Join-Path $TestRoot "s927_fresh"
+        New-Item -ItemType Directory -Path $s927Fresh -Force | Out-Null
+        $freshRes = Invoke-InitInProcess -ScriptPath $s927Init -ArgTokens @('-ProjectRoot', $s927Fresh, '--lite', '--host=agents', '--engine-version=v2.12.1')
+        if ($freshRes.ExitCode -ne 0) { throw "Failed Test 42a: $($freshRes.Output)" }
+        if ($freshRes.Output -notmatch [regex]::Escape('Created: docs/STATE.md')) { throw "Failed Test 42a: missing Created line" }
+        if ($freshRes.Output -notmatch [regex]::Escape('Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown (Git metadata unavailable; unknown SHA is expected for archive installations)')) {
+            throw "Failed Test 42a: missing archive provenance line: $($freshRes.Output)"
+        }
+        $freshStateLines = [System.IO.File]::ReadAllLines((Join-Path $s927Fresh "docs\STATE.md"))
+        if ($freshStateLines -notcontains '- **Engine Version**: v2.12.1 @ unknown') { throw "Failed Test 42a: STATE.md missing expected row" }
+
+        # 42b: Existing different stamp (LF no BOM, Unicode CJK/emoji + $1/\/&/| prose preserved byte-for-byte).
+        $diffBefore = $utf8NoBom.GetBytes("# State café 中文 🚀`n- Keep: `$1 \1 & |`n- **Last Updated**: 2026-12-01`n- **Engine Version**: v2.12.0 @ deadbee`nTrailing   `n`nEnd`n")
+        $diffAfter = $utf8NoBom.GetBytes("# State café 中文 🚀`n- Keep: `$1 \1 & |`n- **Last Updated**: 2026-12-01`n- **Engine Version**: v2.12.1 @ unknown`nTrailing   `n`nEnd`n")
+        Invoke-S927Case -Name "diff" -InitialBytes $diffBefore -ExpectedBytes $diffAfter -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern ([regex]::Escape('[✓] Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown (Git metadata unavailable; unknown SHA is expected for archive installations)'))
+
+        # 42c: Identical stamp no-op -> exact bytes & mtime unchanged, no Stamped stdout.
+        Invoke-S927Case -Name "noop" -InitialBytes $diffAfter -ExpectedBytes $diffAfter -EngineVer "v2.12.1" -ExpectChange $false
+
+        # 42d: UTF-8 BOM + pure CRLF (replace, insert after Last Updated, and identical CRLF no-op).
+        $bomCrlfBefore = $utf8Bom.GetBytes("# State`r`n- **Last Updated**: 2026-12-01`r`n- **Engine Version**: v2.12.0 @ unknown`r`nTail`r`n")
+        $bomCrlfAfter = $utf8Bom.GetBytes("# State`r`n- **Last Updated**: 2026-12-01`r`n- **Engine Version**: v2.12.1 @ unknown`r`nTail`r`n")
+        $bomCrlfInsert = $utf8Bom.GetBytes("# State`r`n- **Last Updated**: 2026-12-01`r`nTail`r`n")
+        Invoke-S927Case -Name "bom_crlf" -InitialBytes $bomCrlfBefore -ExpectedBytes $bomCrlfAfter -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md Engine Version -> v2\.12\.1 @ unknown'
+        Invoke-S927Case -Name "bom_crlf_ins" -InitialBytes $bomCrlfInsert -ExpectedBytes $bomCrlfAfter -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern ([regex]::Escape('[+] Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown'))
+        Invoke-S927Case -Name "bom_crlf_noop" -InitialBytes $bomCrlfAfter -ExpectedBytes $bomCrlfAfter -EngineVer "v2.12.1" -ExpectChange $false
+
+        # 42e: Mixed LF/CRLF preserved per line.
+        $mixedBefore = $utf8NoBom.GetBytes("# Header`r`n- **Last Updated**: 2026-12-01`n- **Engine Version**: v2.12.0 @ unknown`r`nTail LF`nEnd CRLF`r`n")
+        $mixedAfter = $utf8NoBom.GetBytes("# Header`r`n- **Last Updated**: 2026-12-01`n- **Engine Version**: v2.12.1 @ unknown`r`nTail LF`nEnd CRLF`r`n")
+        Invoke-S927Case -Name "mixed" -InitialBytes $mixedBefore -ExpectedBytes $mixedAfter -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md'
+
+        # 42f: Stamp at EOF without trailing newline -> no unwanted trailing newline added.
+        $eofStampBefore = $utf8NoBom.GetBytes("# State`r`n- **Last Updated**: 2026-12-01`r`n- **Engine Version**: v2.12.0 @ oldsha")
+        $eofStampAfter = $utf8NoBom.GetBytes("# State`r`n- **Last Updated**: 2026-12-01`r`n- **Engine Version**: v2.12.1 @ unknown")
+        Invoke-S927Case -Name "eof_stamp" -InitialBytes $eofStampBefore -ExpectedBytes $eofStampAfter -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md'
+
+        # 42g: Last Updated at EOF without trailing newline (single-line -> LF fallback; CRLF predecessor -> CRLF).
+        $eofLu1Before = $utf8NoBom.GetBytes("- **Last Updated**: 2026-12-01")
+        $eofLu1After = $utf8NoBom.GetBytes("- **Last Updated**: 2026-12-01`n- **Engine Version**: v2.12.1 @ unknown")
+        Invoke-S927Case -Name "eof_lu1" -InitialBytes $eofLu1Before -ExpectedBytes $eofLu1After -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md'
+        $eofLu2Before = $utf8NoBom.GetBytes("# H`r`n- **Last Updated**: 2026-12-01")
+        $eofLu2After = $utf8NoBom.GetBytes("# H`r`n- **Last Updated**: 2026-12-01`r`n- **Engine Version**: v2.12.1 @ unknown")
+        Invoke-S927Case -Name "eof_lu2" -InitialBytes $eofLu2Before -ExpectedBytes $eofLu2After -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md'
+
+        # 42h: BOM-prefixed first-line anchor recognized and BOM preserved.
+        $bomLine1Before = $utf8Bom.GetBytes("- **Engine Version**: v2.12.0 @ old`nBody`n")
+        $bomLine1After = $utf8Bom.GetBytes("- **Engine Version**: v2.12.1 @ unknown`nBody`n")
+        Invoke-S927Case -Name "bom_line1" -InitialBytes $bomLine1Before -ExpectedBytes $bomLine1After -EngineVer "v2.12.1" -ExpectChange $true -ExpectedOutPattern 'Stamped docs/STATE\.md'
+
+        # 42i: Duplicate Engine Version rows -> untouched, unchanged mtime, ambiguity warning on stderr, no Stamped stdout.
+        $dupBytes = $utf8NoBom.GetBytes("# State`n- **Engine Version**: v2.12.0 @ unknown`n## History`n- **Engine Version**: v2.10.0 @ abc1234`n")
+        Invoke-S927Case -Name "dup" -InitialBytes $dupBytes -ExpectedBytes $dupBytes -EngineVer "v2.12.1" -ExpectChange $false -ExpectedOutPattern 'multiple Engine Version rows' -CaptureSubprocess $true
+
+        # 42j: Missing anchors & empty existing file -> untouched, unchanged mtime, no Stamped stdout.
+        $noAnchorBytes = $utf8NoBom.GetBytes("# Notes only`nNothing to stamp here.`n")
+        Invoke-S927Case -Name "noanchor" -InitialBytes $noAnchorBytes -ExpectedBytes $noAnchorBytes -EngineVer "v2.12.1" -ExpectChange $false
+        Invoke-S927Case -Name "empty" -InitialBytes ([byte[]]@()) -ExpectedBytes ([byte[]]@()) -EngineVer "v2.12.1" -ExpectChange $false
+
+        # 42k: Unsupported encodings (malformed UTF-8 & UTF-16LE BOM + NUL bytes) -> untouched, encoding warning.
+        $badUtf8Bytes = [byte[]](0x23, 0x20, 0xC0, 0xAF, 0x0A) + $utf8NoBom.GetBytes("- **Engine Version**: v2.12.0 @ unknown`n")
+        Invoke-S927Case -Name "badutf8" -InitialBytes $badUtf8Bytes -ExpectedBytes $badUtf8Bytes -EngineVer "v2.12.1" -ExpectChange $false -ExpectedOutPattern 'unsupported or malformed UTF-8' -CaptureSubprocess $true
+        $utf16Bytes = [byte[]](0xFF, 0xFE, 0x23, 0x00, 0x20, 0x00, 0x53, 0x00)
+        Invoke-S927Case -Name "utf16" -InitialBytes $utf16Bytes -ExpectedBytes $utf16Bytes -EngineVer "v2.12.1" -ExpectChange $false -ExpectedOutPattern 'unsupported or malformed UTF-8' -CaptureSubprocess $true
+
+        # 42l: Git repo provenance vs unresolved-.git SHA provenance (must NOT falsely blame archive install when .git exists).
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            $s927GitKit = Join-Path $TestRoot "s927_git_kit"
+            New-AssertKitCopy -Destination $s927GitKit
+            & git -C $s927GitKit init -q
+            & git -C $s927GitKit config user.email "test@example.com"
+            & git -C $s927GitKit config user.name "Test"
+            & git -C $s927GitKit add -A
+            & git -C $s927GitKit commit -q -m "seed"
+            & git -C $s927GitKit tag v3.1.4
+            $gitShortSha = (& git -C $s927GitKit rev-parse --short HEAD | Select-Object -First 1).Trim()
+            Invoke-S927Case -Name "git_host" -InitialBytes ($utf8NoBom.GetBytes("# S`n- **Engine Version**: v1.0.0 @ 0000000`n")) -ExpectedBytes ($utf8NoBom.GetBytes("# S`n- **Engine Version**: v3.1.4 @ $gitShortSha`n")) -EngineVer "" -KitPath (Join-Path $s927GitKit "init.ps1") -ExpectChange $true -ExpectedOutPattern ([regex]::Escape("Stamped docs/STATE.md Engine Version -> v3.1.4 @ $gitShortSha") + "(\r?\n|$)")
+
+            $s927EmptyGitKit = Join-Path $TestRoot "s927_emptygit_kit"
+            New-AssertKitCopy -Destination $s927EmptyGitKit
+            & git -C $s927EmptyGitKit init -q
+            Invoke-S927Case -Name "emptygit_host" -InitialBytes ($utf8NoBom.GetBytes("# S`n- **Engine Version**: v1.0.0 @ 0000000`n")) -ExpectedBytes ($utf8NoBom.GetBytes("# S`n- **Engine Version**: unknown @ unknown`n")) -EngineVer "" -KitPath (Join-Path $s927EmptyGitKit "init.ps1") -ExpectChange $true -ExpectedOutPattern ([regex]::Escape('Stamped docs/STATE.md Engine Version -> unknown @ unknown (Git commit SHA unavailable)'))
+        }
+
+        # 42m: Post-stamp ROLLBACK_CONFIRMED (with BOM+CRLF STATE.md) restores exact bytes and emits ZERO Stamped line;
+        # ROLLBACK_FAILED preserves backup and emits ZERO Stamped claim; Step 8 post-commit failure retains Stamped output.
+        $s927RbHost = Join-Path $TestRoot "s927_rb_host"
+        New-Item -ItemType Directory -Path (Join-Path $s927RbHost "docs") -Force | Out-Null
+        $rbSeed = Invoke-InitInProcess -ScriptPath $s927Init -ArgTokens @('-ProjectRoot', $s927RbHost, '--lite', '--host=agents', '--engine-version=v2.12.0')
+        if ($rbSeed.ExitCode -ne 0) { throw "Failed Test 42m (rb seed): $($rbSeed.Output)" }
+        $rbOrigStateBytes = $utf8Bom.GetBytes("# State`r`n- **Engine Version**: v2.12.0 @ deadbee`r`n")
+        [System.IO.File]::WriteAllBytes((Join-Path $s927RbHost "docs\STATE.md"), $rbOrigStateBytes)
+        $rbRoTarget = Join-Path $s927RbHost "ro_fail.md"
+        [System.IO.File]::WriteAllText($rbRoTarget, "# ReadOnly`n", $utf8NoBom)
+        (Get-Item -LiteralPath $rbRoTarget).IsReadOnly = $true
+        $rbTxLog = Join-Path $TestRoot "s927_rb.tx"
+        [System.IO.File]::WriteAllText($rbTxLog, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $rbTxLog
+        try {
+            $rbRunRes = Invoke-InitInProcess -ScriptPath $s927Init -ArgTokens @('-ProjectRoot', $s927RbHost, '--lite', '--host=agents', '--target=ro_fail.md', '--engine-version=v2.12.1')
+            if ($rbRunRes.ExitCode -eq 0) { throw "Failed Test 42m (ROLLBACK_CONFIRMED): unexpectedly succeeded" }
+        } finally {
+            if (Test-Path -LiteralPath $rbRoTarget) { (Get-Item -LiteralPath $rbRoTarget).IsReadOnly = $false }
+        }
+        $rbLines = (([System.IO.File]::ReadAllText($rbTxLog) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($rbLines -ne "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED") { throw "Failed Test 42m: unexpected tx log '$rbLines'" }
+        Assert-ByteEqual ([System.IO.File]::ReadAllBytes((Join-Path $s927RbHost "docs\STATE.md"))) $rbOrigStateBytes "42m_rollback_confirmed"
+        if ($rbRunRes.Output -match 'Stamped docs/STATE\.md') { throw "Failed Test 42m: emitted Stamped line on ROLLBACK_CONFIRMED" }
+
+        $s927RbfHost = Join-Path $TestRoot "s927_rbf_host"
+        New-Item -ItemType Directory -Path (Join-Path $s927RbfHost "docs") -Force | Out-Null
+        $rbfSeed = Invoke-InitInProcess -ScriptPath $s927Init -ArgTokens @('-ProjectRoot', $s927RbfHost, '--lite', '--host=agents', '--engine-version=v2.12.0')
+        if ($rbfSeed.ExitCode -ne 0) { throw "Failed Test 42m (rbf seed): $($rbfSeed.Output)" }
+        $rbfTxLog = Join-Path $TestRoot "s927_rbf.tx"
+        [System.IO.File]::WriteAllText($rbfTxLog, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $rbfTxLog
+        $rbfLock = [System.IO.File]::Open((Join-Path $s927RbfHost "PROMPTKIT.md"), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        $rbfOut = ""
+        try {
+            $rbfRes = & $pwshExe -NoProfile -File $s927Init -ProjectRoot $s927RbfHost --balanced --host=agents --engine-version=v2.12.1 2>&1
+            $rbfRc = $LASTEXITCODE
+            $rbfOut = ($rbfRes | Out-String)
+        } finally {
+            $rbfLock.Dispose()
+        }
+        if ($rbfRc -eq 0) { throw "Failed Test 42m (ROLLBACK_FAILED): unexpectedly succeeded" }
+        $rbfLines = (([System.IO.File]::ReadAllText($rbfTxLog) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($rbfLines -ne "ENTERED,COMMIT_STARTED,ROLLBACK_FAILED") { throw "Failed Test 42m: expected ROLLBACK_FAILED, got '$rbfLines'" }
+        if ($rbfOut -match 'Stamped docs/STATE\.md') { throw "Failed Test 42m: emitted Stamped line on ROLLBACK_FAILED" }
+        $rbfBkpMatch = [regex]::Match($rbfOut, 'preserved installer backup at:\s*(\S+)')
+        if (-not $rbfBkpMatch.Success) { throw "Failed Test 42m: missing backup dir diagnostic" }
+        $rbfBkpDir = $rbfBkpMatch.Groups[1].Value.Trim()
+        if (-not (Test-Path -LiteralPath (Join-Path $rbfBkpDir "STATE.md"))) { throw "Failed Test 42m: preserved backup missing STATE.md at '$rbfBkpDir'" }
+        Remove-Item -LiteralPath $rbfBkpDir -Recurse -Force -ErrorAction SilentlyContinue
+
+        $txPostOut = Invoke-InitInProcess -ScriptPath (Join-Path $txPostKit "init.ps1") -ArgTokens @('-ProjectRoot', $txPostHost, '--lite', '--host=agents', '--engine-version=v2.12.1')
+        if ($txPostOut.ExitCode -eq 0) { throw "Failed Test 42m (Step 8): expected partial kit non-zero exit" }
+        if ($txPostOut.Output -notmatch 'Stamped docs/STATE\.md Engine Version -> v2\.12\.1 @ unknown') {
+            throw "Failed Test 42m (Step 8): missing committed Stamped output on post-commit Step 8 failure: $($txPostOut.Output)"
+        }
+        $step8StateLines = [System.IO.File]::ReadAllLines((Join-Path $txPostHost "docs\STATE.md"))
+        if ($step8StateLines -notcontains '- **Engine Version**: v2.12.1 @ unknown') {
+            throw "Failed Test 42m (Step 8): STATE.md missing v2.12.1 stamp"
+        }
     } finally {
         if ($null -eq $savedTxEnv) {
             Remove-Item Env:PROMPTKIT_TX_STATUS_FILE -ErrorAction SilentlyContinue

@@ -1749,25 +1749,203 @@ if [[ ! -f "$STATE_TRACKER" && -f "$TEMPLATE_STATE" ]]; then
     cp "$TEMPLATE_STATE" "$STATE_TRACKER"
     echo -e "  \033[0;32m[+]\\033[0m Created: docs/STATE.md (living project & state tracker)"
 fi
-# STATE.md is copied verbatim, not substituted, so it needs its own stamp pass. A STATE.md
-# that predates this feature has no Engine Version row at all, so insert one after the Last
-# Updated row instead of skipping the file forever; a file carrying neither anchor is left
-# untouched rather than guessed at.
-if [[ -f "$STATE_TRACKER" ]]; then
+# STATE.md is copied verbatim, not substituted, so it needs its own stamp pass (#927):
+# validate strict UTF-8 (reject NUL/UTF-16/malformed UTF-8), preserve BOM, line endings
+# (LF/CRLF/mixed), final-newline state, and unrelated bytes, treat duplicate Engine
+# Version rows conservatively as ambiguous, and skip writes on identical bytes to keep mtime.
+STATE_STAMP_ACTION="unchanged"
+STATE_STAMP_WARNING=""
+if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
+    if [[ ! -r "$STATE_TRACKER" ]]; then
+        echo "Error: cannot read $STATE_TRACKER for Engine Version stamp." >&2
+        exit 1
+    fi
     STAMP_ROW="- **Engine Version**: $ENGINE_VERSION @ $ENGINE_SHA"
-    if grep -q '^- \*\*Engine Version\*\*:' "$STATE_TRACKER" 2>/dev/null; then
-        STAMP_VALUE="$(sed_replacement_escape "$STAMP_ROW")"
-        if sed --version >/dev/null 2>&1; then
-            sed -i "s|^- \*\*Engine Version\*\*:.*|$STAMP_VALUE|" "$STATE_TRACKER"
+    STATE_HEX_TMP="$(mktemp "$STAGING_DIR/state_hex.XXXXXX")"
+    if ! od -An -v -tx1 "$STATE_TRACKER" > "$STATE_HEX_TMP"; then
+        rm -f "$STATE_HEX_TMP"
+        echo "Error: failed to read $STATE_TRACKER for UTF-8 validation." >&2
+        exit 1
+    fi
+    utf8_verdict=""
+    utf8_awk_rc=0
+    utf8_verdict="$(LC_ALL=C awk '
+        BEGIN { need = 0; idx = 0; b0 = ""; b1 = ""; verdict = "VALID_UTF8" }
+        {
+            for (i = 1; i <= NF; i++) {
+                h = tolower($i)
+                if (h == "") continue
+                if (idx == 0) b0 = h
+                else if (idx == 1) {
+                    b1 = h
+                    if ((b0 == "ff" && b1 == "fe") || (b0 == "fe" && b1 == "ff")) { verdict = "INVALID_UTF8"; exit 0 }
+                }
+                idx++
+                v = hexbyte(h)
+                if (v < 0 || v == 0) { verdict = "INVALID_UTF8"; exit 0 }
+                if (need == 0) {
+                    if (v <= 127) {
+                        need = 0
+                    } else if (v >= 194 && v <= 223) {
+                        need = 1; lead = v; pos = 1
+                    } else if (v >= 224 && v <= 239) {
+                        need = 2; lead = v; pos = 1
+                    } else if (v >= 240 && v <= 244) {
+                        need = 3; lead = v; pos = 1
+                    } else {
+                        verdict = "INVALID_UTF8"; exit 0
+                    }
+                } else {
+                    if (v < 128 || v > 191) { verdict = "INVALID_UTF8"; exit 0 }
+                    if (pos == 1) {
+                        if (lead == 224 && v < 160) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 237 && v > 159) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 240 && v < 144) { verdict = "INVALID_UTF8"; exit 0 }
+                        if (lead == 244 && v > 143) { verdict = "INVALID_UTF8"; exit 0 }
+                    }
+                    pos++
+                    need--
+                }
+            }
+        }
+        function hexbyte(s,    d1, d2) {
+            if (length(s) != 2) return -1
+            d1 = index("0123456789abcdef", substr(s, 1, 1)) - 1
+            d2 = index("0123456789abcdef", substr(s, 2, 1)) - 1
+            if (d1 < 0 || d2 < 0) return -1
+            return d1 * 16 + d2
+        }
+        END {
+            if (verdict == "VALID_UTF8" && (idx == 0 || need != 0)) verdict = "INVALID_UTF8"
+            printf "%s\n", verdict
+        }
+    ' "$STATE_HEX_TMP")" || utf8_awk_rc=$?
+    rm -f "$STATE_HEX_TMP"
+    if [[ "$utf8_awk_rc" -ne 0 ]]; then
+        echo "Error: UTF-8 validator failed while inspecting $STATE_TRACKER (exit $utf8_awk_rc)." >&2
+        exit 1
+    fi
+    case "$utf8_verdict" in
+        VALID_UTF8)
+            ;;
+        INVALID_UTF8)
+            STATE_STAMP_ACTION="skipped_encoding"
+            STATE_STAMP_WARNING="[init] Warning: skipped docs/STATE.md Engine Version stamp — unsupported or malformed UTF-8 encoding (existing file preserved)."
+            ;;
+        *)
+            echo "Error: UTF-8 validator returned unexpected result '$utf8_verdict' for $STATE_TRACKER." >&2
+            exit 1
+            ;;
+    esac
+    if [[ "$STATE_STAMP_ACTION" != "skipped_encoding" ]]; then
+        state_bom_hex="$(head -c 3 "$STATE_TRACKER" | od -An -v -tx1 | tr -d ' \r\n\t')"
+        state_has_bom=0
+        if [[ "$state_bom_hex" == "efbbbf" ]]; then state_has_bom=1; fi
+        state_last_byte="$(tail -c 1 "$STATE_TRACKER" | od -An -tuC | tr -d ' \r\n\t')"
+        state_ends_lf=0
+        if [[ "$state_last_byte" == "10" ]]; then state_ends_lf=1; fi
+
+        STATE_BODY_TMP="$(mktemp "$STAGING_DIR/state_body.XXXXXX")"
+        STATE_CAND_BODY="$(mktemp "$STAGING_DIR/state_cand.XXXXXX")"
+        STATE_STAGE_TMP="$(mktemp "$STAGING_DIR/state_stage.XXXXXX")"
+        if [[ "$state_has_bom" -eq 1 ]]; then
+            tail -c +4 "$STATE_TRACKER" > "$STATE_BODY_TMP"
         else
-            sed -i.bak "s|^- \*\*Engine Version\*\*:.*|$STAMP_VALUE|" "$STATE_TRACKER" && rm -f "$STATE_TRACKER.bak"
+            cp "$STATE_TRACKER" "$STATE_BODY_TMP"
         fi
-    elif grep -q '^- \*\*Last Updated\*\*:' "$STATE_TRACKER" 2>/dev/null; then
-        STATE_STAMP_TMP="$(mktemp "$STAGING_DIR/state_stamp.XXXXXX")"
-        awk -v row="$STAMP_ROW" '{ print } /^- \*\*Last Updated\*\*:/ && !done { print row; done = 1 }' \
-            "$STATE_TRACKER" > "$STATE_STAMP_TMP"
-        cat "$STATE_STAMP_TMP" > "$STATE_TRACKER"
-        rm -f "$STATE_STAMP_TMP"
+
+        if ! read -r state_eng_count state_last_count state_total_lines < <(LC_ALL=C awk '
+            BEGIN { eng = 0; lu = 0 }
+            {
+                line = $0
+                sub(/\r$/, "", line)
+                if (line ~ /^- \*\*Engine Version\*\*:/) eng++
+                if (line ~ /^- \*\*Last Updated\*\*:/) lu++
+            }
+            END { printf "%d %d %d\n", eng, lu, NR }
+        ' "$STATE_BODY_TMP"); then
+            rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+            echo "Error: failed to inspect $STATE_TRACKER anchors." >&2
+            exit 1
+        fi
+
+        if [[ "$state_eng_count" -gt 1 ]]; then
+            STATE_STAMP_ACTION="skipped_ambiguous"
+            STATE_STAMP_WARNING="[init] Warning: skipped docs/STATE.md Engine Version stamp — found multiple Engine Version rows (existing file preserved)."
+            rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+        elif [[ "$state_eng_count" -eq 1 || "$state_last_count" -ge 1 ]]; then
+            state_mode="replace"
+            if [[ "$state_eng_count" -eq 0 ]]; then state_mode="insert"; fi
+            if ! LC_ALL=C PK_STAMP_ROW="$STAMP_ROW" PK_STAMP_MODE="$state_mode" PK_ENDS_LF="$state_ends_lf" PK_TOTAL_LINES="$state_total_lines" awk '
+                BEGIN {
+                    row = ENVIRON["PK_STAMP_ROW"]
+                    mode = ENVIRON["PK_STAMP_MODE"]
+                    ends_lf = ENVIRON["PK_ENDS_LF"] + 0
+                    total_lines = ENVIRON["PK_TOTAL_LINES"] + 0
+                    inserted = 0
+                    prev_eol = ""
+                }
+                {
+                    line = $0
+                    had_cr = sub(/\r$/, "", line)
+                    cr = (had_cr ? "\r" : "")
+                    eol = cr "\n"
+                    if (mode == "replace" && line ~ /^- \*\*Engine Version\*\*:/) {
+                        printf "%s%s\n", row, cr
+                    } else if (mode == "insert" && !inserted && line ~ /^- \*\*Last Updated\*\*:/) {
+                        inserted = 1
+                        if (NR < total_lines || ends_lf == 1) {
+                            printf "%s%s%s%s", line, eol, row, eol
+                        } else {
+                            sep = (prev_eol != "" ? prev_eol : "\n")
+                            printf "%s%s%s%s\n", line, cr, sep, row
+                        }
+                    } else {
+                        printf "%s%s\n", line, cr
+                    }
+                    prev_eol = eol
+                }
+            ' "$STATE_BODY_TMP" > "$STATE_CAND_BODY"; then
+                rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+                echo "Error: failed to stage docs/STATE.md Engine Version stamp." >&2
+                exit 1
+            fi
+
+            if [[ "$state_ends_lf" -eq 0 ]]; then
+                cand_bytes="$(wc -c < "$STATE_CAND_BODY" | tr -d ' ')"
+                if [[ "$cand_bytes" -ge 1 ]]; then
+                    head -c $((cand_bytes - 1)) "$STATE_CAND_BODY" > "$STATE_CAND_BODY.trim"
+                    mv "$STATE_CAND_BODY.trim" "$STATE_CAND_BODY"
+                fi
+            fi
+
+            if [[ "$state_has_bom" -eq 1 ]]; then
+                printf '\357\273\277' > "$STATE_STAGE_TMP"
+                cat "$STATE_CAND_BODY" >> "$STATE_STAGE_TMP"
+            else
+                cp "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+            fi
+
+            cmp_rc=0
+            cmp -s "$STATE_TRACKER" "$STATE_STAGE_TMP" || cmp_rc=$?
+            if [[ "$cmp_rc" -eq 0 ]]; then
+                STATE_STAMP_ACTION="unchanged"
+            elif [[ "$cmp_rc" -eq 1 ]]; then
+                cat "$STATE_STAGE_TMP" > "$STATE_TRACKER"
+                if [[ "$state_eng_count" -eq 1 ]]; then
+                    STATE_STAMP_ACTION="updated"
+                else
+                    STATE_STAMP_ACTION="inserted"
+                fi
+            else
+                rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+                echo "Error: failed to compare staged docs/STATE.md against original file." >&2
+                exit 1
+            fi
+            rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+        else
+            rm -f "$STATE_BODY_TMP" "$STATE_CAND_BODY" "$STATE_STAGE_TMP"
+        fi
     fi
 fi
 # GitHub PR/issue templates mirror the GitHub tracker: they are only useful
@@ -1825,6 +2003,24 @@ done
 
 COMMIT_SUCCESS=1
 tx_write_state "COMMITTED" || true
+if [[ -n "$STATE_STAMP_WARNING" ]]; then
+    echo "$STATE_STAMP_WARNING" >&2
+fi
+if [[ "$STATE_STAMP_ACTION" == "updated" || "$STATE_STAMP_ACTION" == "inserted" ]]; then
+    stamp_sha_note=""
+    if [[ "$ENGINE_SHA" == "unknown" ]]; then
+        if [[ ! -e "$SCRIPT_DIR/.git" ]]; then
+            stamp_sha_note=" (Git metadata unavailable; unknown SHA is expected for archive installations)"
+        else
+            stamp_sha_note=" (Git commit SHA unavailable)"
+        fi
+    fi
+    if [[ "$STATE_STAMP_ACTION" == "inserted" ]]; then
+        echo -e "  \033[0;32m[+]\\033[0m Stamped docs/STATE.md Engine Version -> $ENGINE_VERSION @ $ENGINE_SHA$stamp_sha_note"
+    else
+        echo -e "  \033[0;33m[✓]\\033[0m Stamped docs/STATE.md Engine Version -> $ENGINE_VERSION @ $ENGINE_SHA$stamp_sha_note"
+    fi
+fi
 
 # 8. Install-door structural assert (#549). Must stay after COMMIT_SUCCESS=1 and
 # before the banner: a non-zero result fails the install without rolling back.

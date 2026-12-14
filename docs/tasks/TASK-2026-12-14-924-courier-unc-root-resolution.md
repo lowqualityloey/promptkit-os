@@ -9,7 +9,7 @@
 - **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/924#issuecomment-7686457796 (amended #924 acceptance criteria; Level 2 confirmed via workflows/route.md)`
 - **Owner / Actor**: `Maintainer @lowqualityloey (task owner and approver); Antigravity (implementation on fix/924-courier-unc-root-resolution)`
 - **Execution Scope**: `Branch fix/924-courier-unc-root-resolution off origin/main (bc4b2747b2a2170bdd3b63e52a177381e6241ce4) for Issue #924 plus carried-forward #925 Task/Scope Record completion reconciliation.`
-- **Approval Boundary**: `Implementation, dual-shell verification, branch push, PR creation with Refs #924, exact-head CI verification, and fresh adversarial self-audit only. Merge, auto-merge, issue #924 closure, release-npm.yml dry run, tagging, publication, and #927/#926 remain human-authorized boundaries outside this run.`
+- **Approval Boundary**: `Implementation, dual-shell verification, branch push, PR #929 creation with Refs #924, exact-head CI verification, fresh adversarial audit, and subsequent maintainer-authorized merge (`2026-12-14T07:37:37Z`) and Issue #924 closure. Pre-release release-npm.yml (dry_run=true), tagging, publication, and #926 remain outside this completed record.`
 - **Created**: `2026-12-14 06:10 UTC`
 
 ## Boundaries
@@ -40,7 +40,7 @@
   - **Evidence**: `scripts/tests/run-courier-integrity-pin-fixtures.sh (46/46 cross-platform executable fixtures PASS on WSL/Linux including all 44 preserved #925 fixtures); 8-scenario empirical probe matrix on Windows 11 + WSL`
 - [x] **AC-4 Housekeeping, allowlist, & dual-shell CI/audit**: Reconcile `#925` Task Record (`completed`/`Done`/`None`) and Scope Change Record (`Resulting Task State`/`Next Action` with historical approval preserved), update `package/README.md` and `CHANGELOG.md`, keep 4-file npm-pack allowlist untouched, pass dual-shell gates, exact-head CI (12/12, 0 skipped), and fresh adversarial audit on final PR head.
   - **Result**: `Pass`
-  - **Evidence**: `Dual-shell local gates PASS; validate-execution-control PASS; Commit 1 (497d227) CI run 49227177094 (12/12, 0 skipped) + Audit 1 (8026aa54 PASS with non-blocking whitespace item); Commit 2 exact-head CI and fresh final-head audit recorded on PR #929 post-push`
+  - **Evidence**: `Dual-shell local gates PASS; validate-execution-control PASS; Commit 1 (497d227) CI run 49227177094 (12/12) + Audit 1 (8026aa54 PASS); Commit 2 (75597050c18a5ab83f303a4df8d622c15fdb4441) exact-head CI run 49233557441 (12/12, 0 skipped) + final-head audit 4d5d8a28 (PASS, 0 blockers); PR #929 merged 2026-12-14T07:37:37Z at 7047ddee72db2a4e59233a1bcf4622c36408bc8b; Issue #924 closed COMPLETED (comment 7691223111).`
 
 ## Execution Policy
 - **Mode**: `Gated Mode`
@@ -52,18 +52,19 @@
 - **Host Timer Capability**: `Live host timing and forced termination are unavailable inside the kit; commands use host harness timeouts.`
 
 ## State and Ownership
-- **Execution State**: `in_progress`
-- **Mapped `pk:tasks` Status**: `In Progress`
-- **Active Task Pointer**: `TASK-2026-12-14-924-courier-unc-root-resolution`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
+- **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-14 06:10 UTC`
 - **Current Actor**: `Antigravity`
-- **Next Action**: `Complete Commit 2 verification, push to PR #929, verify fresh exact-head CI (12/12, 0 skipped) + fresh independent adversarial audit, update PR #929 description with final SHA/CI/audit/limitations, and stop at human review gate (no merge, issue closure, release-npm.yml, tag, release, or #927/#926).`
+- **Next Action**: `Completed — PR #929 merged cleanly at 7047ddee72db2a4e59233a1bcf4622c36408bc8b and Issue #924 closed completed; carry forward mandatory release-npm.yml (dry_run=true) gate before next release.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-14 06:10 UTC` | `Antigravity` | `Created after @lowqualityloey authorized PR 2 (#924) under Level 2 (Controlled)` | `origin/main @ bc4b274; issue #924 comment 7686457796; empirical 8-scenario probe matrix` |
 | `planned` | `in_progress` | `2026-12-14 06:12 UTC` | `Antigravity` | `Implemented fail-closed SystemRoot guard, relative/drive-relative guard, diagnostic INIT_CWD validator, #924 tests, and carried-forward #925 record reconciliation` | `package/bin/promptkit-os.js, package/README.md, 46 courier fixtures + win32 C:\WINDOWS tests, reconciled #925 records` |
+| `in_progress` | `completed` | `2026-12-14 07:37 UTC` | `Antigravity` | `Maintainer authorized merge of PR #929 (--merge) and completed closure of Issue #924 after Commit 2 exact-head CI (12/12) and final-head adversarial audit PASS (0 blockers)` | `PR #929 MERGED at 7047ddee72db2a4e59233a1bcf4622c36408bc8b (head 75597050c18a5ab83f303a4df8d622c15fdb4441); CI 49233557441 12/12; audit 4d5d8a28 PASS; Issue #924 closed COMPLETED` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -78,16 +79,16 @@
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
 - **Verification Evidence**: `Empirical 8-scenario UNC/Windows/WSL probes on Windows 11; Commit 2 expanded run-courier-integrity-pin-fixtures.sh (46/46 cross-platform executable fixtures + 44 preserved #925 assertions + #924 unit matrix including leading-whitespace rejection and zero-statSync checks PASS in native-LF WSL clone; win32-conditional block in that script did not run under Git Bash due to GNU tar C: path quirk on host); live win32 C:\WINDOWS & UNC INIT_CWD subprocess suite on Windows node v26.15.0 (10/10 PASS, covering leading-whitespace local/UNC rejection on existing targets and --version unknown-flag parity with base bc4b274); dual-shell init-safety, behavioral (Bash 1235/0, PowerShell 1234/0), release-archive (39/0 both shells), validate-references, validate-workflow-invocation, check-math-labels, measure-tokens, measure-per-task-tokens, measure-ceremony-overhead, measure-turbo-overhead, validate-execution-control, check-changelog-entry, scan-staged-secrets, node --check, and git diff --check PASS. Diagnostic limitation: synchronous fs.statSync() on an arbitrary UNC INIT_CWD during refused SystemRoot runs may trigger network filesystem access/latency (no timeout subsystem added); --version was never supported in base bc4b274 and remains unsupported.`
-- **CI Evidence**: `Commit 1 (497d2277f22dfa7ff53acf18b22699569206df47) exact-head CI run 49227177094 PASSED (12/12 jobs, 0 skipped). Commit 2 exact-head CI run executed and recorded on PR #929 after push.`
-- **Review Evidence**: `Commit 1 independent adversarial audit (subagent 8026aa54-3b62-4eb1-987c-19201a371637 on 497d227) PASSED with 0 blockers and 3 minor non-blocking notes; follow-up source review flagged raw-vs-trimmed whitespace mismatch and explicit-root INIT_CWD probe ordering for Commit 2. Fresh Commit 2 independent adversarial audit executed and recorded on PR #929 after CI. No formal GitHub PR review submitted.`
-- **Commit Evidence**: `Commit 1: 497d2277f22dfa7ff53acf18b22699569206df47 on fix/924-courier-unc-root-resolution; Commit 2 corrective pass pushed to fix/924-courier-unc-root-resolution and recorded on PR #929.`
-- **Pull Request Evidence**: `PR #929 (https://github.com/lowqualityloey/promptkit-os/pull/929), OPEN, Refs #924, base bc4b2747b2a2170bdd3b63e52a177381e6241ce4; Issue #924 remains OPEN.`
+- **CI Evidence**: `Commit 1 (497d2277f22dfa7ff53acf18b22699569206df47) exact-head CI run 49227177094 PASSED (12/12 jobs, 0 skipped); Commit 2 (75597050c18a5ab83f303a4df8d622c15fdb4441) exact-head CI run 49233557441 PASSED (12/12 jobs, 0 skipped).`
+- **Review Evidence**: `Commit 1 independent adversarial audit (subagent 8026aa54-3b62-4eb1-987c-19201a371637 on 497d227) PASSED (0 blockers, 3 non-blocking observations). Commit 2 final-head independent adversarial audit (subagent 4d5d8a28-e218-4265-b11e-3f5dcad2ab14 on 75597050c18a5ab83f303a4df8d622c15fdb4441) PASSED (0 blockers, 3 non-blocking observations). Explicit maintainer merge approval on 2026-12-14; no formal GitHub PR review submitted.`
+- **Commit Evidence**: `Commit 1: 497d2277f22dfa7ff53acf18b22699569206df47; Commit 2: 75597050c18a5ab83f303a4df8d622c15fdb4441; Merge commit on main: 7047ddee72db2a4e59233a1bcf4622c36408bc8b.`
+- **Pull Request Evidence**: `PR #929 (https://github.com/lowqualityloey/promptkit-os/pull/929) MERGED via --merge at 2026-12-14T07:37:37Z into bc4b2747b2a2170bdd3b63e52a177381e6241ce4; remote/local branch deleted; Issue #924 closed COMPLETED (https://github.com/lowqualityloey/promptkit-os/issues/924#issuecomment-7691223111).`
 - **Release Evidence**: `Not applicable — PR 2 implementation only; mandatory manual .github/workflows/release-npm.yml (dry_run=true) gate required before the next release because package/bin/promptkit-os.js changed.`
 - **Blocker and Resume Condition**: `None`
-- **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass (Commit 1 CI 49227177094 12/12 PASS; Commit 2 dual-shell local gates PASS; Commit 2 exact-head CI and fresh final-head audit recorded on PR #929 post-push)`
-- **Changed-File Summary**: `Seven files on fix/924-courier-unc-root-resolution (package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, docs/tasks/TASK-2026-12-14-924-courier-unc-root-resolution.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.scope-001.md).`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass (exact-head CI 49233557441 12/12 PASS, final-head audit 4d5d8a28 PASS, merged at 7047ddee72db2a4e59233a1bcf4622c36408bc8b, Issue #924 closed COMPLETED)`
+- **Changed-File Summary**: `Seven files in PR #929 (package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, docs/tasks/TASK-2026-12-14-924-courier-unc-root-resolution.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.md, docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.scope-001.md); reconciled to completed post-merge inside PR 3 (#927).`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `awaiting_review; Antigravity; 2026-12-14 07:10 UTC (Commit 2 corrective pass ready for push, fresh exact-head CI, and fresh adversarial final-head audit on PR #929)`
+- **Completion Decision and Timestamp**: `completed; @lowqualityloey authorized merge at 2026-12-14 07:36 UTC (PR #929 merged 2026-12-14T07:37:37Z as 7047ddee72db2a4e59233a1bcf4622c36408bc8b); Task Record reconciled in PR #927 branch.`
 
 Transition rows use the canonical edges from the full template; the last row matches Execution State.

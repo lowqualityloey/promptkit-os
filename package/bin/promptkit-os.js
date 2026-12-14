@@ -1071,11 +1071,12 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   // Issue #901: record archive provenance (.promptkit/engine.json) BEFORE the
   // canonical installer runs, using the digest the pin check already verified.
   // On --update the whole tree was just replaced, so no stale record survives;
-  // on a fresh install the tree did not exist. User project files (PROMPTKIT.md,
-  // docs/STATE.md) live outside the kit dir and are never touched here. A write
-  // failure aborts loudly instead of shipping a kit doctor cannot identify, and
-  // restores the previous kit backup (or removes the fresh kit) since the
-  // installer has not started yet.
+  // on a fresh install the tree did not exist. writeEngineIdentity() writes only
+  // .promptkit/engine.json — it does not touch PROMPTKIT.md or docs/STATE.md (the
+  // downstream init.sh/init.ps1 installer owns PROMPTKIT.md and stamping
+  // docs/STATE.md's Engine Version row when changed). A write failure aborts loudly
+  // instead of shipping a kit doctor cannot identify, and restores the previous kit
+  // backup (or removes the fresh kit) since the installer has not started yet.
   try {
     writeEngineIdentity(kitDir, engineIdentityRecord(version, expectedDigest));
   } catch (err) {
