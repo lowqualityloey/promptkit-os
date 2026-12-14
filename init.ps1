@@ -678,7 +678,7 @@ if ($Hosts -ne "") { $HostSet = $true }
 if ($AddHost -ne "") {
     if ((Get-HostFile $AddHost) -eq "") {
         Write-Host "[!] Unknown host: $AddHost" -ForegroundColor Red
-        exit 1
+        Exit-PreMutationError 1
     }
     $Hosts = "agents,$AddHost"
     $HostSet = $true
@@ -1654,7 +1654,8 @@ ${dateLine}- **Engine**: $EngineDir
     $text = ($lines -join "`n") + "`n"
 
     if (-not [string]::IsNullOrEmpty($Preset)) {
-        $text = $text -replace "?
+        $text = $text -replace "
+?
 $", ""
         $lines = @($text -split "`r?`n" | Where-Object { $_ -notmatch "^preset:" })
         $lines += "preset: $Preset"

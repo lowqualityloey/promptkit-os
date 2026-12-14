@@ -146,7 +146,8 @@ function cleanupTxStatus(txInfo) {
 // Missing handshake on exit 0 stays compatible with older release installers;
 // missing/malformed/contradictory status on non-zero exit (or contradictory
 // status on exit 0) never claims rollback or clean completion.
-function decideRecoveryAction({ exitCode, spawnError, txKind }) {
+function decideRecoveryAction({ exitCode, signal, spawnError, txKind }) {
+  const exitDesc = exitCode !== null && exitCode !== undefined ? `exit ${exitCode}` : `signal ${signal || "unknown"}`;
   if (spawnError) {
     return { action: "RESTORE_AND_FAIL", reason: "pre-execution installer launch failure" };
   }
@@ -177,12 +178,12 @@ function decideRecoveryAction({ exitCode, spawnError, txKind }) {
   if (txKind === "COMMITTED") {
     return {
       action: "PRESERVE_UNCERTAIN",
-      reason: `installer exited ${exitCode} after recording COMMITTED (post-commit failure; consumer files already updated)`,
+      reason: `installer terminated (${exitDesc}) after recording COMMITTED (post-commit failure; consumer files already updated)`,
     };
   }
   return {
     action: "PRESERVE_UNCERTAIN",
-    reason: `unverified rollback on exit ${exitCode} (handshake state ${txKind})`,
+    reason: `unverified rollback on ${exitDesc} (handshake state ${txKind})`,
   };
 }
 
@@ -194,6 +195,7 @@ function preflightInstaller(stagingDir, options = {}) {
   if (platform !== "win32") return { ok: true };
   const pwshBin = options.pwshBin || "pwsh";
   const probePath = path.join(stagingDir, `.promptkit-preflight-probe-${process.pid}-${Date.now()}.ps1`);
+  let probeResult;
   try {
     fs.writeFileSync(probePath, 'Write-Output "PROMPTKIT_PREFLIGHT_OK"\n', "utf8");
     const res = spawnSync(pwshBin, ["-NoProfile", "-File", probePath], {
@@ -204,27 +206,58 @@ function preflightInstaller(stagingDir, options = {}) {
       const hint = res.error.code === "ENOENT"
         ? "pwsh not found — PowerShell 7 is required on Windows (aka.ms/powershell); or use the git-submodule door and run bash .promptkit/init.sh"
         : res.error.message;
-      return { ok: false, spawnError: res.error, policyRejected: false, detail: hint };
+      probeResult = { ok: false, spawnError: res.error, policyRejected: false, detail: hint };
+    } else {
+      const stdout = String(res.stdout || "");
+      const stderr = String(res.stderr || "").trim();
+      if (res.status === 0 && stdout.includes("PROMPTKIT_PREFLIGHT_OK")) {
+        probeResult = { ok: true };
+      } else {
+        const policyRejected = /SecurityError|PSSecurityException|not digitally signed|running scripts is disabled|AuthorizationManager|Execution_Policies/i.test(stderr);
+        probeResult = {
+          ok: false,
+          spawnError: null,
+          policyRejected,
+          status: res.status,
+          detail: stderr || `pwsh preflight exited ${res.status ?? res.signal}`,
+        };
+      }
     }
-    const stdout = String(res.stdout || "");
-    const stderr = String(res.stderr || "").trim();
-    if (res.status === 0 && stdout.includes("PROMPTKIT_PREFLIGHT_OK")) {
-      return { ok: true };
-    }
-    const policyRejected = /SecurityError|PSSecurityException|not digitally signed|running scripts is disabled|AuthorizationManager|Execution_Policies/i.test(stderr);
-    return {
-      ok: false,
-      spawnError: null,
-      policyRejected,
-      status: res.status,
-      detail: stderr || `pwsh preflight exited ${res.status ?? res.signal}`,
-    };
   } finally {
-    try { fs.rmSync(probePath, { force: true }); } catch (_) { /* best effort cleanup */ }
+    let cleanupErr = null;
+    try {
+      fs.rmSync(probePath, { force: true });
+      if (fs.existsSync(probePath)) cleanupErr = "preflight probe file still present after removal";
+    } catch (err) {
+      cleanupErr = err && err.message ? err.message : String(err);
+    }
+    if (cleanupErr && probeResult && probeResult.ok) {
+      probeResult = {
+        ok: false,
+        spawnError: null,
+        policyRejected: false,
+        detail: `failed to clean up preflight probe ${probePath}: ${cleanupErr}`,
+      };
+    }
+  }
+  return probeResult;
+}
+
+function pathExistsOrSymlink(p) {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (err) {
+    if (err && err.code === "ENOENT") return false;
+    return true;
   }
 }
 
 function backupKitTree(dest, backupPath, mode) {
+  if (mode !== "update" && mode !== "force") return null;
+  if (pathExistsOrSymlink(backupPath)) {
+    throw new Error(`failed to create ${mode === "force" ? "pre-overlay " : ""}backup at ${backupPath}: target path already exists (no changes were made to ${KIT_DIR}/)`);
+  }
   if (mode === "update") {
     fs.renameSync(dest, backupPath);
     if (!fs.existsSync(backupPath)) {
@@ -232,21 +265,37 @@ function backupKitTree(dest, backupPath, mode) {
     }
     return backupPath;
   }
-  if (mode === "force") {
-    const sourceEntries = fs.readdirSync(dest);
-    try {
-      fs.cpSync(dest, backupPath, { recursive: true, verbatimSymlinks: true, errorOnExist: true });
-      const backupEntries = fs.readdirSync(backupPath);
-      if (backupEntries.length !== sourceEntries.length) {
-        throw new Error(`backup entry count mismatch (${backupEntries.length} vs ${sourceEntries.length})`);
-      }
-    } catch (err) {
-      try { fs.rmSync(backupPath, { recursive: true, force: true }); } catch (_) { /* best effort */ }
-      throw new Error(`failed to create pre-overlay backup at ${backupPath}: ${err && err.message ? err.message : String(err)} (no changes were made to ${KIT_DIR}/)`);
+  const sourceEntries = fs.readdirSync(dest);
+  try {
+    fs.cpSync(dest, backupPath, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    const backupEntries = fs.readdirSync(backupPath);
+    if (backupEntries.length !== sourceEntries.length) {
+      throw new Error(`backup entry count mismatch (${backupEntries.length} vs ${sourceEntries.length})`);
     }
-    return backupPath;
+  } catch (err) {
+    try { fs.rmSync(backupPath, { recursive: true, force: true }); } catch (_) { /* best effort on newly created partial copy */ }
+    throw new Error(`failed to create pre-overlay backup at ${backupPath}: ${err && err.message ? err.message : String(err)} (no changes were made to ${KIT_DIR}/)`);
   }
-  return null;
+  return backupPath;
+}
+
+function cleanupBackupDirectory(backupPath, version) {
+  if (!backupPath || !pathExistsOrSymlink(backupPath)) return { ok: true };
+  try {
+    fs.rmSync(backupPath, { recursive: true, force: true });
+    if (pathExistsOrSymlink(backupPath)) {
+      return {
+        ok: false,
+        error: `installation succeeded for v${version}, but backup directory ${backupPath} still exists after removal — delete ${backupPath} manually before committing`,
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `installation succeeded for v${version}, but failed to remove backup directory ${backupPath}: ${err && err.message ? err.message : String(err)} — delete ${backupPath} manually before committing`,
+    };
+  }
 }
 
 function restoreKitTree(root, kitDir, backupPath, mode) {
@@ -512,12 +561,14 @@ function extract(tarball, root, dest, options = {}) {
         fs.renameSync(staging, dest);
         fs.chmodSync(dest, 0o755);
       } catch (err) {
-        fs.rmSync(dest, { recursive: true, force: true });
-        if (backupPath) fs.renameSync(backupPath, dest);
+        const restored = restoreKitTree(root, dest, backupPath, backupPath ? "update" : "fresh");
+        if (!restored.ok) {
+          err.message = `${err.message}; additionally failed to restore ${KIT_DIR}/ from backup ${backupPath || "(none)"}: ${restored.error}`;
+        }
         throw err;
       }
       return { backupPath, mode: "update" };
-    } else if (fs.existsSync(dest)) {
+    } else if (options.force && fs.existsSync(dest)) {
       // --force (Option A): create and verify a complete sibling backup of the
       // existing .promptkit/ tree before overlaying any entry from staging. Abort
       // before mutation if backup creation or validation fails.
@@ -538,8 +589,19 @@ function extract(tarball, root, dest, options = {}) {
       fs.rmSync(staging, { recursive: true, force: true });
       return { backupPath, mode: "force" };
     } else {
+      // Fresh install (dest absent, or pre-existing empty directory permitted by
+      // assertInstallTargetIsClean). Remove empty dest first if present so rename
+      // publishes staging cleanly; on chmod failure clean up dest so no partial kit remains.
+      if (fs.existsSync(dest)) {
+        fs.rmdirSync(dest);
+      }
       fs.renameSync(staging, dest);
-      fs.chmodSync(dest, 0o755);
+      try {
+        fs.chmodSync(dest, 0o755);
+      } catch (err) {
+        try { fs.rmSync(dest, { recursive: true, force: true }); } catch (_) { /* best effort */ }
+        throw err;
+      }
       return { backupPath: null, mode: "fresh" };
     }
   } catch (err) {
@@ -598,9 +660,13 @@ function runInstaller(kitDir, args, txStatusFile) {
   } else {
     const sh = path.join(kitDir, "init.sh");
     if (!fs.existsSync(sh)) {
-      return { status: null, error: new Error("init.sh missing from release tarball") };
+      return { status: null, signal: null, error: new Error("init.sh missing from release tarball") };
     }
-    fs.chmodSync(sh, 0o755);
+    try {
+      fs.chmodSync(sh, 0o755);
+    } catch (err) {
+      return { status: null, signal: null, error: new Error(`failed to mark init.sh executable: ${err && err.message ? err.message : String(err)}`) };
+    }
     const res = spawnSync("bash", [sh, ...args], { stdio: "inherit", env });
     if (res.error) {
       const hint = res.error.code === "ENOENT"
@@ -672,7 +738,7 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
 
   const url = `https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz`;
   const kitDir = path.join(root, KIT_DIR);
-  const freshInstall = kitTargetKind(kitDir, root) === "absent";
+  kitTargetKind(kitDir, root);
   if (update) assertUpdatable(kitDir);
   else assertInstallTargetIsClean(kitDir, force);
 
@@ -681,10 +747,21 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   verifyTarballIntegrity(tarball, expectedDigest, version);
   process.stderr.write(`[promptkit-os] verified release tarball integrity (sha256) for v${version}
 `);
+
+  // Create the unique courier-owned transaction status file BEFORE mutating .promptkit/
+  // so a temp-directory failure aborts cleanly without leaving a half-upgraded tree.
+  let txInfo;
+  try {
+    txInfo = createTxStatusFile();
+  } catch (err) {
+    die(`failed to create transaction status file before modifying ${KIT_DIR}/: ${err && err.message ? err.message : String(err)}`);
+  }
+
   let extractResult;
   try {
     extractResult = extract(tarball, root, kitDir, { replace: update, force });
   } catch (err) {
+    cleanupTxStatus(txInfo);
     if (err && err.code === "PREFLIGHT_FAILED") {
       const modeFlag = update ? " --update" : (force ? " --force" : "");
       const policyNote = err.preflight && err.preflight.policyRejected
@@ -715,9 +792,15 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     writeEngineIdentity(kitDir, engineIdentityRecord(version, expectedDigest));
   } catch (err) {
     const restored = restoreKitTree(root, kitDir, backupPath, mode);
+    if (restored.ok) {
+      cleanupTxStatus(txInfo);
+      if (restored.cleanupWarning) {
+        process.stderr.write(`[promptkit-os] warning: ${restored.cleanupWarning}\n`);
+      }
+    }
     const restoreNote = restored.ok
       ? (mode === "fresh" ? `removed newly created ${KIT_DIR}/.` : `restored previous ${KIT_DIR}/ from backup.`)
-      : `also failed to restore ${KIT_DIR}/ (${restored.error}); backup preserved at ${backupPath || "(none)"}.`;
+      : `also failed to restore ${KIT_DIR}/ (${restored.error}); backup preserved at ${backupPath || "(none)"} (tx status: ${txInfo.file}).`;
     die(
       `failed to write ${KIT_DIR}/engine.json: ${err && err.message ? err.message : String(err)} — ` +
         `refusing to hide the failure; ${restoreNote}`
@@ -726,13 +809,13 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   process.stderr.write(`[promptkit-os] wrote ${KIT_DIR}/engine.json (archive provenance for v${version})\n`);
   process.stderr.write(`[promptkit-os] extracted release v${version} into ${KIT_DIR}/\n`);
 
-  const txInfo = createTxStatusFile();
   const forwardedArgs = installerArgs(args, version);
   const runRes = runInstaller(kitDir, forwardedArgs, txInfo.file);
   const installerName = process.platform === "win32" ? "init.ps1" : "init.sh";
   const tx = runRes.error ? { kind: "MISSING", states: [], terminal: null, reason: null } : readTxStatus(txInfo.file);
   const decision = decideRecoveryAction({
     exitCode: runRes.status,
+    signal: runRes.signal,
     spawnError: runRes.error,
     txKind: tx.kind,
   });
@@ -742,15 +825,9 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     if (!txClean.ok) {
       process.stderr.write(`[promptkit-os] warning: failed to remove transaction status dir ${txInfo.dir}: ${txClean.error}\n`);
     }
-    if (backupPath && fs.existsSync(backupPath)) {
-      try {
-        fs.rmSync(backupPath, { recursive: true, force: true });
-      } catch (err) {
-        die(
-          `installation succeeded for v${version}, but failed to remove backup directory ${backupPath}: ` +
-            `${err && err.message ? err.message : String(err)} — delete ${backupPath} manually before committing`
-        );
-      }
+    const bkpClean = cleanupBackupDirectory(backupPath, version);
+    if (!bkpClean.ok) {
+      die(bkpClean.error);
     }
     process.stderr.write(
       `[promptkit-os] ${KIT_DIR}/ is a courier copy with no upstream — commit it for a reproducible install, ` +
@@ -775,7 +852,10 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
     if (restored.cleanupWarning) {
       process.stderr.write(`[promptkit-os] warning: ${restored.cleanupWarning}\n`);
     }
-    cleanupTxStatus(txInfo);
+    const txClean = cleanupTxStatus(txInfo);
+    if (!txClean.ok) {
+      process.stderr.write(`[promptkit-os] warning: failed to remove transaction status dir ${txInfo.dir}: ${txClean.error}\n`);
+    }
     const modeFlag = mode === "update" ? " --update" : (mode === "force" ? " --force" : "");
     if (decision.action === "RESTORE_AND_CANCEL") {
       if (mode === "fresh") {
@@ -834,5 +914,6 @@ if (require.main === module) {
     preflightInstaller,
     backupKitTree,
     restoreKitTree,
+    cleanupBackupDirectory,
   };
 }

@@ -1632,10 +1632,10 @@ rollback() {
             failed_items+=("$orig")
         fi
     done
-    rm -rf "$STAGING_DIR"
+    rm -rf "$STAGING_DIR" || true
     if [[ "$rollback_ok" -eq 1 ]]; then
-        rm -rf "$BACKUP_DIR"
         tx_write_state "ROLLBACK_CONFIRMED" || true
+        rm -rf "$BACKUP_DIR" || true
         echo "[init] Rolled back project file changes after setup failure." >&2
     else
         tx_write_state "ROLLBACK_FAILED" || true

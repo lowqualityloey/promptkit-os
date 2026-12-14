@@ -120,6 +120,14 @@ try {
   const packed = spawnSync('tar', ['-czf', archive, '-C', path.join(work, 'fixture'), 'promptkit-os-v9.8.7'], { stdio: 'inherit' });
   assert.equal(packed.status, 0, `stub archive creation: ${packed.error || packed.status}`);
   const digest = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
+  // Archive missing both init.sh and init.ps1 to exercise pre-execution launch failure recovery.
+  const noInitFixture = path.join(work, 'no-init-fixture', 'promptkit-os-v9.8.7');
+  fs.mkdirSync(noInitFixture, { recursive: true });
+  fs.writeFileSync(path.join(noInitFixture, 'README.md'), 'no installer\n');
+  const noInitArchive = path.join(work, 'no-init.tar.gz');
+  const packedNoInit = spawnSync('tar', ['-czf', noInitArchive, '-C', path.join(work, 'no-init-fixture'), 'promptkit-os-v9.8.7'], { stdio: 'inherit' });
+  assert.equal(packedNoInit.status, 0, `no-init archive creation: ${packedNoInit.error || packedNoInit.status}`);
+  const noInitDigest = crypto.createHash('sha256').update(fs.readFileSync(noInitArchive)).digest('hex');
   // Deliberately invalid archive bytes, pinned by their own digest so the integrity
   // gate passes and the failure has to come from tar itself. An empty PATH directory
   // simulates a host with no tar at all.
@@ -181,6 +189,8 @@ try {
         fs.mkdirSync(externalDir, { recursive: true });
         if (opts.symlinkContent) fs.writeFileSync(path.join(externalDir, 'existing.txt'), 'untouched');
         fs.symlinkSync(externalDir, path.join(root, '.promptkit'), process.platform === 'win32' ? 'junction' : 'dir');
+      } else if (opts.emptyKitDir) {
+        fs.mkdirSync(path.join(root, '.promptkit'));
       } else if (opts.overlay || opts.update) {
         fs.mkdirSync(path.join(root, '.promptkit'));
         fs.writeFileSync(path.join(root, '.promptkit', 'existing.txt'), 'untouched');
@@ -263,6 +273,8 @@ try {
       if (opts.kit !== false && !opts.expectRestored) assert.ok(fs.existsSync(path.join(kitDir, 'init.sh')), `${name}: archive extracted`);
       const forwarded = fs.readFileSync(installerMarker, 'utf8').trim().split(/\r?\n/);
       assert.deepEqual(forwarded, [...args.filter(arg => arg !== '--force' && arg !== '--update'), root, `--engine-version=v${version}`], `${name}: installer arguments`);
+    } else if (opts.update) {
+      assert.deepEqual(fs.readdirSync(root).sort(), ['.promptkit', 'keep.txt'], `${name}: unexpected project entries after update refusal/restore`);
     } else if (!opts.overlay && !opts.submodule && !opts.symlink) {
       assert.deepEqual(fs.readdirSync(root), ['keep.txt'], `${name}: no project mutation`);
     }
@@ -297,8 +309,8 @@ try {
   run('missing-tar', good, { path: emptyBin, exit: 1, install: false, kit: false, message: /tar not found on PATH/ });
   run('force-with-corrupt-archive', good, { overlay: true, args: ['--force'], archive: corruptArchive, override: corruptDigest, exit: 1, install: false, kit: true, kitEntries: ['existing.txt'], message: /failed to extract release tarball/ });
   run('corrupt-archive-retry', good, { root: path.join(work, 'projects', 'corrupt-archive'), kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
-  // --update replaces a courier install atomically; it must never forward the
-  // courier-only flag, resurrect a stale entry, or leave a backup behind.
+  // --update replaces a courier install cleanly with a retained sibling backup;
+  // it must never forward the courier-only flag, resurrect a stale entry, or leave a backup behind.
   run('update-replaces-courier-install', good, { update: true, args: ['--update', '--balanced'], kitEntries: ['init.sh', 'init.ps1', 'engine.json'], message: /verified release tarball integrity/ });
   run('update-refuses-submodule', good, { submodule: true, args: ['--update'], exit: 1, fetch: false, install: false, message: /git-submodule install/ });
   run('update-requires-existing-install', good, { args: ['--update'], exit: 1, fetch: false, install: false, kit: false, message: /no \.promptkit\/ to update/ });
@@ -333,9 +345,13 @@ try {
   run('update-crash-dangling-commit-preserves-backup', good, { update: true, oldEngineJson: true, installerExit: 137, txStates: 'ENTERED,COMMIT_STARTED', args: ['--update', '--balanced'], exit: 1, expectBackupPreserved: true, message: /non-terminal transaction state: COMMIT_STARTED[\s\S]*Preserved backup:/ });
   run('update-contradictory-exit0-rollback-failed-preserves-backup', good, { update: true, oldEngineJson: true, installerExit: 0, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_FAILED', args: ['--update', '--balanced'], exit: 1, expectBackupPreserved: true, message: /contradictory success signal \(exit 0 with handshake state ROLLBACK_FAILED\)[\s\S]*Preserved backup:/ });
   run('update-nonzero-after-committed-preserves-backup', good, { update: true, oldEngineJson: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,COMMITTED', args: ['--update', '--balanced'], exit: 1, expectBackupPreserved: true, message: /Preserved backup:[\s\S]*do not blindly revert \.promptkit\// });
+  // Empty pre-existing .promptkit/ without --force is a fresh install, never --force.
+  run('empty-kit-dir-rollback-is-fresh', good, { emptyKitDir: true, installerExit: 1, txStates: 'ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED', args: ['--balanced'], exit: 1, kit: false, message: /removed the newly created \.promptkit\/[\s\S]*retry: npx promptkit-os@9\.8\.7\n/ });
+  // Pre-execution launch failure (missing installer inside extracted archive) restores --update backup cleanly.
+  run('update-missing-installer-restores-backup', good, { update: true, oldEngineJson: true, archive: noInitArchive, override: noInitDigest, args: ['--update', '--balanced'], exit: 1, install: false, expectRestored: true, kitEntries: ['existing.txt', 'engine.json'], message: /pre-execution installer launch failure[\s\S]*restored previous \.promptkit\// });
 
   // Issue #925: direct unit & fault-injection checks on exported handshake,
-  // preflight probe, backup validation, and restore failure helpers.
+  // preflight probe, backup validation, restore, and cleanup failure helpers.
   const courierMod = require(good);
   assert.equal(courierMod.parseTxStatus('').kind, 'MISSING');
   assert.equal(courierMod.parseTxStatus('ENTERED\nCOMMIT_STARTED\nCOMMITTED\n').kind, 'COMMITTED');
@@ -354,40 +370,89 @@ try {
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 1, spawnError: new Error('ENOENT'), txKind: 'MISSING' }).action, 'RESTORE_AND_FAIL');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 130, spawnError: null, txKind: 'PRE_MUTATION_CANCEL' }).action, 'RESTORE_AND_CANCEL');
   assert.equal(courierMod.decideRecoveryAction({ exitCode: 130, spawnError: null, txKind: 'MISSING' }).action, 'PRESERVE_UNCERTAIN');
+  const sigDecision = courierMod.decideRecoveryAction({ exitCode: null, signal: 'SIGKILL', spawnError: null, txKind: 'UNKNOWN' });
+  assert.equal(sigDecision.action, 'PRESERVE_UNCERTAIN');
+  assert.match(sigDecision.reason, /signal SIGKILL/, 'signal termination must report signal name, not exit null');
 
-  // Representative preflight probe fault injection (policy rejection, missing pwsh, pass + cleanup).
+  // Representative preflight probe fault injection (policy rejection, missing pwsh, pass,
+  // non-bypass argv guard, and probe cleanup). Uses platform-native shims so the Node
+  // block remains portable on both POSIX and native Windows Node.
   const preflightStage = path.join(work, 'preflight-stage');
   fs.mkdirSync(preflightStage, { recursive: true });
   const fakeBin = path.join(work, 'fake-pwsh-bin');
   fs.mkdirSync(fakeBin, { recursive: true });
-  const pwshReject = path.join(fakeBin, 'pwsh-reject.sh');
-  const pwshOk = path.join(fakeBin, 'pwsh-ok.sh');
-  fs.writeFileSync(pwshReject, '#!/usr/bin/env bash\necho "SecurityError: File is not digitally signed." >&2\nexit 1\n');
-  fs.writeFileSync(pwshOk, '#!/usr/bin/env bash\necho "PROMPTKIT_PREFLIGHT_OK"\nexit 0\n');
-  fs.chmodSync(pwshReject, 0o755);
-  fs.chmodSync(pwshOk, 0o755);
+  const argvLog = path.join(work, 'preflight-argv.log');
+  let pwshReject, pwshOk;
+  if (process.platform === 'win32') {
+    pwshReject = path.join(fakeBin, 'pwsh-reject.cmd');
+    pwshOk = path.join(fakeBin, 'pwsh-ok.cmd');
+    fs.writeFileSync(pwshReject, `@echo off\r\necho %* > "${argvLog}"\r\necho SecurityError: File is not digitally signed. 1>&2\r\nexit /b 1\r\n`);
+    fs.writeFileSync(pwshOk, `@echo off\r\necho %* > "${argvLog}"\r\necho PROMPTKIT_PREFLIGHT_OK\r\nexit /b 0\r\n`);
+  } else {
+    pwshReject = path.join(fakeBin, 'pwsh-reject.sh');
+    pwshOk = path.join(fakeBin, 'pwsh-ok.sh');
+    fs.writeFileSync(pwshReject, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${argvLog}"\necho "SecurityError: File is not digitally signed." >&2\nexit 1\n`);
+    fs.writeFileSync(pwshOk, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${argvLog}"\necho "PROMPTKIT_PREFLIGHT_OK"\nexit 0\n`);
+    fs.chmodSync(pwshReject, 0o755);
+    fs.chmodSync(pwshOk, 0o755);
+  }
   const pfRej = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: pwshReject });
   assert.equal(pfRej.ok, false, 'preflight policy rejection must fail');
   assert.equal(pfRej.policyRejected, true, 'preflight must classify SecurityError as policyRejected');
+  const rejArgv = fs.readFileSync(argvLog, 'utf8');
+  assert.match(rejArgv, /-NoProfile -File /, 'preflight must invoke -NoProfile -File');
+  assert.doesNotMatch(rejArgv, /ExecutionPolicy|Bypass/i, 'preflight must never pass -ExecutionPolicy Bypass');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after rejection');
   const pfOk = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: pwshOk });
   assert.equal(pfOk.ok, true, 'preflight pass');
+  assert.doesNotMatch(fs.readFileSync(argvLog, 'utf8'), /ExecutionPolicy|Bypass/i, 'preflight pass must never pass Bypass');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after pass');
   const pfMissing = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: path.join(fakeBin, 'no-such-pwsh') });
   assert.equal(pfMissing.ok, false, 'preflight missing pwsh must fail');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after ENOENT');
 
-  // Backup creation failure aborts --force before touching destination; restoreKitTree failure preserves backup.
+  // Backup creation collision (both file AND directory) aborts --force before mutation
+  // AND preserves the pre-existing colliding file/directory untouched.
   const bkpFailRoot = path.join(work, 'bkp-fail');
   fs.mkdirSync(path.join(bkpFailRoot, '.promptkit'), { recursive: true });
   fs.writeFileSync(path.join(bkpFailRoot, '.promptkit', 'existing.txt'), 'safe');
-  const occupiedBackup = path.join(bkpFailRoot, '.promptkit-backup-occupied');
-  fs.writeFileSync(occupiedBackup, 'collision');
-  assert.throws(() => courierMod.backupKitTree(path.join(bkpFailRoot, '.promptkit'), occupiedBackup, 'force'), /failed to create pre-overlay backup/);
+  const occupiedFile = path.join(bkpFailRoot, '.promptkit-backup-occupied-file');
+  fs.writeFileSync(occupiedFile, 'keep-me-file');
+  assert.throws(() => courierMod.backupKitTree(path.join(bkpFailRoot, '.promptkit'), occupiedFile, 'force'), /target path already exists/);
+  assert.equal(fs.readFileSync(occupiedFile, 'utf8'), 'keep-me-file', 'pre-existing colliding file must not be deleted');
+  const occupiedDir = path.join(bkpFailRoot, '.promptkit-backup-occupied-dir');
+  fs.mkdirSync(occupiedDir, { recursive: true });
+  fs.writeFileSync(path.join(occupiedDir, 'keep.txt'), 'keep-me-dir');
+  assert.throws(() => courierMod.backupKitTree(path.join(bkpFailRoot, '.promptkit'), occupiedDir, 'force'), /target path already exists/);
+  assert.equal(fs.readFileSync(path.join(occupiedDir, 'keep.txt'), 'utf8'), 'keep-me-dir', 'pre-existing colliding directory must not be overwritten or deleted');
   assert.equal(fs.readFileSync(path.join(bkpFailRoot, '.promptkit', 'existing.txt'), 'utf8'), 'safe');
+
+  // Restore failure and backup-cleanup failure paths.
   const missingRestore = courierMod.restoreKitTree(bkpFailRoot, path.join(bkpFailRoot, '.promptkit'), path.join(bkpFailRoot, '.promptkit-backup-missing'), 'update');
   assert.equal(missingRestore.ok, false, 'missing backup restore must return ok=false');
-  console.log('PASS|issue-925 unit, preflight, handshake, backup, and restore fault-injection assertions');
+  const cleanDir = path.join(work, 'bkp-clean-test');
+  fs.mkdirSync(cleanDir, { recursive: true });
+  const cleanTarget = path.join(cleanDir, '.promptkit-backup-remove-me');
+  fs.mkdirSync(cleanTarget);
+  fs.writeFileSync(path.join(cleanTarget, 'a.txt'), 'ok');
+  const cleanOk = courierMod.cleanupBackupDirectory(cleanTarget, version);
+  assert.equal(cleanOk.ok, true, 'cleanupBackupDirectory removes writable backup');
+  assert.equal(fs.existsSync(cleanTarget), false);
+  if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+    const lockedParent = path.join(work, 'bkp-locked-parent');
+    const lockedBkp = path.join(lockedParent, '.promptkit-backup-locked');
+    fs.mkdirSync(lockedBkp, { recursive: true });
+    fs.writeFileSync(path.join(lockedBkp, 'a.txt'), 'locked');
+    fs.chmodSync(lockedParent, 0o555);
+    try {
+      const cleanFail = courierMod.cleanupBackupDirectory(lockedBkp, version);
+      assert.equal(cleanFail.ok, false, 'cleanupBackupDirectory must report removal failure');
+      assert.match(cleanFail.error, /failed to remove backup directory/);
+    } finally {
+      fs.chmodSync(lockedParent, 0o755);
+    }
+  }
+  console.log('PASS|issue-925 unit, preflight, handshake, backup, restore, and cleanup fault-injection assertions');
 
   console.log(`PASS|${cases} executable courier policy fixtures (stub archive, no real installer)`);
 } finally {

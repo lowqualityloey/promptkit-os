@@ -1,4 +1,4 @@
-# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
+﻿# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
 [CmdletBinding()]
@@ -2337,6 +2337,48 @@ try {
         if ($txRbLines -ne "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED") { throw "Failed Test 41d (rollback): unexpected tx log '$txRbLines'." }
         if ((Get-FileHash -LiteralPath (Join-Path $txRbHost "PROMPTKIT.md") -Algorithm SHA256).Hash -ne $txRbProfBefore) { throw "Failed Test 41d: PROMPTKIT.md not restored." }
         if ((Get-FileHash -LiteralPath (Join-Path $txRbHost "AGENTS.md") -Algorithm SHA256).Hash -ne $txRbAgentsBefore) { throw "Failed Test 41d: AGENTS.md not restored." }
+
+        # Test 41e: ROLLBACK_FAILED preserves installer backup dir when restore itself fails (locked PROMPTKIT.md).
+        $txRbfHost = Join-Path $TestRoot "tx_rbf_host"
+        New-Item -ItemType Directory -Path $txRbfHost -Force | Out-Null
+        Remove-Item Env:PROMPTKIT_TX_STATUS_FILE -ErrorAction SilentlyContinue
+        $txRbfSeed = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txRbfHost, '--lite', '--host=agents')
+        if ($txRbfSeed.ExitCode -ne 0) { throw "Failed Test 41e (seed): $($txRbfSeed.Output)" }
+        $txRbfProfile = Join-Path $txRbfHost "PROMPTKIT.md"
+        $txRbfFile = Join-Path $TestRoot "tx_rbf.log"
+        [System.IO.File]::WriteAllText($txRbfFile, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $txRbfFile
+        $lockStream = [System.IO.File]::Open($txRbfProfile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        $txRbfOut = ""
+        try {
+            $txRbfRes = & pwsh -NoProfile -File $initScriptPath -ProjectRoot $txRbfHost --balanced --host=agents 2>&1
+            $txRbfRc = $LASTEXITCODE
+            $txRbfOut = ($txRbfRes | Out-String)
+        } finally {
+            $lockStream.Dispose()
+        }
+        if ($txRbfRc -eq 0) { throw "Failed Test 41e (rollback failed): locked PROMPTKIT.md update unexpectedly succeeded." }
+        $txRbfLines = (([System.IO.File]::ReadAllText($txRbfFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($txRbfLines -ne "ENTERED,COMMIT_STARTED,ROLLBACK_FAILED") { throw "Failed Test 41e (rollback failed): expected ROLLBACK_FAILED, got '$txRbfLines' ($txRbfOut)." }
+        $bkpMatch = [regex]::Match($txRbfOut, 'preserved installer backup at:\s*(\S+)')
+        if (-not $bkpMatch.Success) { throw "Failed Test 41e (rollback failed): backup path not reported in stderr: $txRbfOut" }
+        $preservedBkp = $bkpMatch.Groups[1].Value.Trim()
+        if (-not (Test-Path -LiteralPath (Join-Path $preservedBkp "PROMPTKIT.md"))) { throw "Failed Test 41e (rollback failed): preserved backup missing PROMPTKIT.md at '$preservedBkp'." }
+        Remove-Item -LiteralPath $preservedBkp -Recurse -Force -ErrorAction SilentlyContinue
+
+        # Test 41f: Post-commit Step 8 assert failure still records COMMITTED before non-zero exit.
+        $txPostKit = Join-Path $TestRoot "tx_post_kit"
+        New-AssertKitCopy -Destination $txPostKit
+        Remove-Item -LiteralPath (Join-Path $txPostKit "workflows/route.md") -Force
+        $txPostHost = Join-Path $TestRoot "tx_post_host"
+        New-Item -ItemType Directory -Path $txPostHost -Force | Out-Null
+        $txPostFile = Join-Path $TestRoot "tx_post.log"
+        [System.IO.File]::WriteAllText($txPostFile, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $txPostFile
+        $txPostRes = Invoke-InitInProcess -ScriptPath (Join-Path $txPostKit "init.ps1") -ArgTokens @('-ProjectRoot', $txPostHost, '--lite', '--host=agents')
+        if ($txPostRes.ExitCode -eq 0) { throw "Failed Test 41f (post-commit assert): partial kit unexpectedly exited 0." }
+        $txPostLines = (([System.IO.File]::ReadAllText($txPostFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($txPostLines -ne "ENTERED,COMMIT_STARTED,COMMITTED") { throw "Failed Test 41f (post-commit assert): expected COMMITTED, got '$txPostLines'." }
     } finally {
         if ($null -eq $savedTxEnv) {
             Remove-Item Env:PROMPTKIT_TX_STATUS_FILE -ErrorAction SilentlyContinue
