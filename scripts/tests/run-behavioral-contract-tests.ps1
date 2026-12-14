@@ -2959,6 +2959,12 @@ Assert-Contains "workflows/doctor.md" 'archivable entry\(ies\) in <blocks> conti
 Assert-Contains "workflows/doctor.md" 'does not guarantee that flushing alone restores the guard' 'Doctor preserves #835 distinction between eligibility and restoration'
 Assert-Contains "templates/state-tracker-template.md" 'Mark resolved blockers with `- \[x\]`' 'State tracker template documents Section 5 - [x] resolved marker'
 Assert-Contains "templates/state-tracker-template.md" 'keep 10 newest valid YYYY-MM-DD rows' 'State tracker template documents Section 8 10-row retention and [ACTIVE]'
+Assert-Contains "workflows/checkpoint.md" 'structurally complete 4-cell table rows' 'Checkpoint requires structurally complete 4-cell Section 8 rows'
+Assert-Contains "workflows/checkpoint.md" 'structurally complete 5-cell table rows' 'Checkpoint requires structurally complete 5-cell Section 9 rows'
+Assert-Contains "workflows/checkpoint.md" 'never append a closed row as a substitute for clearing an identified active row' 'Checkpoint forbids appending a closed row instead of clearing an identified [ACTIVE] row'
+Assert-Contains "workflows/checkpoint.md" 'never manufacture headings, markers, dates, or `\[ACTIVE\]` tokens by stripping HTML comments' 'Checkpoint forbids manufacturing eligibility or [ACTIVE] across stripped comments'
+Assert-Contains "workflows/doctor.md" 'structurally complete 4-cell valid Gregorian' 'Doctor documents structurally complete Section 8 row validation'
+Assert-Contains "workflows/doctor.md" 'structurally complete 5-cell valid' 'Doctor documents structurally complete Section 9 row validation'
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan

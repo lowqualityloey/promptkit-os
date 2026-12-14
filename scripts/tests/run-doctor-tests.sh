@@ -2094,6 +2094,131 @@ k10() {
     want_not_contains $'state-freshness\tOK'
 }
 
+k11() {
+    local root i
+    root="$(make_overguard_926 k11)"
+    # Structural completeness: incomplete 1-cell, 3-cell no-endpipe, and unescaped pipe inside inline comment do not consume S8 slots
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 10); do printf '| 2026-01-%02d | Ag | F | S |\n' "$i"; done
+        printf '| 2026-12-14 |\n'
+        printf '| 2026-12-15 | Ag | F\n'
+        printf '| 2026-12-16 | Ag | Fix <!-- A | B --> | S |\n'
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Valid escaped pipes (\|) and literal backslash before pipe (\\|) remain valid 4-cell rows; discriminating [ACTIVE] proves row 1 is the eligible row
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 11); do printf '| 2026-01-%02d | Ag | A \\| B | C \\\\|\n' "$i"; done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    sed '0,/| 2026-01-01 | Ag | A \\| B |/s/| 2026-01-01 | Ag | A \\| B |/| 2026-01-01 | Ag | [ACTIVE] A \\| B |/' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Section 9: incomplete 1-cell and 4-cell rows do not shift newest anchor; valid 5-cell escaped-pipe row does
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+## 9. Session Spend Ledger
+| Session | Turns | Measured in/out | Estimated context payload | Note |
+| --- | --- | --- | --- | --- |
+| 2026-01-01 (a) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-01-15 (b) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-12-14 |
+| 2026-12-15 | 5 | x | y
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    printf '| 2026-03-01 (c) | 5 | in \\| out | not measured | ok |\n' >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 1 contiguous block(s)'
+}
+
+k12() {
+    local root i
+    root="$(make_overguard_926 k12)"
+    # Non-manufacturing: split checkbox, split date, multiline comment open/close/multi-inline, heading in multiline comment -> 0 eligible
+    {
+        printf '# Project State\n## 1. Executive Summary\n- f1\n- f2\n'
+        printf '<!--\n## 2. Milestone & Task Progress\n-->\n- [x] Outside section\n'
+        printf '## 2. Milestone & Task Progress\n'
+        printf -- '- [<!-- instructional -->x] Split task\n'
+        printf -- '- [x] Opens multiline <!-- start\ncontinues -->\n'
+        printf '<!-- open\nclose --> - [x] Trailing after close\n'
+        printf -- '- [x] Multi <!-- a --> <!-- b --> <!-- unclosed\nclose2 -->\n'
+        printf '## 5. Known Blockers, Risks & Open Questions\n'
+        printf -- '- [<!-- instructional -->x] Split blocker\n'
+        printf '## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 10); do printf '| 2026-01-%02d | Ag | F | S |\n' "$i"; done
+        printf '| 2026-<!-- note -->12-14 | Ag | F | S |\n'
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Discriminating [ACTIVE] comment tests: <!-- [ACTIVE] --> and [<!-- x -->ACTIVE] do not protect rank 11
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        printf '| 2025-01-01 | Ag | <!-- [ACTIVE] --> old | S |\n'
+        for i in $(seq 1 10); do printf '| 2026-01-%02d | Ag | F | S |\n' "$i"; done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    sed 's/<!-- \[ACTIVE\] -->/[<!-- x -->ACTIVE]/' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    # Positive controls: comment delimiter inside fenced code block does not poison state; harmless trailing comment & post-multiline resume stay eligible
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- f1
+- f2
+- f3
+- f4
+## 2. Milestone & Task Progress
+```text
+<!-- unclosed comment inside fence
+```
+- [x] Task after fence <!-- harmless trailing note -->
+<!-- multiline
+closing cleanly -->
+- [x] Task after multiline close
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 2 contiguous block(s)'
+}
+
 # N18 (#835): overage confined to Section 1 with no eligible Section 2/5/8/9
 # blocks is irreducible -> STALE(bloat: irreducible) and the compaction path.
 n18() {
@@ -3690,6 +3815,8 @@ run_cases=(
     'k8|K8 #926 Section 9 independent date anchor from Section 8'
     'k9|K9 #926 Mixed eligible and ineligible across Sections 2, 5, 8, and 9'
     'k10|K10 #926/#835 Archival eligibility insufficient to restore guard -> eligible then irreducible'
+    'k11|K11 #926 Structural table-row validation, escaped-pipe parity, and comment-contained pipes'
+    'k12|K12 #926 Comment state machine, non-manufacturing markers/dates/[ACTIVE], and fence isolation'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

@@ -3189,6 +3189,12 @@ assert_contains "workflows/doctor.md" 'archivable entry\(ies\) in <blocks> conti
 assert_contains "workflows/doctor.md" 'does not guarantee that flushing alone restores the guard' 'Doctor preserves #835 distinction between eligibility and restoration'
 assert_contains "templates/state-tracker-template.md" 'Mark resolved blockers with `- \[x\]`' 'State tracker template documents Section 5 - [x] resolved marker'
 assert_contains "templates/state-tracker-template.md" 'keep 10 newest valid YYYY-MM-DD rows' 'State tracker template documents Section 8 10-row retention and [ACTIVE]'
+assert_contains "workflows/checkpoint.md" 'structurally complete 4-cell table rows' 'Checkpoint requires structurally complete 4-cell Section 8 rows'
+assert_contains "workflows/checkpoint.md" 'structurally complete 5-cell table rows' 'Checkpoint requires structurally complete 5-cell Section 9 rows'
+assert_contains "workflows/checkpoint.md" 'never append a closed row as a substitute for clearing an identified active row' 'Checkpoint forbids appending a closed row instead of clearing an identified [ACTIVE] row'
+assert_contains "workflows/checkpoint.md" 'never manufacture headings, markers, dates, or `\[ACTIVE\]` tokens by stripping HTML comments' 'Checkpoint forbids manufacturing eligibility or [ACTIVE] across stripped comments'
+assert_contains "workflows/doctor.md" 'structurally complete 4-cell valid Gregorian' 'Doctor documents structurally complete Section 8 row validation'
+assert_contains "workflows/doctor.md" 'structurally complete 5-cell valid' 'Doctor documents structurally complete Section 9 row validation'
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

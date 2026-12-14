@@ -1997,6 +1997,53 @@ state_archivable_stats() {
             sub(/[ \t]+$/, "", s)
             return s
         }
+        # Split a trimmed physical table line on unescaped | (respecting \| and
+        # backslash parity so \\| is an unescaped pipe after a literal backslash).
+        # Returns cell count if the line starts and ends with an unescaped |,
+        # otherwise returns 0 (structurally incomplete / malformed).
+        function split_table_row(raw_line, cells,    t, n, i, ch, bs, cur, cnt, started, ended) {
+            delete cells
+            t = trim_ws(raw_line)
+            n = length(t)
+            if (n < 2 || substr(t, 1, 1) != "|") return 0
+            cnt = 0; cur = ""; bs = 0; started = 0; ended = 0
+            for (i = 1; i <= n; i++) {
+                ch = substr(t, i, 1)
+                if (ch == "\\") {
+                    cur = cur ch
+                    bs++
+                } else if (ch == "|" && (bs % 2) == 0) {
+                    if (!started) {
+                        started = 1
+                    } else {
+                        cnt++
+                        cells[cnt] = cur
+                        cur = ""
+                    }
+                    bs = 0
+                    if (i == n) ended = 1
+                } else {
+                    cur = cur ch
+                    bs = 0
+                }
+            }
+            if (!ended || cur != "") return 0
+            return cnt
+        }
+        # Replace complete single-line <!-- ... --> spans with a single space
+        # (never empty string) so comments cannot manufacture [ACTIVE] tokens.
+        function strip_inline_comments_to_space(s,    out, sp, after, ep) {
+            out = s
+            while (1) {
+                sp = index(out, "<!--")
+                if (sp == 0) break
+                after = substr(out, sp + 4)
+                ep = index(after, "-->")
+                if (ep == 0) break
+                out = substr(out, 1, sp - 1) " " substr(after, ep + 3)
+            }
+            return out
+        }
         function count_blocks(arr, cnt,    i, prev, blks) {
             blks = 0; prev = -1
             for (i = 1; i <= cnt; i++) {
@@ -2014,7 +2061,8 @@ state_archivable_stats() {
         {
             raw = $0
             sub(/\r$/, "", raw)
-            # Track CommonMark fenced code blocks (``` or ~~~)
+            # Track CommonMark fenced code blocks (``` or ~~~); comment markers
+            # inside fenced blocks are ignored and do not alter in_comment.
             if (in_fence) {
                 t = raw
                 sub(/^[ \t]+/, "", t)
@@ -2035,7 +2083,6 @@ state_archivable_stats() {
                     fc = substr(t, 1, 1)
                     fl = 0
                     while (fl < length(t) && substr(t, fl + 1, 1) == fc) fl++
-                    # Backtick info strings cannot contain backticks
                     rest = substr(t, fl + 1)
                     if (fc != "`" || index(rest, "`") == 0) {
                         in_fence = 1; fence_char = fc; fence_len = fl
@@ -2043,68 +2090,70 @@ state_archivable_stats() {
                     }
                 }
             }
-            # Strip HTML comments (<!-- ... -->), preserving physical NR
-            line = raw
-            while (1) {
-                if (in_comment) {
-                    ep = index(line, "-->")
-                    if (ep == 0) { line = ""; break }
-                    line = substr(line, ep + 3)
-                    in_comment = 0
-                } else {
-                    sp = index(line, "<!--")
-                    if (sp == 0) break
-                    after = substr(line, sp + 4)
-                    ep = index(after, "-->")
-                    if (ep == 0) {
-                        line = substr(line, 1, sp - 1)
-                        in_comment = 1
-                        break
-                    }
-                    line = substr(line, 1, sp - 1) substr(after, ep + 3)
+            # Track multiline HTML comments without concatenating fragments across
+            # removed inline comments. Any physical line touched by a multiline
+            # comment (continuing, closing, or opening an unclosed comment) is
+            # skipped conservatively so headings, markers, dates, and partial
+            # multiline entries are never manufactured or split.
+            touched_ml = 0
+            scan = raw
+            if (in_comment) {
+                touched_ml = 1
+                ep = index(scan, "-->")
+                if (ep == 0) {
+                    next
                 }
+                scan = substr(scan, ep + 3)
+                in_comment = 0
             }
-            if (line ~ /^##[ \t]+2\./) { sec = 2; next }
-            if (line ~ /^##[ \t]+5\./) { sec = 5; next }
-            if (line ~ /^##[ \t]+8\./) { sec = 8; next }
-            if (line ~ /^##[ \t]+9\./) { sec = 9; next }
-            if (line ~ /^##[ \t]+/)    { sec = 0; next }
+            while (1) {
+                sp = index(scan, "<!--")
+                if (sp == 0) break
+                after = substr(scan, sp + 4)
+                ep = index(after, "-->")
+                if (ep == 0) {
+                    in_comment = 1
+                    touched_ml = 1
+                    break
+                }
+                scan = substr(after, ep + 3)
+            }
+            if (touched_ml) next
+
+            # Match section headings and eligibility directly on the raw physical line.
+            if (raw ~ /^##[ \t]+2\./) { sec = 2; next }
+            if (raw ~ /^##[ \t]+5\./) { sec = 5; next }
+            if (raw ~ /^##[ \t]+8\./) { sec = 8; next }
+            if (raw ~ /^##[ \t]+9\./) { sec = 9; next }
+            if (raw ~ /^##[ \t]+/)    { sec = 0; next }
 
             if (sec == 2) {
-                if (line ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s2_n++; s2_ln[s2_n] = NR }
+                if (raw ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s2_n++; s2_ln[s2_n] = NR }
             } else if (sec == 5) {
-                if (line ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s5_n++; s5_ln[s5_n] = NR }
+                if (raw ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s5_n++; s5_ln[s5_n] = NR }
             } else if (sec == 8) {
-                if (line ~ /^[ \t]*\|/) {
-                    p1 = index(line, "|")
-                    rem = substr(line, p1 + 1)
-                    p2 = index(rem, "|")
-                    if (p2 > 0) {
-                        c1 = trim_ws(substr(rem, 1, p2 - 1))
-                        rest_cells = tolower(substr(rem, p2 + 1))
-                        ord = parse_iso_ord(c1)
-                        if (ord != "") {
-                            s8_n++
-                            s8_ord[s8_n] = ord + 0
-                            s8_ln[s8_n] = NR
-                            s8_act[s8_n] = (index(rest_cells, "[active]") > 0 ? 1 : 0)
-                        }
+                nc = split_table_row(raw, row_cells)
+                if (nc == 4) {
+                    c1 = trim_ws(row_cells[1])
+                    ord = parse_iso_ord(c1)
+                    if (ord != "") {
+                        non_date = strip_inline_comments_to_space(row_cells[2] " " row_cells[3] " " row_cells[4])
+                        s8_n++
+                        s8_ord[s8_n] = ord + 0
+                        s8_ln[s8_n] = NR
+                        s8_act[s8_n] = (index(tolower(non_date), "[active]") > 0 ? 1 : 0)
                     }
                 }
             } else if (sec == 9) {
-                if (line ~ /^[ \t]*\|/) {
-                    p1 = index(line, "|")
-                    rem = substr(line, p1 + 1)
-                    p2 = index(rem, "|")
-                    if (p2 > 0) {
-                        c1 = trim_ws(substr(rem, 1, p2 - 1))
-                        if (c1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]($|[ \t])/) {
-                            ord = parse_iso_ord(substr(c1, 1, 10))
-                            if (ord != "") {
-                                s9_n++
-                                s9_ord[s9_n] = ord + 0
-                                s9_ln[s9_n] = NR
-                            }
+                nc = split_table_row(raw, row_cells)
+                if (nc == 5) {
+                    c1 = trim_ws(row_cells[1])
+                    if (c1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]($|[ \t])/) {
+                        ord = parse_iso_ord(substr(c1, 1, 10))
+                        if (ord != "") {
+                            s9_n++
+                            s9_ord[s9_n] = ord + 0
+                            s9_ln[s9_n] = NR
                         }
                     }
                 }

@@ -1655,6 +1655,50 @@ function ConvertTo-GregorianOrdinal {
     return [int]($era * 146097 + $doe - 719468)
 }
 
+function Split-StateTableRow {
+    param([string]$RawLine)
+    $t = $RawLine.Trim(" `t")
+    if ($t.Length -lt 2 -or $t[0] -ne '|') { return $null }
+    $cells = [System.Collections.Generic.List[string]]::new()
+    $sb = [System.Text.StringBuilder]::new()
+    $bs = 0; $started = $false; $ended = $false
+    for ($i = 0; $i -lt $t.Length; $i++) {
+        $ch = $t[$i]
+        if ($ch -eq '\') {
+            [void]$sb.Append($ch)
+            $bs++
+        } elseif ($ch -eq '|' -and ($bs % 2) -eq 0) {
+            if (-not $started) {
+                $started = $true
+            } else {
+                $cells.Add($sb.ToString())
+                [void]$sb.Clear()
+            }
+            $bs = 0
+            if ($i -eq ($t.Length - 1)) { $ended = $true }
+        } else {
+            [void]$sb.Append($ch)
+            $bs = 0
+        }
+    }
+    if (-not $ended -or $sb.Length -gt 0) { return $null }
+    return ,$cells.ToArray()
+}
+
+function Remove-InlineCommentsToSpace {
+    param([string]$Text)
+    $out = $Text
+    while ($true) {
+        $sp = $out.IndexOf('<!--')
+        if ($sp -lt 0) { break }
+        $after = $out.Substring($sp + 4)
+        $ep = $after.IndexOf('-->')
+        if ($ep -lt 0) { break }
+        $out = $out.Substring(0, $sp) + ' ' + $after.Substring($ep + 3)
+    }
+    return $out
+}
+
 function Measure-ContiguousBlocks {
     param([int[]]$LineNumbers)
     if ($null -eq $LineNumbers -or $LineNumbers.Count -eq 0) { return 0 }
@@ -1704,63 +1748,62 @@ function Get-StateArchivableStats {
                 }
             }
         }
-        $line = $raw
-        while ($true) {
-            if ($inComment) {
-                $ep = $line.IndexOf('-->')
-                if ($ep -lt 0) { $line = ''; break }
-                $line = $line.Substring($ep + 3)
-                $inComment = $false
-            } else {
-                $sp = $line.IndexOf('<!--')
-                if ($sp -lt 0) { break }
-                $after = $line.Substring($sp + 4)
-                $ep = $after.IndexOf('-->')
-                if ($ep -lt 0) {
-                    $line = $line.Substring(0, $sp)
-                    $inComment = $true
-                    break
-                }
-                $line = $line.Substring(0, $sp) + $after.Substring($ep + 3)
-            }
+        # Track multiline HTML comments without concatenating fragments across
+        # removed inline comments. Any physical line touched by a multiline
+        # comment is skipped conservatively.
+        $touchedMl = $false
+        $scan = $raw
+        if ($inComment) {
+            $touchedMl = $true
+            $ep = $scan.IndexOf('-->')
+            if ($ep -lt 0) { continue }
+            $scan = $scan.Substring($ep + 3)
+            $inComment = $false
         }
-        if ($line -match '^##[ \t]+2\.') { $sec = 2; continue }
-        if ($line -match '^##[ \t]+5\.') { $sec = 5; continue }
-        if ($line -match '^##[ \t]+8\.') { $sec = 8; continue }
-        if ($line -match '^##[ \t]+9\.') { $sec = 9; continue }
-        if ($line -match '^##[ \t]+')    { $sec = 0; continue }
+        while ($true) {
+            $sp = $scan.IndexOf('<!--')
+            if ($sp -lt 0) { break }
+            $after = $scan.Substring($sp + 4)
+            $ep = $after.IndexOf('-->')
+            if ($ep -lt 0) {
+                $inComment = $true
+                $touchedMl = $true
+                break
+            }
+            $scan = $after.Substring($ep + 3)
+        }
+        if ($touchedMl) { continue }
+
+        # Match headings and eligibility directly on the raw physical line.
+        if ($raw -match '^##[ \t]+2\.') { $sec = 2; continue }
+        if ($raw -match '^##[ \t]+5\.') { $sec = 5; continue }
+        if ($raw -match '^##[ \t]+8\.') { $sec = 8; continue }
+        if ($raw -match '^##[ \t]+9\.') { $sec = 9; continue }
+        if ($raw -match '^##[ \t]+')    { $sec = 0; continue }
 
         if ($sec -eq 2) {
-            if ($line -match '^[ \t]*-[ \t]*\[[xX]\]') { $s2Lines.Add($lineNum) }
+            if ($raw -match '^[ \t]*-[ \t]*\[[xX]\]') { $s2Lines.Add($lineNum) }
         } elseif ($sec -eq 5) {
-            if ($line -match '^[ \t]*-[ \t]*\[[xX]\]') { $s5Lines.Add($lineNum) }
+            if ($raw -match '^[ \t]*-[ \t]*\[[xX]\]') { $s5Lines.Add($lineNum) }
         } elseif ($sec -eq 8) {
-            if ($line -match '^[ \t]*\|') {
-                $p1 = $line.IndexOf('|')
-                $rem = $line.Substring($p1 + 1)
-                $p2 = $rem.IndexOf('|')
-                if ($p2 -ge 0) {
-                    $c1 = $rem.Substring(0, $p2).Trim(" `t")
-                    $restCells = $rem.Substring($p2 + 1)
-                    $ord = ConvertTo-GregorianOrdinal $c1
-                    if ($null -ne $ord) {
-                        $isAct = ($restCells.IndexOf('[active]', [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
-                        $s8Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum; Active = $isAct })
-                    }
+            $rowCells = Split-StateTableRow $raw
+            if ($null -ne $rowCells -and $rowCells.Count -eq 4) {
+                $c1 = $rowCells[0].Trim(" `t")
+                $ord = ConvertTo-GregorianOrdinal $c1
+                if ($null -ne $ord) {
+                    $nonDate = Remove-InlineCommentsToSpace ($rowCells[1] + ' ' + $rowCells[2] + ' ' + $rowCells[3])
+                    $isAct = ($nonDate.IndexOf('[active]', [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+                    $s8Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum; Active = $isAct })
                 }
             }
         } elseif ($sec -eq 9) {
-            if ($line -match '^[ \t]*\|') {
-                $p1 = $line.IndexOf('|')
-                $rem = $line.Substring($p1 + 1)
-                $p2 = $rem.IndexOf('|')
-                if ($p2 -ge 0) {
-                    $c1 = $rem.Substring(0, $p2).Trim(" `t")
-                    if ($c1 -match '^([0-9]{4}-[0-9]{2}-[0-9]{2})($|[ \t])') {
-                        $ord = ConvertTo-GregorianOrdinal $matches[1]
-                        if ($null -ne $ord) {
-                            $s9Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum })
-                        }
+            $rowCells = Split-StateTableRow $raw
+            if ($null -ne $rowCells -and $rowCells.Count -eq 5) {
+                $c1 = $rowCells[0].Trim(" `t")
+                if ($c1 -match '^([0-9]{4}-[0-9]{2}-[0-9]{2})($|[ \t])') {
+                    $ord = ConvertTo-GregorianOrdinal $matches[1]
+                    if ($null -ne $ord) {
+                        $s9Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum })
                     }
                 }
             }
