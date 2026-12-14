@@ -4,6 +4,32 @@
 # Includes interactive TTY picker when no flag provided (visual decision)
 set -euo pipefail
 
+# Issue #925: optional courier-owned transaction status file. Direct installer runs
+# leave PROMPTKIT_TX_STATUS_FILE unset and perform zero status-file I/O.
+TX_STATUS_FILE="${PROMPTKIT_TX_STATUS_FILE:-}"
+TX_STAGE="INIT"
+tx_write_state() {
+    local state="$1"
+    if [[ -z "$TX_STATUS_FILE" ]]; then
+        TX_STAGE="$state"
+        return 0
+    fi
+    if ! printf '%s\n' "$state" >> "$TX_STATUS_FILE" 2>/dev/null; then
+        echo "Warning: unable to write transaction state '$state' to PROMPTKIT_TX_STATUS_FILE ($TX_STATUS_FILE)" >&2
+        return 1
+    fi
+    TX_STAGE="$state"
+    return 0
+}
+early_exit_handler() {
+    local rc=$?
+    if [[ "$rc" -ne 0 && "$TX_STAGE" == "ENTERED" ]]; then
+        tx_write_state "PRE_MUTATION_ABORT" || true
+    fi
+}
+trap early_exit_handler EXIT
+tx_write_state "ENTERED" || true
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIR_NAME="$(basename "$SCRIPT_DIR")"
 source "$SCRIPT_DIR/scripts/terminal-picker.sh"
@@ -138,6 +164,7 @@ TRACKING_INTERACTIVE=0
 HOST_INTERACTIVE=0
 
 cancel_setup() {
+    tx_write_state "PRE_MUTATION_CANCEL" || true
     printf '\nSetup cancelled before any project files were changed.\n'
     exit 130
 }
@@ -1290,7 +1317,11 @@ fi
 # 6. Pre-validation and Transformation Staging (F07 - P2)
 STAGING_DIR="$(mktemp -d)"
 cleanup_staging_only() {
+    local rc=$?
     rm -rf "$STAGING_DIR"
+    if [[ "$rc" -ne 0 && "$TX_STAGE" == "ENTERED" ]]; then
+        tx_write_state "PRE_MUTATION_ABORT" || true
+    fi
 }
 trap cleanup_staging_only EXIT
 
@@ -1571,27 +1602,64 @@ declare -a BACKED_UP_FILES=()
 declare -a BACKUP_SOURCES=()
 
 rollback() {
-    local i
+    local i rollback_ok=1
+    local -a failed_items=()
     for (( i=${#CREATED_FILES[@]}-1; i>=0; i-- )); do
         # Containment guard: a path swapped to a symlink after staging must not
         # be deleted through, and the restore below must not write through, a
         # destination that escapes the project root.
-        if is_path_contained "$PROJECT_ROOT" "${CREATED_FILES[i]}"; then
-            rm -f "${CREATED_FILES[i]}"
+        local created="${CREATED_FILES[i]}"
+        if is_path_contained "$PROJECT_ROOT" "$created"; then
+            if ! rm -f "$created" 2>/dev/null || [[ -e "$created" || -L "$created" ]]; then
+                rollback_ok=0
+                failed_items+=("$created")
+            fi
+        elif [[ -e "$created" || -L "$created" ]]; then
+            rollback_ok=0
+            failed_items+=("$created")
         fi
     done
     for (( i=0; i<${#BACKED_UP_FILES[@]}; i++ )); do
         local orig="${BACKED_UP_FILES[i]}"
         local bkp="${BACKUP_SOURCES[i]}"
         if [[ -f "$bkp" ]] && is_path_contained "$PROJECT_ROOT" "$orig"; then
-            cp -p "$bkp" "$orig"
+            if ! cp -p "$bkp" "$orig" 2>/dev/null; then
+                rollback_ok=0
+                failed_items+=("$orig")
+            fi
+        else
+            rollback_ok=0
+            failed_items+=("$orig")
         fi
     done
-    rm -rf "$BACKUP_DIR" "$STAGING_DIR"
+    rm -rf "$STAGING_DIR"
+    if [[ "$rollback_ok" -eq 1 ]]; then
+        rm -rf "$BACKUP_DIR"
+        tx_write_state "ROLLBACK_CONFIRMED" || true
+        echo "[init] Rolled back project file changes after setup failure." >&2
+    else
+        tx_write_state "ROLLBACK_FAILED" || true
+        echo "[init] Rollback incomplete (${failed_items[*]}) — preserved installer backup at: $BACKUP_DIR" >&2
+    fi
 }
 
 COMMIT_SUCCESS=0
-trap 'if [[ "$COMMIT_SUCCESS" -eq 0 ]]; then rollback; else rm -rf "$BACKUP_DIR" "$STAGING_DIR"; fi' EXIT
+step7_exit_handler() {
+    local rc=$?
+    if [[ "$COMMIT_SUCCESS" -eq 0 ]]; then
+        if [[ "$TX_STAGE" == "COMMIT_STARTED" ]]; then
+            rollback
+        else
+            rm -rf "$BACKUP_DIR" "$STAGING_DIR"
+            if [[ "$rc" -ne 0 && "$TX_STAGE" == "ENTERED" ]]; then
+                tx_write_state "PRE_MUTATION_ABORT" || true
+            fi
+        fi
+    else
+        rm -rf "$BACKUP_DIR" "$STAGING_DIR"
+    fi
+}
+trap step7_exit_handler EXIT
 
 # Snapshot all existing destinations ONCE before ANY disk mutation begins (R5 - P2)
 if [[ -f "$PROJECT_PROFILE" ]]; then
@@ -1639,6 +1707,13 @@ if [[ -f "$STATE_TRACKER" ]]; then
         BACKED_UP_FILES+=("$STATE_TRACKER")
         BACKUP_SOURCES+=("$bkp")
     fi
+fi
+
+# Mark commit start only after all pre-mutation snapshots succeed and immediately
+# before any project directory or file write begins.
+if ! tx_write_state "COMMIT_STARTED"; then
+    echo "Error: cannot record transaction start in PROMPTKIT_TX_STATUS_FILE before mutating files." >&2
+    exit 1
 fi
 
 # Ensure doc directories exist
@@ -1749,6 +1824,7 @@ for (( i=0; i<${#TARGETS_FOUND[@]}; i++ )); do
 done
 
 COMMIT_SUCCESS=1
+tx_write_state "COMMITTED" || true
 
 # 8. Install-door structural assert (#549). Must stay after COMMIT_SUCCESS=1 and
 # before the banner: a non-zero result fails the install without rolling back.

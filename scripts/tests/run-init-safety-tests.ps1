@@ -1,4 +1,4 @@
-﻿# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
+# Regression tests for non-destructive init.ps1 directive updates (PowerShell).
 # Run from repository root: pwsh -NoProfile -File .\scripts\tests\run-init-safety-tests.ps1
 
 [CmdletBinding()]
@@ -2278,6 +2278,72 @@ try {
     if ($engineFreshRes.ExitCode -ne 0) { throw "Failed Test 40a (engine identity): the fresh install exited $($engineFreshRes.ExitCode): $engineFreshOut" }
     $engineFreshAgents = [System.IO.File]::ReadAllText((Join-Path $engineFresh "AGENTS.md"))
     if (-not $engineFreshAgents.Contains("Engine: unknown")) { throw "Failed Test 40a (engine identity): a fresh git-less install should still report unknown." }
+
+    # Test 41a-d: Issue #925 transaction handshake (PROMPTKIT_TX_STATUS_FILE) & verified rollback.
+    $savedTxEnv = $env:PROMPTKIT_TX_STATUS_FILE
+    try {
+        $txOkHost = Join-Path $TestRoot "tx_ok_host"
+        New-Item -ItemType Directory -Path $txOkHost -Force | Out-Null
+        $txOkFile = Join-Path $TestRoot "tx_ok.log"
+        [System.IO.File]::WriteAllText($txOkFile, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $txOkFile
+        $txOkRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txOkHost, '--lite', '--host=agents')
+        if ($txOkRes.ExitCode -ne 0) { throw "Failed Test 41a (tx ok): exit $($txOkRes.ExitCode): $($txOkRes.Output)" }
+        $txOkLines = (([System.IO.File]::ReadAllText($txOkFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($txOkLines -ne "ENTERED,COMMIT_STARTED,COMMITTED") { throw "Failed Test 41a (tx ok): unexpected tx log '$txOkLines'." }
+
+        $txAbortHost = Join-Path $TestRoot "tx_abort_host"
+        New-Item -ItemType Directory -Path $txAbortHost -Force | Out-Null
+        $txAbortFile = Join-Path $TestRoot "tx_abort.log"
+        [System.IO.File]::WriteAllText($txAbortFile, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $txAbortFile
+        $txAbortRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txAbortHost, '--lite', '--host=nonexistent_host')
+        if ($txAbortRes.ExitCode -eq 0) { throw "Failed Test 41b (tx abort): invalid host unexpectedly succeeded." }
+        $txAbortLines = (([System.IO.File]::ReadAllText($txAbortFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($txAbortLines -ne "ENTERED,PRE_MUTATION_ABORT") { throw "Failed Test 41b (tx abort): unexpected tx log '$txAbortLines'." }
+        if ((Test-Path -LiteralPath (Join-Path $txAbortHost "PROMPTKIT.md")) -or (Test-Path -LiteralPath (Join-Path $txAbortHost "AGENTS.md"))) {
+            throw "Failed Test 41b (tx abort): pre-mutation abort wrote project files."
+        }
+
+        $txBadHost = Join-Path $TestRoot "tx_bad_host"
+        New-Item -ItemType Directory -Path $txBadHost -Force | Out-Null
+        $env:PROMPTKIT_TX_STATUS_FILE = Join-Path (Join-Path $TestRoot "nonexistent_dir_925") "status.log"
+        $txBadRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txBadHost, '--lite', '--host=agents')
+        if ($txBadRes.ExitCode -eq 0) { throw "Failed Test 41c (unwritable tx file): unexpectedly succeeded." }
+        if ((Test-Path -LiteralPath (Join-Path $txBadHost "PROMPTKIT.md")) -or (Test-Path -LiteralPath (Join-Path $txBadHost "AGENTS.md"))) {
+            throw "Failed Test 41c (unwritable tx file): mutated consumer files before commit start."
+        }
+
+        $txRbHost = Join-Path $TestRoot "tx_rb_host"
+        New-Item -ItemType Directory -Path $txRbHost -Force | Out-Null
+        Remove-Item Env:PROMPTKIT_TX_STATUS_FILE -ErrorAction SilentlyContinue
+        $txRbSeed = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txRbHost, '--lite', '--host=agents')
+        if ($txRbSeed.ExitCode -ne 0) { throw "Failed Test 41d (seed): $($txRbSeed.Output)" }
+        $txRbRo = Join-Path $txRbHost "ro_target.md"
+        [System.IO.File]::WriteAllText($txRbRo, "# Readonly target`n", $utf8NoBom)
+        (Get-Item -LiteralPath $txRbRo).IsReadOnly = $true
+        $txRbProfBefore = (Get-FileHash -LiteralPath (Join-Path $txRbHost "PROMPTKIT.md") -Algorithm SHA256).Hash
+        $txRbAgentsBefore = (Get-FileHash -LiteralPath (Join-Path $txRbHost "AGENTS.md") -Algorithm SHA256).Hash
+        $txRbFile = Join-Path $TestRoot "tx_rb.log"
+        [System.IO.File]::WriteAllText($txRbFile, "", $utf8NoBom)
+        $env:PROMPTKIT_TX_STATUS_FILE = $txRbFile
+        try {
+            $txRbRes = Invoke-InitInProcess -ScriptPath $initScriptPath -ArgTokens @('-ProjectRoot', $txRbHost, '--balanced', '--host=agents', '--target=ro_target.md')
+            if ($txRbRes.ExitCode -eq 0) { throw "Failed Test 41d (rollback): readonly target update unexpectedly succeeded." }
+        } finally {
+            if (Test-Path -LiteralPath $txRbRo) { (Get-Item -LiteralPath $txRbRo).IsReadOnly = $false }
+        }
+        $txRbLines = (([System.IO.File]::ReadAllText($txRbFile) -split "`r?`n") | Where-Object { $_ -ne "" }) -join ","
+        if ($txRbLines -ne "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED") { throw "Failed Test 41d (rollback): unexpected tx log '$txRbLines'." }
+        if ((Get-FileHash -LiteralPath (Join-Path $txRbHost "PROMPTKIT.md") -Algorithm SHA256).Hash -ne $txRbProfBefore) { throw "Failed Test 41d: PROMPTKIT.md not restored." }
+        if ((Get-FileHash -LiteralPath (Join-Path $txRbHost "AGENTS.md") -Algorithm SHA256).Hash -ne $txRbAgentsBefore) { throw "Failed Test 41d: AGENTS.md not restored." }
+    } finally {
+        if ($null -eq $savedTxEnv) {
+            Remove-Item Env:PROMPTKIT_TX_STATUS_FILE -ErrorAction SilentlyContinue
+        } else {
+            $env:PROMPTKIT_TX_STATUS_FILE = $savedTxEnv
+        }
+    }
 
     Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
     }
