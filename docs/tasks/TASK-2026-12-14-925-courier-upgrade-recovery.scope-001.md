@@ -50,9 +50,9 @@ A scope expansion requires explicit Human Confirmation or a separate Task Record
 ## 5. Resolution
 
 - **Previous Task State**: `in_progress / awaiting_review`
-- **Resulting Task State**: `in_progress / awaiting_review`
+- **Resulting Task State**: `completed`
 - **Task Record Updated**: `docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.md`
 - **New Task / Exception Links**: `docs/tasks/TASK-2026-12-14-925-courier-upgrade-recovery.scope-001.md`
 - **Changed Scope Summary**: `Retrospectively accepted scripts/tests/run-courier-integrity-pin-fixtures.sh (added before explicit scope approval in Commit 1 a2c191d and updated in Commit 2 19941cf) plus this Scope Change Record in PR #928 (11 files total).`
-- **Next Action**: `Complete Commit 3 targeted fixes, dual-shell verification, fresh exact-head CI (12/12), fresh final-head adversarial audit, and stop at the human merge boundary on PR #928.`
+- **Next Action**: `None. PR #928 merged at bc4b2747b2a2170bdd3b63e52a177381e6241ce4 (final head e1bd189, CI 49218772569 12/12); Issue #925 closed completed.`
 - **Recorded By and Timestamp**: `Antigravity, 2026-12-14 05:05 UTC`
