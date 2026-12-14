@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     E2E profile matrix tests for init.ps1 (issue #143, PowerShell parity for run-profile-matrix.sh).
 .DESCRIPTION
@@ -242,7 +242,7 @@ Get-ChildItem -LiteralPath $RepoRoot -Force | Where-Object { $_.Name -notin @(".
 $t15Output = & pwsh -NoProfile -File (Join-Path $t15Kit "init.ps1") --balanced --engine-version=v9.8.7 --tracking=local --host=agents $t15Project 2>&1
 $t15Agents = Get-Content -Raw (Join-Path $t15Project "AGENTS.md") -ErrorAction SilentlyContinue
 $t15State = Get-Content -Raw (Join-Path $t15Project "docs/STATE.md") -ErrorAction SilentlyContinue
-if ($LASTEXITCODE -eq 0 -and $t15Agents -match '(?m)^Engine: v9\.8\.7 \(unknown\) — stamped at install time' -and $t15State -match '(?m)^- \*\*Engine Version\*\*: v9\.8\.7 @ unknown$') {
+if ($LASTEXITCODE -eq 0 -and $t15Agents -match '(?m)^Engine: v9\.8\.7 \(unknown\) — stamped at install time' -and $t15State -match '(?m)^- \*\*Engine Version\*\*: v9\.8\.7 @ unknown\r?$') {
     Ok "courier release version is stamped while SHA remains unknown"
 } else {
     NotOk "courier identity stamp (agent=$($t15Agents -split "`r?`n" | Where-Object { $_ -match '^Engine:' }), state=$($t15State -split "`r?`n" | Where-Object { $_ -match 'Engine Version' }))"

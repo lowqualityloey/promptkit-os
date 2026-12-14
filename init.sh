@@ -1743,12 +1743,10 @@ else
 fi
 
 # Commit scaffolds
-STATE_CREATED=0
 if [[ ! -f "$STATE_TRACKER" && -f "$TEMPLATE_STATE" ]]; then
     mkdir -p "$DOCS_DIR"
     CREATED_FILES+=("$STATE_TRACKER")
     cp "$TEMPLATE_STATE" "$STATE_TRACKER"
-    STATE_CREATED=1
     echo -e "  \033[0;32m[+]\\033[0m Created: docs/STATE.md (living project & state tracker)"
 fi
 # STATE.md is copied verbatim, not substituted, so it needs its own stamp pass (#927):
@@ -1756,7 +1754,6 @@ fi
 # (LF/CRLF/mixed), final-newline state, and unrelated bytes, treat duplicate Engine
 # Version rows conservatively as ambiguous, and skip writes on identical bytes to keep mtime.
 STATE_STAMP_ACTION="unchanged"
-STATE_STAMP_ROW=""
 STATE_STAMP_WARNING=""
 if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
     if [[ ! -r "$STATE_TRACKER" ]]; then
@@ -1764,7 +1761,6 @@ if [[ -f "$STATE_TRACKER" && -s "$STATE_TRACKER" ]]; then
         exit 1
     fi
     STAMP_ROW="- **Engine Version**: $ENGINE_VERSION @ $ENGINE_SHA"
-    STATE_STAMP_ROW="$STAMP_ROW"
     if ! od -An -v -tx1 "$STATE_TRACKER" | awk '
         BEGIN { need = 0; idx = 0; b0 = ""; b1 = "" }
         {
