@@ -1711,8 +1711,387 @@ n17() {
     run_doctor "$root"
     want_status 1
     want_contains $'state-freshness\tSTALE(bloat: eligible)'
-    want_contains '2 archivable block(s)'
+    want_contains '2 archivable entry(ies) in 1 contiguous block(s)'
     want_contains 'docs/STATE-ARCHIVE.md'
+}
+
+# K1-K10 (#926): Canonical state-retention boundaries, active-session protection,
+# Gregorian date parity, contiguous archival blocks, and #835 guard-restoration limits.
+make_overguard_926() {
+    local name="$1"
+    local root
+    root="$(make_healthy "$name" balanced)"
+    printf 'state-guard: lines=10 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    printf '%s' "$root"
+}
+
+k1() {
+    local root
+    root="$(make_overguard_926 k1)"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler line 1
+- filler line 2
+- filler line 3
+- filler line 4
+- filler line 5
+- filler line 6
+## 2. Milestone & Task Progress
+- [x] TASK-1 done
+- [ ] TASK-2 open
+- [/] TASK-3 in progress
+- [!] TASK-4 blocked
+- [X] TASK-5 done uppercase
+<!-- - [x] TASK-6 commented -->
+```markdown
+- [x] TASK-7 fenced
+```
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 2 contiguous block(s)'
+}
+
+k2() {
+    local root
+    root="$(make_overguard_926 k2)"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+## 5. Known Blockers, Risks & Open Questions
+- [ ] Open blocker not resolved yet
+- **Blockers**: Auth timeout to be resolved in next sprint
+- **Risks**: Partially resolved cache issue; unresolved migration
+- Legacy prose: fixed and resolved 2026-01-01 without checkbox
+<!-- - [x] Commented resolved blocker -->
+```text
+- [x] Fenced resolved blocker
+```
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    cat >> "$root/docs/STATE.md" <<'EOF'
+- [x] Blocker A resolved explicitly
+- [ ] Blocker B still open
+- [X] Blocker C resolved uppercase
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 2 contiguous block(s)'
+}
+
+k3() {
+    local root i
+    root="$(make_overguard_926 k3)"
+    {
+        printf '# Project State\n## 1. Executive Summary\n- filler 1\n- filler 2\n'
+        printf '## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in 1 2 3 4 5 6 7 8 9; do
+            printf '| 2026-01-%02d | Fixture | s%d | work |\n' "$i" "$i"
+        done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Add 10th valid date + undated/invalid calendar dates + internal whitespace -> still 0 eligible
+    cat >> "$root/docs/STATE.md" <<'EOF'
+| 2024-02-29 | Fixture | leap-valid | work |
+| not tracked | Fixture | placeholder | work |
+| 2026-02-30 | Fixture | bad-feb30 | work |
+| 2026-02-29 | Fixture | bad-nonleap | work |
+| 1900-02-29 | Fixture | bad-century | work |
+| 2026-04-31 | Fixture | bad-apr31 | work |
+| 2026-00-01 | Fixture | bad-month0 | work |
+| 0000-01-01 | Fixture | bad-year0 | work |
+| 2026- 12-14 | Fixture | bad-internal-ws | work |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Add 11th valid date (2000-02-29 century leap year) -> 1 eligible
+    printf '| 2000-02-29 | Fixture | valid-century-leap | work |\n' >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+}
+
+k4() {
+    local root i
+    root="$(make_overguard_926 k4)"
+    # 12 same-date rows -> 2 eligible (rows 1 and 2) in 1 contiguous block
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 12); do
+            printf '| 2026-06-01 | Fixture | row-%d | work |\n' "$i"
+        done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 1 contiguous block(s)'
+
+    # [ACTIVE] on row 1 (earliest physical line, rank 12) -> protects row 1, leaves 1 eligible
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        printf '| 2026-06-01 | Fixture | [ACTIVE] row-1 | work |\n'
+        for i in $(seq 2 12); do
+            printf '| 2026-06-01 | Fixture | row-%d | work |\n' "$i"
+        done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    # [ACTIVE] on row 12 (latest physical line, rank 1 inside top 10) -> still 2 eligible (proves tie-breaker + no duplicate allowance)
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 11); do
+            printf '| 2026-06-01 | Fixture | row-%d | work |\n' "$i"
+        done
+        printf '| 2026-06-01 | Fixture | [ACTIVE] row-12 | work |\n'
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 1 contiguous block(s)'
+}
+
+k5() {
+    local root
+    root="$(make_overguard_926 k5)"
+    # Unsorted dates with the 2 oldest rows physically separated -> 2 entries in 2 contiguous blocks
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 8. Session Continuity Log
+| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |
+| --- | --- | --- | --- |
+| 2026-12-05 | Fixture | r1 | work |
+| 2025-01-01 | Fixture | old-1 | work |
+| 2026-12-14 | Fixture | r2 | work |
+| 2025-01-02 | Fixture | old-2 | work |
+| 2026-12-01 | Fixture | r3 | work |
+| 2026-12-08 | Fixture | r4 | work |
+| 2026-12-02 | Fixture | r5 | work |
+| 2026-12-09 | Fixture | r6 | work |
+| 2026-12-03 | Fixture | r7 | work |
+| 2026-12-10 | Fixture | r8 | work |
+| 2026-12-04 | Fixture | r9 | work |
+| 2026-12-11 | Fixture | r10 | work |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 2 contiguous block(s)'
+}
+
+k6() {
+    local root i
+    root="$(make_overguard_926 k6)"
+    # Multiple stale [ACTIVE]/[active] rows outside top 10 -> all protected (0 eligible)
+    {
+        printf '# Project State\n## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        printf '| 2024-01-01 | Fixture | [ACTIVE] stale-1 | work |\n'
+        printf '| 2024-01-02 | Fixture | [active] stale-2 | work |\n'
+        for i in $(seq 1 10); do
+            printf '| 2026-12-%02d | Fixture | recent-%d | work |\n' "$i" "$i"
+        done
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    # Remove [ACTIVE] on row 1 (session close) -> 1 eligible
+    sed 's/\[ACTIVE\] //' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    # Replace [active] with loose prose "active" -> 2 eligible in 1 contiguous block
+    sed 's/\[active\]/refactored active dir/' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '2 archivable entry(ies) in 1 contiguous block(s)'
+}
+
+k7() {
+    local root
+    root="$(make_overguard_926 k7)"
+    # Exact 30-day boundary (2026-03-31 vs 2026-03-01 = 30d retained; 2026-02-28 = 31d eligible) + malformed/glued suffix parity
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+## 9. Session Spend Ledger
+| Session | Turns | Measured in/out | Estimated context payload | Note |
+| --- | --- | --- | --- | --- |
+| 2026-03-01 (exactly-30d) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-03-31 (newest) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-99-99 (bad-month) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-02-30 (bad-day) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-12-14foo | 5 | host telemetry unavailable | not measured | ok |
+| 2026- 12-14 (bad-ws) | 5 | host telemetry unavailable | not measured | ok |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    printf '| 2026-02-28 (31d-old) | 5 | host telemetry unavailable | not measured | ok |\n' >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    # Leap-year exact 30d vs 31d
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+- filler 5
+- filler 6
+## 9. Session Spend Ledger
+| Session | Turns | Measured in/out | Estimated context payload | Note |
+| --- | --- | --- | --- | --- |
+| 2024-02-29 | 5 | host telemetry unavailable | not measured | ok |
+| 2024-03-30 (leap-anchor) | 5 | host telemetry unavailable | not measured | ok |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    printf '| 2024-02-28 (leap-31d) | 5 | host telemetry unavailable | not measured | ok |\n' >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+    # Minimum supported year 0001-01-01 (no arithmetic underflow)
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+- filler 5
+- filler 6
+## 9. Session Spend Ledger
+| Session | Turns | Measured in/out | Estimated context payload | Note |
+| --- | --- | --- | --- | --- |
+| 0001-01-01 (min-date) | 5 | host telemetry unavailable | not measured | ok |
+| 0001-01-15 (within-30d) | 5 | host telemetry unavailable | not measured | ok |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+    printf '| 0001-02-02 (32d-after-min) | 5 | host telemetry unavailable | not measured | ok |\n' >> "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+}
+
+k8() {
+    local root
+    root="$(make_overguard_926 k8)"
+    # Section 9 anchor is independent of Section 8's much newer date
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 1. Executive Summary
+- filler 1
+- filler 2
+- filler 3
+- filler 4
+## 8. Session Continuity Log
+| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |
+| --- | --- | --- | --- |
+| 2026-12-14 | Fixture | latest-s8 | work |
+## 9. Session Spend Ledger
+| Session | Turns | Measured in/out | Estimated context payload | Note |
+| --- | --- | --- | --- | --- |
+| 2026-01-01 (s9-old) | 5 | host telemetry unavailable | not measured | ok |
+| 2026-01-15 (s9-newest) | 5 | host telemetry unavailable | not measured | ok |
+EOF
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+}
+
+k9() {
+    local root i
+    root="$(make_overguard_926 k9)"
+    # Mixed eligible + ineligible across Sections 2, 5, 8, 9 -> 4 entries in 4 contiguous blocks
+    {
+        printf '# Project State\n## 2. Milestone & Task Progress\n- [x] Done task\n- [ ] Open task\n'
+        printf '## 5. Known Blockers, Risks & Open Questions\n- [x] Resolved blocker\n- [ ] Not resolved blocker\n'
+        printf '## 8. Session Continuity Log\n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |\n| --- | --- | --- | --- |\n'
+        for i in $(seq 1 11); do
+            printf '| 2026-05-%02d | Fixture | s%d | work |\n' "$i" "$i"
+        done
+        printf '## 9. Session Spend Ledger\n| Session | Turns | Measured in/out | Estimated context payload | Note |\n| --- | --- | --- | --- | --- |\n'
+        printf '| 2026-01-01 (old) | 5 | host telemetry unavailable | not measured | ok |\n'
+        printf '| 2026-03-15 (new) | 5 | host telemetry unavailable | not measured | ok |\n'
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '4 archivable entry(ies) in 4 contiguous block(s)'
+}
+
+k10() {
+    local root i
+    root="$(make_overguard_926 k10)"
+    # #835: archival eligibility insufficient to restore guard -> eligible before flush, irreducible after
+    {
+        printf '# Project State\n## 1. Executive Summary\n'
+        for i in $(seq 1 15); do printf -- '- oversized narrative line %d\n' "$i"; done
+        printf '## 2. Milestone & Task Progress\n- [x] Single archivable task\n'
+    } > "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains '1 archivable entry(ies) in 1 contiguous block(s)'
+    want_contains 're-measure afterward'
+
+    # Flush that single task; Section 1 still exceeds guard -> STALE(bloat: irreducible), never OK
+    grep -v 'Single archivable task' "$root/docs/STATE.md" > "$root/docs/STATE.md.tmp"
+    mv "$root/docs/STATE.md.tmp" "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s)'
+    want_not_contains $'state-freshness\tOK'
 }
 
 # N18 (#835): overage confined to Section 1 with no eligible Section 2/5/8/9
@@ -3301,6 +3680,16 @@ run_cases=(
     'r24|R24 malformed gh JSON -> stage-specific UNAVAILABLE'
     'r25|R25 forced watchdog fallback bounds slow gh, kills descendants, leaves no process behind; fast gh clean'
     'r26|R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered; provenance-only wording'
+    'k1|K1 #926 Section 2 checked vs unchecked, comments, and code fences'
+    'k2|K2 #926 Section 5 canonical - [x]/- [X] vs legacy/not-resolved prose and comments/fences'
+    'k3|K3 #926 Section 8 9/10/11 boundary + invalid Gregorian dates and internal whitespace'
+    'k4|K4 #926 Section 8 same-date tie-breaking proven via [ACTIVE] placement'
+    'k5|K5 #926 Section 8 unsorted dates + interspersed eligible -> separate contiguous blocks'
+    'k6|K6 #926 Section 8 [ACTIVE] lifecycle: multiple active, stale preservation, close removal, loose prose'
+    'k7|K7 #926 Section 9 exact 30d/31d boundary, leap years, year 0001 min-date, suffix/malformed parity'
+    'k8|K8 #926 Section 9 independent date anchor from Section 8'
+    'k9|K9 #926 Mixed eligible and ineligible across Sections 2, 5, 8, and 9'
+    'k10|K10 #926/#835 Archival eligibility insufficient to restore guard -> eligible then irreducible'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"
