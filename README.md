@@ -31,7 +31,7 @@ npx promptkit-os@latest
 
 This is the one recommended beginner path. The npm package is a **courier, not a dependency** — see [QUICKSTART.md](./QUICKSTART.md#install-options) for the courier contract, non-interactive flags, and updating. The Git submodule path (`git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit`) is the canonical source-controlled integration for teams that want the kit pinned in their repository — it is not a second equally-recommended beginner path. Manual and submodule steps, PowerShell variants, and removal are in [QUICKSTART.md](./QUICKSTART.md#install-options) and [Removing PromptKit OS](./QUICKSTART.md#removing-promptkit-os).
 
-The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). In an interactive terminal, use ↑/↓ and Enter for profile and task-tracker choices, then Space and Enter to toggle AI-host files. Existing settings are kept on reruns.
+The installer creates `PROMPTKIT.md` (project commands, stack constraints, invariants) and `docs/STATE.md` (living project state). In an interactive terminal, use ↑/↓ and Enter for profile and task-tracker choices, then Space and Enter to toggle AI-host files. Existing settings and prose are preserved on reruns, except that managed `<!-- PROMPTKIT_START -->` / `<!-- PROMPTKIT_END -->` directive blocks refresh, configured `PROMPTKIT.md` fields sync when changed, and the `- **Engine Version**:` row in `docs/STATE.md` is updated only when its target stamp differs (preserving UTF-8 BOM, line endings, EOF state, unrelated bytes, and `mtime` when identical; archive installs carry no `.git/` metadata, so `@ unknown` for the Git commit SHA is expected).
 
 ### 2. Your first prompt
 

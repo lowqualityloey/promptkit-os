@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     PromptKit OS 1-Click Setup Script for Windows (PowerShell)
     Supports profiles: --lite, --balanced (default), --turbo --experimental
@@ -1780,23 +1780,89 @@ try {
         $createdFiles.Add($StateTracker)
         Write-Host "  [+] Created: docs/STATE.md (living project & state tracker)" -ForegroundColor Green
     }
-    # STATE.md is copied verbatim, not substituted, so it needs its own stamp pass. A STATE.md
-    # that predates this feature has no Engine Version row at all, so insert one after the Last
-    # Updated row instead of skipping the file forever; a file carrying neither anchor is left
-    # untouched rather than guessed at.
-    if (Test-Path -LiteralPath $StateTracker) {
-        $stateText = [System.IO.File]::ReadAllText($StateTracker, [System.Text.Encoding]::UTF8)
-        $stampRow = "- **Engine Version**: $EngineVersion @ $EngineSha"
-        if ($stateText -match "(?m)^- \*\*Engine Version\*\*:") {
-            $stateText = $stateText -replace "(?m)^- \*\*Engine Version\*\*:.*", (ConvertTo-LiteralReplacement $stampRow)
-            [System.IO.File]::WriteAllText($StateTracker, $stateText, $utf8NoBom)
-        } elseif ($stateText -match "(?m)^- \*\*Last Updated\*\*:") {
-            $inserted = [System.Text.RegularExpressions.Regex]::Replace(
-                $stateText,
-                "(?m)^(- \*\*Last Updated\*\*:.*)$",
-                { param($m) $m.Groups[1].Value + "`n" + $stampRow },
-                1)
-            [System.IO.File]::WriteAllText($StateTracker, $inserted, $utf8NoBom)
+    # STATE.md is copied verbatim, not substituted, so it needs its own stamp pass (#927):
+    # validate strict UTF-8 (reject NUL/UTF-16/malformed UTF-8), preserve BOM, line endings
+    # (LF/CRLF/mixed), final-newline state, and unrelated bytes, treat duplicate Engine
+    # Version rows conservatively as ambiguous, and skip writes on identical bytes to keep mtime.
+    $stateStampAction = "unchanged"
+    $stateStampWarning = ""
+    if (Test-Path -LiteralPath $StateTracker -PathType Leaf) {
+        $stateRawBytes = [System.IO.File]::ReadAllBytes($StateTracker)
+        if ($stateRawBytes.Length -gt 0) {
+            $hasUnsupportedBom = ($stateRawBytes.Length -ge 2 -and (($stateRawBytes[0] -eq 0xFF -and $stateRawBytes[1] -eq 0xFE) -or ($stateRawBytes[0] -eq 0xFE -and $stateRawBytes[1] -eq 0xFF)))
+            $hasNul = ([Array]::IndexOf($stateRawBytes, [byte]0) -ge 0)
+            if ($hasUnsupportedBom -or $hasNul) {
+                $stateStampAction = "skipped_encoding"
+                $stateStampWarning = "[init] Warning: skipped docs/STATE.md Engine Version stamp — unsupported or malformed UTF-8 encoding (existing file preserved)."
+            } else {
+                $stateHasBom = ($stateRawBytes.Length -ge 3 -and $stateRawBytes[0] -eq 0xEF -and $stateRawBytes[1] -eq 0xBB -and $stateRawBytes[2] -eq 0xBF)
+                $bomOffset = if ($stateHasBom) { 3 } else { 0 }
+                $utf8Strict = New-Object System.Text.UTF8Encoding($false, $true)
+                $stateText = $null
+                try {
+                    $stateText = $utf8Strict.GetString($stateRawBytes, $bomOffset, $stateRawBytes.Length - $bomOffset)
+                } catch [System.Text.DecoderFallbackException] {
+                    $stateStampAction = "skipped_encoding"
+                    $stateStampWarning = "[init] Warning: skipped docs/STATE.md Engine Version stamp — unsupported or malformed UTF-8 encoding (existing file preserved)."
+                }
+                if ($null -ne $stateText) {
+                    $stampRow = "- **Engine Version**: $EngineVersion @ $EngineSha"
+                    $engineMatches = [regex]::Matches($stateText, '(?m)^- \*\*Engine Version\*\*:[^\r\n]*')
+                    if ($engineMatches.Count -gt 1) {
+                        $stateStampAction = "skipped_ambiguous"
+                        $stateStampWarning = "[init] Warning: skipped docs/STATE.md Engine Version stamp — found multiple Engine Version rows (existing file preserved)."
+                    } else {
+                        $candidateText = $null
+                        $actionCandidate = "unchanged"
+                        if ($engineMatches.Count -eq 1) {
+                            $candidateText = [regex]::Replace(
+                                $stateText,
+                                '(?m)^- \*\*Engine Version\*\*:[^\r\n]*',
+                                [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $stampRow },
+                                1)
+                            $actionCandidate = "updated"
+                        } else {
+                            $lastMatch = [regex]::Match($stateText, '(?m)^- \*\*Last Updated\*\*:[^\r\n]*(\r\n|\n)?')
+                            if ($lastMatch.Success) {
+                                $matchedEol = $lastMatch.Groups[1].Value
+                                if (-not [string]::IsNullOrEmpty($matchedEol)) {
+                                    $replacementText = $lastMatch.Value + $stampRow + $matchedEol
+                                } else {
+                                    $sep = "`n"
+                                    if ($lastMatch.Index -ge 2 -and $stateText.Substring($lastMatch.Index - 2, 2) -eq "`r`n") {
+                                        $sep = "`r`n"
+                                    } elseif ($lastMatch.Index -ge 1 -and $stateText[$lastMatch.Index - 1] -eq "`n") {
+                                        $sep = "`n"
+                                    }
+                                    $replacementText = $lastMatch.Value + $sep + $stampRow
+                                }
+                                $candidateText = $stateText.Substring(0, $lastMatch.Index) + $replacementText + $stateText.Substring($lastMatch.Index + $lastMatch.Length)
+                                $actionCandidate = "inserted"
+                            }
+                        }
+                        if ($null -ne $candidateText) {
+                            $bodyOutBytes = $utf8NoBom.GetBytes($candidateText)
+                            if ($stateHasBom) {
+                                $outBytes = New-Object byte[] (3 + $bodyOutBytes.Length)
+                                $outBytes[0] = 0xEF; $outBytes[1] = 0xBB; $outBytes[2] = 0xBF
+                                [Array]::Copy($bodyOutBytes, 0, $outBytes, 3, $bodyOutBytes.Length)
+                            } else {
+                                $outBytes = $bodyOutBytes
+                            }
+                            $bytesEqual = ($stateRawBytes.Length -eq $outBytes.Length)
+                            if ($bytesEqual) {
+                                for ($bi = 0; $bi -lt $stateRawBytes.Length; $bi++) {
+                                    if ($stateRawBytes[$bi] -ne $outBytes[$bi]) { $bytesEqual = $false; break }
+                                }
+                            }
+                            if (-not $bytesEqual) {
+                                [System.IO.File]::WriteAllBytes($StateTracker, $outBytes)
+                                $stateStampAction = $actionCandidate
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     # GitHub PR/issue templates mirror the GitHub tracker: they are only useful
@@ -1902,6 +1968,24 @@ try {
 } finally {
     if (-not $preserveBackupDir -and (Test-Path -LiteralPath $backupDir)) {
         Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+if (-not [string]::IsNullOrEmpty($stateStampWarning)) {
+    [Console]::Error.WriteLine($stateStampWarning)
+}
+if ($stateStampAction -eq "updated" -or $stateStampAction -eq "inserted") {
+    $stampShaNote = ""
+    if ($EngineSha -eq "unknown") {
+        if (-not $hasGitDir) {
+            $stampShaNote = " (Git metadata unavailable; unknown SHA is expected for archive installations)"
+        } else {
+            $stampShaNote = " (Git commit SHA unavailable)"
+        }
+    }
+    if ($stateStampAction -eq "inserted") {
+        Write-Host "  [+] Stamped docs/STATE.md Engine Version -> $EngineVersion @ $EngineSha$stampShaNote" -ForegroundColor Green
+    } else {
+        Write-Host "  [✓] Stamped docs/STATE.md Engine Version -> $EngineVersion @ $EngineSha$stampShaNote" -ForegroundColor Yellow
     }
 }
 

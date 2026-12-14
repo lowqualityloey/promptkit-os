@@ -2126,6 +2126,206 @@ fi
 TX_POST_LINES="$(tr '\n' ',' < "$TX_POST_FILE")"
 [[ "$TX_POST_LINES" == "ENTERED,COMMIT_STARTED,COMMITTED," ]] || { echo "Test 41f: expected COMMITTED on post-commit assert failure, got: $TX_POST_LINES" >&2; exit 1; }
 
+# Test 42a-p: Issue #927 lossless byte-preserving STATE.md stamping, idempotent no-op,
+# encoding/duplicate guards, archive provenance wording, and post-commit/rollback accuracy.
+S927_KIT="$TEST_ROOT/s927_archive_kit"
+copy_kit "$S927_KIT"
+S927_HOST="$TEST_ROOT/s927_host"
+mkdir -p "$S927_HOST/docs"
+
+assert_state_case() {
+    local name="$1" ver="$2" kit="$3" expect_change="$4" exp_out_regex="$5" exp_err_regex="$6"
+    local host="$TEST_ROOT/s927_${name}"
+    local state="$host/docs/STATE.md"
+    local exp_file="$TEST_ROOT/s927_${name}.exp"
+    mkdir -p "$host/docs"
+    local before_mtime=""
+    if [[ -f "$state" ]]; then
+        touch -d "2020-01-02 03:04:05 UTC" "$state"
+        before_mtime="$(stat -c %Y "$state" 2>/dev/null || stat -f %m "$state")"
+    fi
+    local out err_file err rc=0
+    err_file="$TEST_ROOT/s927_${name}.err"
+    local -a cmd=(bash "$kit/init.sh" --lite --host=agents)
+    if [[ -n "$ver" ]]; then cmd+=("--engine-version=$ver"); fi
+    cmd+=("$host")
+    out="$(HOME="$FAKE_HOME" PATH="/usr/bin:/bin" "${cmd[@]}" 2>"$err_file")" || rc=$?
+    err="$(cat "$err_file")"
+    [[ "$rc" -eq 0 ]] || { echo "Test 42 ($name): init.sh exited $rc ($err)" >&2; exit 1; }
+    if ! cmp -s "$state" "$exp_file"; then
+        echo "Test 42 ($name): docs/STATE.md bytes differed from expected fixture" >&2
+        exit 1
+    fi
+    if [[ "$expect_change" == "0" ]]; then
+        local after_mtime
+        after_mtime="$(stat -c %Y "$state" 2>/dev/null || stat -f %m "$state")"
+        [[ "$before_mtime" == "$after_mtime" ]] || { echo "Test 42 ($name): mtime changed on no-op ($before_mtime -> $after_mtime)" >&2; exit 1; }
+        if printf '%s' "$out" | grep -qF 'Stamped docs/STATE.md'; then
+            echo "Test 42 ($name): unexpected Stamped stdout on no-op: $out" >&2
+            exit 1
+        fi
+    fi
+    if [[ -n "$exp_out_regex" ]]; then
+        printf '%s' "$out" | grep -qE "$exp_out_regex" || { echo "Test 42 ($name): missing stdout pattern /$exp_out_regex/ in: $out" >&2; exit 1; }
+    fi
+    if [[ -n "$exp_err_regex" ]]; then
+        printf '%s' "$err" | grep -qE "$exp_err_regex" || { echo "Test 42 ($name): missing stderr pattern /$exp_err_regex/ in: $err" >&2; exit 1; }
+    fi
+}
+
+# 42a: Fresh seed without STATE.md -> created, stamped, archive provenance note printed post-commit.
+mkdir -p "$TEST_ROOT/s927_fresh"
+fresh_out="$(HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --engine-version=v2.12.1 "$TEST_ROOT/s927_fresh")"
+grep -qF 'Created: docs/STATE.md' <<< "$fresh_out" || { echo "Test 42a: missing Created line" >&2; exit 1; }
+grep -qF 'Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown (Git metadata unavailable; unknown SHA is expected for archive installations)' <<< "$fresh_out" || { echo "Test 42a: missing post-commit archive provenance line: $fresh_out" >&2; exit 1; }
+grep -qFx -- '- **Engine Version**: v2.12.1 @ unknown' "$TEST_ROOT/s927_fresh/docs/STATE.md"
+
+# 42b: Existing different stamp (LF no BOM, Unicode CJK/emoji + $1/\/&/| prose preserved byte-for-byte).
+mkdir -p "$TEST_ROOT/s927_diff/docs"
+printf '# State café 中文 🚀\n- Keep: $1 \\1 & |\n- **Last Updated**: 2026-12-01\n- **Engine Version**: v2.12.0 @ deadbee\nTrailing   \n\nEnd\n' > "$TEST_ROOT/s927_diff/docs/STATE.md"
+printf '# State café 中文 🚀\n- Keep: $1 \\1 & |\n- **Last Updated**: 2026-12-01\n- **Engine Version**: v2.12.1 @ unknown\nTrailing   \n\nEnd\n' > "$TEST_ROOT/s927_diff.exp"
+assert_state_case "diff" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md Engine Version -> v2\.12\.1 @ unknown \(Git metadata unavailable; unknown SHA is expected for archive installations\)' ""
+
+# 42c: Identical stamp no-op -> exact bytes & mtime unchanged, no Stamped stdout line.
+mkdir -p "$TEST_ROOT/s927_noop/docs"
+cp "$TEST_ROOT/s927_diff.exp" "$TEST_ROOT/s927_noop/docs/STATE.md"
+cp "$TEST_ROOT/s927_diff.exp" "$TEST_ROOT/s927_noop.exp"
+assert_state_case "noop" "v2.12.1" "$S927_KIT" "0" "" ""
+
+# 42d: UTF-8 BOM + pure CRLF (replace, insert after Last Updated, and identical CRLF no-op).
+mkdir -p "$TEST_ROOT/s927_bom_crlf/docs" "$TEST_ROOT/s927_bom_crlf_ins/docs" "$TEST_ROOT/s927_bom_crlf_noop/docs"
+printf '\357\273\277# State\r\n- **Last Updated**: 2026-12-01\r\n- **Engine Version**: v2.12.0 @ unknown\r\nTail\r\n' > "$TEST_ROOT/s927_bom_crlf/docs/STATE.md"
+printf '\357\273\277# State\r\n- **Last Updated**: 2026-12-01\r\n- **Engine Version**: v2.12.1 @ unknown\r\nTail\r\n' > "$TEST_ROOT/s927_bom_crlf.exp"
+assert_state_case "bom_crlf" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md Engine Version -> v2\.12\.1 @ unknown' ""
+printf '\357\273\277# State\r\n- **Last Updated**: 2026-12-01\r\nTail\r\n' > "$TEST_ROOT/s927_bom_crlf_ins/docs/STATE.md"
+cp "$TEST_ROOT/s927_bom_crlf.exp" "$TEST_ROOT/s927_bom_crlf_ins.exp"
+assert_state_case "bom_crlf_ins" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md Engine Version -> v2\.12\.1 @ unknown' ""
+cp "$TEST_ROOT/s927_bom_crlf.exp" "$TEST_ROOT/s927_bom_crlf_noop/docs/STATE.md"
+cp "$TEST_ROOT/s927_bom_crlf.exp" "$TEST_ROOT/s927_bom_crlf_noop.exp"
+assert_state_case "bom_crlf_noop" "v2.12.1" "$S927_KIT" "0" "" ""
+
+# 42e: Mixed LF/CRLF line endings preserved per line.
+mkdir -p "$TEST_ROOT/s927_mixed/docs"
+printf '# Header\r\n- **Last Updated**: 2026-12-01\n- **Engine Version**: v2.12.0 @ unknown\r\nTail LF\nEnd CRLF\r\n' > "$TEST_ROOT/s927_mixed/docs/STATE.md"
+printf '# Header\r\n- **Last Updated**: 2026-12-01\n- **Engine Version**: v2.12.1 @ unknown\r\nTail LF\nEnd CRLF\r\n' > "$TEST_ROOT/s927_mixed.exp"
+assert_state_case "mixed" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md' ""
+
+# 42f: Stamp at EOF without trailing newline -> no unwanted trailing newline added.
+mkdir -p "$TEST_ROOT/s927_eof_stamp/docs"
+printf '# State\r\n- **Last Updated**: 2026-12-01\r\n- **Engine Version**: v2.12.0 @ oldsha' > "$TEST_ROOT/s927_eof_stamp/docs/STATE.md"
+printf '# State\r\n- **Last Updated**: 2026-12-01\r\n- **Engine Version**: v2.12.1 @ unknown' > "$TEST_ROOT/s927_eof_stamp.exp"
+assert_state_case "eof_stamp" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md' ""
+
+# 42g: Last Updated at EOF without trailing newline (single-line -> LF fallback; CRLF predecessor -> CRLF delimiter), EOF stays newline-free.
+mkdir -p "$TEST_ROOT/s927_eof_lu1/docs" "$TEST_ROOT/s927_eof_lu2/docs"
+printf '%s' '- **Last Updated**: 2026-12-01' > "$TEST_ROOT/s927_eof_lu1/docs/STATE.md"
+printf '%s\n%s' '- **Last Updated**: 2026-12-01' '- **Engine Version**: v2.12.1 @ unknown' > "$TEST_ROOT/s927_eof_lu1.exp"
+assert_state_case "eof_lu1" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md' ""
+printf '# H\r\n- **Last Updated**: 2026-12-01' > "$TEST_ROOT/s927_eof_lu2/docs/STATE.md"
+printf '# H\r\n- **Last Updated**: 2026-12-01\r\n- **Engine Version**: v2.12.1 @ unknown' > "$TEST_ROOT/s927_eof_lu2.exp"
+assert_state_case "eof_lu2" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md' ""
+
+# 42h: BOM-prefixed first-line anchor recognized and BOM preserved.
+mkdir -p "$TEST_ROOT/s927_bom_line1/docs"
+printf '\357\273\277- **Engine Version**: v2.12.0 @ old\nBody\n' > "$TEST_ROOT/s927_bom_line1/docs/STATE.md"
+printf '\357\273\277- **Engine Version**: v2.12.1 @ unknown\nBody\n' > "$TEST_ROOT/s927_bom_line1.exp"
+assert_state_case "bom_line1" "v2.12.1" "$S927_KIT" "1" 'Stamped docs/STATE\.md' ""
+
+# 42i: Duplicate Engine Version rows -> untouched, unchanged mtime, ambiguity warning on stderr, no Stamped stdout.
+mkdir -p "$TEST_ROOT/s927_dup/docs"
+printf '# State\n- **Engine Version**: v2.12.0 @ unknown\n## History\n- **Engine Version**: v2.10.0 @ abc1234\n' > "$TEST_ROOT/s927_dup/docs/STATE.md"
+cp "$TEST_ROOT/s927_dup/docs/STATE.md" "$TEST_ROOT/s927_dup.exp"
+assert_state_case "dup" "v2.12.1" "$S927_KIT" "0" "" 'multiple Engine Version rows'
+
+# 42j: Missing anchors & empty existing file -> untouched, unchanged mtime, no Stamped stdout.
+mkdir -p "$TEST_ROOT/s927_noanchor/docs" "$TEST_ROOT/s927_empty/docs"
+printf '# Notes only\nNothing to stamp here.\n' > "$TEST_ROOT/s927_noanchor/docs/STATE.md"
+cp "$TEST_ROOT/s927_noanchor/docs/STATE.md" "$TEST_ROOT/s927_noanchor.exp"
+assert_state_case "noanchor" "v2.12.1" "$S927_KIT" "0" "" ""
+: > "$TEST_ROOT/s927_empty/docs/STATE.md"
+: > "$TEST_ROOT/s927_empty.exp"
+assert_state_case "empty" "v2.12.1" "$S927_KIT" "0" "" ""
+
+# 42k: Unsupported encodings (malformed UTF-8 bytes & UTF-16LE BOM + NUL bytes) -> untouched, encoding warning.
+mkdir -p "$TEST_ROOT/s927_badutf8/docs" "$TEST_ROOT/s927_utf16/docs"
+printf '# State \300\257\n- **Engine Version**: v2.12.0 @ unknown\n' > "$TEST_ROOT/s927_badutf8/docs/STATE.md"
+cp "$TEST_ROOT/s927_badutf8/docs/STATE.md" "$TEST_ROOT/s927_badutf8.exp"
+assert_state_case "badutf8" "v2.12.1" "$S927_KIT" "0" "" 'unsupported or malformed UTF-8'
+printf '\377\376#\000 \000S\000' > "$TEST_ROOT/s927_utf16/docs/STATE.md"
+cp "$TEST_ROOT/s927_utf16/docs/STATE.md" "$TEST_ROOT/s927_utf16.exp"
+assert_state_case "utf16" "v2.12.1" "$S927_KIT" "0" "" 'unsupported or malformed UTF-8'
+
+# 42l: Git repo provenance vs unresolved-.git SHA provenance (must NOT falsely blame archive install when .git exists).
+S927_GIT_KIT="$TEST_ROOT/s927_git_kit"
+copy_kit "$S927_GIT_KIT"
+git -C "$S927_GIT_KIT" init -q
+git -C "$S927_GIT_KIT" config user.email "test@example.com"
+git -C "$S927_GIT_KIT" config user.name "Test"
+git -C "$S927_GIT_KIT" add -A
+git -C "$S927_GIT_KIT" commit -q -m "seed"
+git -C "$S927_GIT_KIT" tag v3.1.4
+git_short_sha="$(git -C "$S927_GIT_KIT" rev-parse --short HEAD)"
+mkdir -p "$TEST_ROOT/s927_git_host/docs"
+printf '# S\n- **Engine Version**: v1.0.0 @ 0000000\n' > "$TEST_ROOT/s927_git_host/docs/STATE.md"
+printf '# S\n- **Engine Version**: v3.1.4 @ %s\n' "$git_short_sha" > "$TEST_ROOT/s927_git_host.exp"
+assert_state_case "git_host" "" "$S927_GIT_KIT" "1" "Stamped docs/STATE\.md Engine Version -> v3\.1\.4 @ $git_short_sha$" ""
+S927_EMPTYGIT_KIT="$TEST_ROOT/s927_emptygit_kit"
+copy_kit "$S927_EMPTYGIT_KIT"
+git -C "$S927_EMPTYGIT_KIT" init -q
+mkdir -p "$TEST_ROOT/s927_emptygit_host/docs"
+printf '# S\n- **Engine Version**: v1.0.0 @ 0000000\n' > "$TEST_ROOT/s927_emptygit_host/docs/STATE.md"
+printf '# S\n- **Engine Version**: unknown @ unknown\n' > "$TEST_ROOT/s927_emptygit_host.exp"
+assert_state_case "emptygit_host" "" "$S927_EMPTYGIT_KIT" "1" 'Stamped docs/STATE\.md Engine Version -> unknown @ unknown \(Git commit SHA unavailable\)$' ""
+
+# 42m: Post-stamp ROLLBACK_CONFIRMED (with BOM+CRLF STATE.md) restores exact bytes and emits ZERO Stamped line;
+# ROLLBACK_FAILED preserves #925 backup and emits ZERO Stamped or Rolled back claim;
+# Step 8 post-commit failure retains truthful Stamped output.
+mkdir -p "$TEST_ROOT/s927_rb_host/docs" "$TEST_ROOT/s927_rb_host/ro_dir"
+printf '\357\273\277# State\r\n- **Engine Version**: v2.12.0 @ deadbee\r\n' > "$TEST_ROOT/s927_rb_host/docs/STATE.md"
+cp "$TEST_ROOT/s927_rb_host/docs/STATE.md" "$TEST_ROOT/s927_rb_orig.state"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --engine-version=v2.12.0 "$TEST_ROOT/s927_rb_host" >/dev/null
+printf '\357\273\277# State\r\n- **Engine Version**: v2.12.0 @ deadbee\r\n' > "$TEST_ROOT/s927_rb_host/docs/STATE.md"
+cp "$TEST_ROOT/s927_rb_host/docs/STATE.md" "$TEST_ROOT/s927_rb_orig.state"
+chmod 555 "$TEST_ROOT/s927_rb_host/ro_dir"
+rb_tx="$TEST_ROOT/s927_rb.tx"
+: > "$rb_tx"
+rb_out_file="$TEST_ROOT/s927_rb.out"
+rb_err_file="$TEST_ROOT/s927_rb.err"
+rb_rc=0
+PROMPTKIT_TX_STATUS_FILE="$rb_tx" HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --target=ro_dir/fail.md --engine-version=v2.12.1 "$TEST_ROOT/s927_rb_host" >"$rb_out_file" 2>"$rb_err_file" || rb_rc=$?
+chmod 755 "$TEST_ROOT/s927_rb_host/ro_dir"
+[[ "$rb_rc" -ne 0 ]] || { echo "Test 42m (ROLLBACK_CONFIRMED): unexpectedly succeeded" >&2; exit 1; }
+[[ "$(tr '\n' ',' < "$rb_tx")" == "ENTERED,COMMIT_STARTED,ROLLBACK_CONFIRMED," ]] || { echo "Test 42m: bad tx state $(cat "$rb_tx")" >&2; exit 1; }
+cmp -s "$TEST_ROOT/s927_rb_host/docs/STATE.md" "$TEST_ROOT/s927_rb_orig.state" || { echo "Test 42m: STATE.md not restored to exact BOM+CRLF bytes" >&2; exit 1; }
+if grep -qF 'Stamped docs/STATE.md' "$rb_out_file" "$rb_err_file"; then
+    echo "Test 42m: emitted premature Stamped message on rolled-back install" >&2
+    exit 1
+fi
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    mkdir -p "$TEST_ROOT/s927_rbf_host/docs"
+    printf '# State\n- **Engine Version**: v2.12.0 @ deadbee\n' > "$TEST_ROOT/s927_rbf_host/docs/STATE.md"
+    HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --lite --host=agents --engine-version=v2.12.0 "$TEST_ROOT/s927_rbf_host" >/dev/null
+    chmod 444 "$TEST_ROOT/s927_rbf_host/AGENTS.md"
+    rbf_tx="$TEST_ROOT/s927_rbf.tx"; : > "$rbf_tx"
+    rbf_out_file="$TEST_ROOT/s927_rbf.out"; rbf_err_file="$TEST_ROOT/s927_rbf.err"; rbf_rc=0
+    PROMPTKIT_TX_STATUS_FILE="$rbf_tx" HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$S927_KIT/init.sh" --balanced --host=agents --engine-version=v2.12.1 "$TEST_ROOT/s927_rbf_host" >"$rbf_out_file" 2>"$rbf_err_file" || rbf_rc=$?
+    chmod 644 "$TEST_ROOT/s927_rbf_host/AGENTS.md"
+    [[ "$rbf_rc" -ne 0 ]] || { echo "Test 42m (ROLLBACK_FAILED): unexpectedly succeeded" >&2; exit 1; }
+    [[ "$(tr '\n' ',' < "$rbf_tx")" == "ENTERED,COMMIT_STARTED,ROLLBACK_FAILED," ]] || { echo "Test 42m: bad rbf tx state $(cat "$rbf_tx")" >&2; exit 1; }
+    if grep -qF 'Stamped docs/STATE.md' "$rbf_out_file" "$rbf_err_file"; then
+        echo "Test 42m: emitted Stamped message on ROLLBACK_FAILED" >&2
+        exit 1
+    fi
+    rbf_bkp="$(sed -n 's/.*preserved installer backup at: //p' "$rbf_err_file" | head -n 1)"
+    [[ -n "$rbf_bkp" && -d "$rbf_bkp" && -f "$rbf_bkp/STATE.md" ]] || { echo "Test 42m: preserved backup missing STATE.md" >&2; exit 1; }
+    rm -rf "$rbf_bkp"
+fi
+
+step8_out="$(PROMPTKIT_TX_STATUS_FILE="$TEST_ROOT/s927_step8.tx" HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$TX_POST_KIT/init.sh" --lite --host=agents --engine-version=v2.12.1 "$TX_POST_HOST" 2>&1 || true)"
+grep -qF 'Stamped docs/STATE.md Engine Version -> v2.12.1 @ unknown' <<< "$step8_out" || { echo "Test 42m (Step 8): missing committed Stamped line: $step8_out" >&2; exit 1; }
+grep -qFx -- '- **Engine Version**: v2.12.1 @ unknown' "$TX_POST_HOST/docs/STATE.md" || { echo "Test 42m (Step 8): STATE.md not updated on post-commit Step 8 fail" >&2; exit 1; }
+
 # Test 37: manifest coverage guard. Every engine-relative path the installers
 # resolve must be a row of scripts/setup-assert-files.txt or sit on the
 # exemption list below with a written reason. The manifest is what the installer
