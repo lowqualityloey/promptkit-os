@@ -3171,6 +3171,31 @@ else
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
+# ---------------------------------------------------------------------------
+# Scenario BD: Canonical State Retention Boundaries & Doctor Alignment (#926)
+# ---------------------------------------------------------------------------
+echo ""
+echo "📌 Scenario BD: Canonical State Retention Boundaries & Doctor Alignment (#926)"
+
+assert_contains "workflows/checkpoint.md" 'Canonical Retention Contract' 'Checkpoint defines the Canonical Retention Contract'
+assert_contains "workflows/checkpoint.md" 'explicitly checked resolved entries \(`- \[x\]` / `- \[X\]`\)' 'Checkpoint defines canonical - [x]/- [X] resolved Section 5 marker'
+assert_contains "workflows/checkpoint.md" '10 newest valid dated individual rows' 'Checkpoint defines 10 newest valid dated individual Section 8 rows'
+assert_contains "workflows/checkpoint.md" 'later physical file line number winning same-date ties' 'Checkpoint defines same-date tie-breaking by later physical line'
+assert_contains "workflows/checkpoint.md" 'bracketed `\[ACTIVE\]` \(case-insensitive\) placed in the `Milestone / Focus` cell' 'Checkpoint defines canonical [ACTIVE] marker placement'
+assert_contains "workflows/checkpoint.md" 'protected \*\*in addition\*\* to the top 10' 'Checkpoint protects [ACTIVE] rows additionally when ranked > 10'
+assert_contains "workflows/checkpoint.md" 'date < newest - 30 days' 'Checkpoint defines exact independent Section 9 retention boundary'
+assert_contains "workflows/checkpoint.md" 'maximal contiguous run' 'Checkpoint defines maximal contiguous eligible runs as separate archival blocks'
+assert_contains "workflows/doctor.md" 'archivable entry\(ies\) in <blocks> contiguous block\(s\)' 'Doctor documents entry vs contiguous-block diagnostic wording'
+assert_contains "workflows/doctor.md" 'does not guarantee that flushing alone restores the guard' 'Doctor preserves #835 distinction between eligibility and restoration'
+assert_contains "templates/state-tracker-template.md" 'Mark resolved blockers with `- \[x\]`' 'State tracker template documents Section 5 - [x] resolved marker'
+assert_contains "templates/state-tracker-template.md" 'keep 10 newest valid YYYY-MM-DD rows' 'State tracker template documents Section 8 10-row retention and [ACTIVE]'
+assert_contains "workflows/checkpoint.md" 'structurally complete 4-cell table rows' 'Checkpoint requires structurally complete 4-cell Section 8 rows'
+assert_contains "workflows/checkpoint.md" 'structurally complete 5-cell table rows' 'Checkpoint requires structurally complete 5-cell Section 9 rows'
+assert_contains "workflows/checkpoint.md" 'never append a closed row as a substitute for clearing an identified active row' 'Checkpoint forbids appending a closed row instead of clearing an identified [ACTIVE] row'
+assert_contains "workflows/checkpoint.md" 'never manufacture headings, markers, dates, or `\[ACTIVE\]` tokens by stripping HTML comments' 'Checkpoint forbids manufacturing eligibility or [ACTIVE] across stripped comments'
+assert_contains "workflows/doctor.md" 'structurally complete 4-cell valid Gregorian' 'Doctor documents structurally complete Section 8 row validation'
+assert_contains "workflows/doctor.md" 'structurally complete 5-cell valid' 'Doctor documents structurally complete Section 9 row validation'
+
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="

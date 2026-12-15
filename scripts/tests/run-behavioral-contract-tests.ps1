@@ -2941,6 +2941,31 @@ try {
     Remove-Item -LiteralPath $beTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# ---------------------------------------------------------------------------
+# Scenario BD: Canonical State Retention Boundaries & Doctor Alignment (#926)
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "📌 Scenario BD: Canonical State Retention Boundaries & Doctor Alignment (#926)" -ForegroundColor Cyan
+
+Assert-Contains "workflows/checkpoint.md" 'Canonical Retention Contract' 'Checkpoint defines the Canonical Retention Contract'
+Assert-Contains "workflows/checkpoint.md" 'explicitly checked resolved entries \(`- \[x\]` / `- \[X\]`\)' 'Checkpoint defines canonical - [x]/- [X] resolved Section 5 marker'
+Assert-Contains "workflows/checkpoint.md" '10 newest valid dated individual rows' 'Checkpoint defines 10 newest valid dated individual Section 8 rows'
+Assert-Contains "workflows/checkpoint.md" 'later physical file line number winning same-date ties' 'Checkpoint defines same-date tie-breaking by later physical line'
+Assert-Contains "workflows/checkpoint.md" 'bracketed `\[ACTIVE\]` \(case-insensitive\) placed in the `Milestone / Focus` cell' 'Checkpoint defines canonical [ACTIVE] marker placement'
+Assert-Contains "workflows/checkpoint.md" 'protected \*\*in addition\*\* to the top 10' 'Checkpoint protects [ACTIVE] rows additionally when ranked > 10'
+Assert-Contains "workflows/checkpoint.md" 'date < newest - 30 days' 'Checkpoint defines exact independent Section 9 retention boundary'
+Assert-Contains "workflows/checkpoint.md" 'maximal contiguous run' 'Checkpoint defines maximal contiguous eligible runs as separate archival blocks'
+Assert-Contains "workflows/doctor.md" 'archivable entry\(ies\) in <blocks> contiguous block\(s\)' 'Doctor documents entry vs contiguous-block diagnostic wording'
+Assert-Contains "workflows/doctor.md" 'does not guarantee that flushing alone restores the guard' 'Doctor preserves #835 distinction between eligibility and restoration'
+Assert-Contains "templates/state-tracker-template.md" 'Mark resolved blockers with `- \[x\]`' 'State tracker template documents Section 5 - [x] resolved marker'
+Assert-Contains "templates/state-tracker-template.md" 'keep 10 newest valid YYYY-MM-DD rows' 'State tracker template documents Section 8 10-row retention and [ACTIVE]'
+Assert-Contains "workflows/checkpoint.md" 'structurally complete 4-cell table rows' 'Checkpoint requires structurally complete 4-cell Section 8 rows'
+Assert-Contains "workflows/checkpoint.md" 'structurally complete 5-cell table rows' 'Checkpoint requires structurally complete 5-cell Section 9 rows'
+Assert-Contains "workflows/checkpoint.md" 'never append a closed row as a substitute for clearing an identified active row' 'Checkpoint forbids appending a closed row instead of clearing an identified [ACTIVE] row'
+Assert-Contains "workflows/checkpoint.md" 'never manufacture headings, markers, dates, or `\[ACTIVE\]` tokens by stripping HTML comments' 'Checkpoint forbids manufacturing eligibility or [ACTIVE] across stripped comments'
+Assert-Contains "workflows/doctor.md" 'structurally complete 4-cell valid Gregorian' 'Doctor documents structurally complete Section 8 row validation'
+Assert-Contains "workflows/doctor.md" 'structurally complete 5-cell valid' 'Doctor documents structurally complete Section 9 row validation'
+
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

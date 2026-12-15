@@ -1619,7 +1619,7 @@ try {
     Invoke-Doctor -Root $rootN17
     Want-Status 1
     Want-Contains "state-freshness`tSTALE(bloat: eligible)"
-    Want-Contains '2 archivable block(s)'
+    Want-Contains '2 archivable entry(ies) in 1 contiguous block(s)'
     Want-Contains 'docs/STATE-ARCHIVE.md'
     Report-Scenario 'N17 oversized Section 8 -> STALE(bloat: eligible)'
 
@@ -3067,6 +3067,415 @@ try {
     Want-Contains "engine-identity`tDIVERGED`t"
     Remove-Item -LiteralPath $verFileR26 -Force
     Report-Scenario 'R26 courier engine.json identity -> OK valid (normal/release/json), MISSING, INCOMPLETE malformed, DIVERGED tampered/VERSION; provenance-only wording'
+    }
+
+    if ($Shard -eq 0 -or $Shard -eq 3) {
+        Begin-Scenario
+        $rootK1 = New-HealthyKit 'k1' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK1 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $txtK1 = @(
+            '# Project State', '## 1. Executive Summary',
+            '- filler 1', '- filler 2', '- filler 3', '- filler 4', '- filler 5', '- filler 6',
+            '## 2. Milestone & Task Progress',
+            '- [x] TASK-1 done',
+            '- [ ] TASK-2 open',
+            '- [/] TASK-3 in progress',
+            '- [!] TASK-4 blocked',
+            '- [X] TASK-5 done uppercase',
+            '<!-- - [x] TASK-6 commented -->',
+            '```markdown',
+            '- [x] TASK-7 fenced',
+            '```'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK1 'docs/STATE.md'), $txtK1 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK1
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 2 contiguous block(s)'
+        Report-Scenario 'K1 #926 Section 2 checked vs unchecked, comments, and code fences'
+
+        Begin-Scenario
+        $rootK2 = New-HealthyKit 'k2' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK2 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $txtK2 = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4',
+            '## 5. Known Blockers, Risks & Open Questions',
+            '- [ ] Open blocker not resolved yet',
+            '- **Blockers**: Auth timeout to be resolved in next sprint',
+            '- **Risks**: Partially resolved cache issue; unresolved migration',
+            '- Legacy prose: fixed and resolved 2026-01-01 without checkbox',
+            '<!-- - [x] Commented resolved blocker -->',
+            '```text',
+            '- [x] Fenced resolved blocker',
+            '```'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK2 'docs/STATE.md'), $txtK2 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK2
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $addK2 = "`n- [x] Blocker A resolved explicitly`n- [ ] Blocker B still open`n- [X] Blocker C resolved uppercase`n"
+        [IO.File]::AppendAllText((Join-Path $rootK2 'docs/STATE.md'), $addK2, $utf8)
+        Invoke-Doctor -Root $rootK2
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 2 contiguous block(s)'
+        Report-Scenario 'K2 #926 Section 5 canonical - [x]/- [X] vs legacy/not-resolved prose and comments/fences'
+
+        Begin-Scenario
+        $rootK3 = New-HealthyKit 'k3' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK3 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $sbK3 = [System.Text.StringBuilder]::new()
+        [void]$sbK3.Append("# Project State`n## 1. Executive Summary`n- filler 1`n- filler 2`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n")
+        for ($i = 1; $i -le 9; $i++) { [void]$sbK3.Append("| 2026-01-{0:D2} | Fixture | s$i | work |`n" -f $i) }
+        [IO.File]::WriteAllText((Join-Path $rootK3 'docs/STATE.md'), $sbK3.ToString(), $utf8)
+        Invoke-Doctor -Root $rootK3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $badK3 = @(
+            '| 2024-02-29 | Fixture | leap-valid | work |',
+            '| not tracked | Fixture | placeholder | work |',
+            '| 2026-02-30 | Fixture | bad-feb30 | work |',
+            '| 2026-02-29 | Fixture | bad-nonleap | work |',
+            '| 1900-02-29 | Fixture | bad-century | work |',
+            '| 2026-04-31 | Fixture | bad-apr31 | work |',
+            '| 2026-00-01 | Fixture | bad-month0 | work |',
+            '| 0000-01-01 | Fixture | bad-year0 | work |',
+            '| 2026- 12-14 | Fixture | bad-internal-ws | work |'
+        ) -join "`n"
+        [IO.File]::AppendAllText((Join-Path $rootK3 'docs/STATE.md'), $badK3 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        [IO.File]::AppendAllText((Join-Path $rootK3 'docs/STATE.md'), "| 2000-02-29 | Fixture | valid-century-leap | work |`n", $utf8)
+        Invoke-Doctor -Root $rootK3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+        Report-Scenario 'K3 #926 Section 8 9/10/11 boundary + invalid Gregorian dates and internal whitespace'
+
+        Begin-Scenario
+        $rootK4 = New-HealthyKit 'k4' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK4 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $hdrK4 = "# Project State`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n"
+        $rowsK4 = (1..12 | ForEach-Object { "| 2026-06-01 | Fixture | row-$_ | work |" }) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK4 'docs/STATE.md'), $hdrK4 + $rowsK4 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK4
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 1 contiguous block(s)'
+
+        $rowsK4a = @('| 2026-06-01 | Fixture | [ACTIVE] row-1 | work |') + (2..12 | ForEach-Object { "| 2026-06-01 | Fixture | row-$_ | work |" })
+        [IO.File]::WriteAllText((Join-Path $rootK4 'docs/STATE.md'), $hdrK4 + ($rowsK4a -join "`n") + "`n", $utf8)
+        Invoke-Doctor -Root $rootK4
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        $rowsK4b = (1..11 | ForEach-Object { "| 2026-06-01 | Fixture | row-$_ | work |" }) + @('| 2026-06-01 | Fixture | [ACTIVE] row-12 | work |')
+        [IO.File]::WriteAllText((Join-Path $rootK4 'docs/STATE.md'), $hdrK4 + ($rowsK4b -join "`n") + "`n", $utf8)
+        Invoke-Doctor -Root $rootK4
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 1 contiguous block(s)'
+        Report-Scenario 'K4 #926 Section 8 same-date tie-breaking proven via [ACTIVE] placement'
+
+        Begin-Scenario
+        $rootK5 = New-HealthyKit 'k5' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK5 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $txtK5 = @(
+            '# Project State', '## 8. Session Continuity Log',
+            '| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |',
+            '| --- | --- | --- | --- |',
+            '| 2026-12-05 | Fixture | r1 | work |',
+            '| 2025-01-01 | Fixture | old-1 | work |',
+            '| 2026-12-14 | Fixture | r2 | work |',
+            '| 2025-01-02 | Fixture | old-2 | work |',
+            '| 2026-12-01 | Fixture | r3 | work |',
+            '| 2026-12-08 | Fixture | r4 | work |',
+            '| 2026-12-02 | Fixture | r5 | work |',
+            '| 2026-12-09 | Fixture | r6 | work |',
+            '| 2026-12-03 | Fixture | r7 | work |',
+            '| 2026-12-10 | Fixture | r8 | work |',
+            '| 2026-12-04 | Fixture | r9 | work |',
+            '| 2026-12-11 | Fixture | r10 | work |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK5 'docs/STATE.md'), $txtK5 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK5
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 2 contiguous block(s)'
+        Report-Scenario 'K5 #926 Section 8 unsorted dates + interspersed eligible -> separate contiguous blocks'
+
+        Begin-Scenario
+        $rootK6 = New-HealthyKit 'k6' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK6 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $hdrK6 = "# Project State`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n"
+        $rowsK6 = @('| 2024-01-01 | Fixture | [ACTIVE] stale-1 | work |', '| 2024-01-02 | Fixture | [active] stale-2 | work |') + (1..10 | ForEach-Object { "| 2026-12-{0:D2} | Fixture | recent-$_ | work |" -f $_ })
+        $txtK6 = $hdrK6 + ($rowsK6 -join "`n") + "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK6 'docs/STATE.md'), $txtK6, $utf8)
+        Invoke-Doctor -Root $rootK6
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $txtK6 = $txtK6.Replace('[ACTIVE] ', '')
+        [IO.File]::WriteAllText((Join-Path $rootK6 'docs/STATE.md'), $txtK6, $utf8)
+        Invoke-Doctor -Root $rootK6
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        $txtK6 = $txtK6.Replace('[active]', 'refactored active dir')
+        [IO.File]::WriteAllText((Join-Path $rootK6 'docs/STATE.md'), $txtK6, $utf8)
+        Invoke-Doctor -Root $rootK6
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 1 contiguous block(s)'
+        Report-Scenario 'K6 #926 Section 8 [ACTIVE] lifecycle: multiple active, stale preservation, close removal, loose prose'
+
+        Begin-Scenario
+        $rootK7 = New-HealthyKit 'k7' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK7 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $txtK7a = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4',
+            '## 9. Session Spend Ledger',
+            '| Session | Turns | Measured in/out | Estimated context payload | Note |',
+            '| --- | --- | --- | --- | --- |',
+            '| 2026-03-01 (exactly-30d) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-03-31 (newest) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-99-99 (bad-month) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-02-30 (bad-day) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-12-14foo | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026- 12-14 (bad-ws) | 5 | host telemetry unavailable | not measured | ok |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK7 'docs/STATE.md'), $txtK7a + "`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        [IO.File]::AppendAllText((Join-Path $rootK7 'docs/STATE.md'), "| 2026-02-28 (31d-old) | 5 | host telemetry unavailable | not measured | ok |`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        $txtK7b = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4', '- filler 5', '- filler 6',
+            '## 9. Session Spend Ledger',
+            '| Session | Turns | Measured in/out | Estimated context payload | Note |',
+            '| --- | --- | --- | --- | --- |',
+            '| 2024-02-29 | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2024-03-30 (leap-anchor) | 5 | host telemetry unavailable | not measured | ok |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK7 'docs/STATE.md'), $txtK7b + "`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        [IO.File]::AppendAllText((Join-Path $rootK7 'docs/STATE.md'), "| 2024-02-28 (leap-31d) | 5 | host telemetry unavailable | not measured | ok |`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        $txtK7c = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4', '- filler 5', '- filler 6',
+            '## 9. Session Spend Ledger',
+            '| Session | Turns | Measured in/out | Estimated context payload | Note |',
+            '| --- | --- | --- | --- | --- |',
+            '| 0001-01-01 (min-date) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 0001-01-15 (within-30d) | 5 | host telemetry unavailable | not measured | ok |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK7 'docs/STATE.md'), $txtK7c + "`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        [IO.File]::AppendAllText((Join-Path $rootK7 'docs/STATE.md'), "| 0001-02-02 (32d-after-min) | 5 | host telemetry unavailable | not measured | ok |`n", $utf8)
+        Invoke-Doctor -Root $rootK7
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+        Report-Scenario 'K7 #926 Section 9 exact 30d/31d boundary, leap years, year 0001 min-date, suffix/malformed parity'
+
+        Begin-Scenario
+        $rootK8 = New-HealthyKit 'k8' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK8 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $txtK8 = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4',
+            '## 8. Session Continuity Log',
+            '| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |',
+            '| --- | --- | --- | --- |',
+            '| 2026-12-14 | Fixture | latest-s8 | work |',
+            '## 9. Session Spend Ledger',
+            '| Session | Turns | Measured in/out | Estimated context payload | Note |',
+            '| --- | --- | --- | --- | --- |',
+            '| 2026-01-01 (s9-old) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-01-15 (s9-newest) | 5 | host telemetry unavailable | not measured | ok |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK8 'docs/STATE.md'), $txtK8 + "`n", $utf8)
+        Invoke-Doctor -Root $rootK8
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+        Report-Scenario 'K8 #926 Section 9 independent date anchor from Section 8'
+
+        Begin-Scenario
+        $rootK9 = New-HealthyKit 'k9' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK9 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $sbK9 = [System.Text.StringBuilder]::new()
+        [void]$sbK9.Append("# Project State`n## 2. Milestone & Task Progress`n- [x] Done task`n- [ ] Open task`n")
+        [void]$sbK9.Append("## 5. Known Blockers, Risks & Open Questions`n- [x] Resolved blocker`n- [ ] Not resolved blocker`n")
+        [void]$sbK9.Append("## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n")
+        for ($i = 1; $i -le 11; $i++) { [void]$sbK9.Append("| 2026-05-{0:D2} | Fixture | s$i | work |`n" -f $i) }
+        [void]$sbK9.Append("## 9. Session Spend Ledger`n| Session | Turns | Measured in/out | Estimated context payload | Note |`n| --- | --- | --- | --- | --- |`n")
+        [void]$sbK9.Append("| 2026-01-01 (old) | 5 | host telemetry unavailable | not measured | ok |`n")
+        [void]$sbK9.Append("| 2026-03-15 (new) | 5 | host telemetry unavailable | not measured | ok |`n")
+        [IO.File]::WriteAllText((Join-Path $rootK9 'docs/STATE.md'), $sbK9.ToString(), $utf8)
+        Invoke-Doctor -Root $rootK9
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '4 archivable entry(ies) in 4 contiguous block(s)'
+        Report-Scenario 'K9 #926 Mixed eligible and ineligible across Sections 2, 5, 8, and 9'
+
+        Begin-Scenario
+        $rootK10 = New-HealthyKit 'k10' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK10 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $sbK10 = [System.Text.StringBuilder]::new()
+        [void]$sbK10.Append("# Project State`n## 1. Executive Summary`n")
+        for ($i = 1; $i -le 15; $i++) { [void]$sbK10.Append("- oversized narrative line $i`n") }
+        $baseK10 = $sbK10.ToString() + "## 2. Milestone & Task Progress`n"
+        [IO.File]::WriteAllText((Join-Path $rootK10 'docs/STATE.md'), $baseK10 + "- [x] Single archivable task`n", $utf8)
+        Invoke-Doctor -Root $rootK10
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+        Want-Contains 're-measure afterward'
+
+        [IO.File]::WriteAllText((Join-Path $rootK10 'docs/STATE.md'), $baseK10, $utf8)
+        Invoke-Doctor -Root $rootK10
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+        Want-NotContains "state-freshness`tOK"
+        Report-Scenario 'K10 #926/#835 Archival eligibility insufficient to restore guard -> eligible then irreducible'
+
+        Begin-Scenario
+        $rootK11 = New-HealthyKit 'k11' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK11 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $hdrK11 = "# Project State`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n"
+        $rowsK11a = (1..10 | ForEach-Object { "| 2026-01-{0:D2} | Ag | F | S |" -f $_ }) + @(
+            '| 2026-12-14 |',
+            '| 2026-12-15 | Ag | F',
+            '| 2026-12-16 | Ag | Fix <!-- A | B --> | S |'
+        )
+        [IO.File]::WriteAllText((Join-Path $rootK11 'docs/STATE.md'), $hdrK11 + ($rowsK11a -join "`n") + "`n", $utf8)
+        Invoke-Doctor -Root $rootK11
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $rowsK11b = (1..11 | ForEach-Object { "| 2026-01-{0:D2} | Ag | A \| B | C \\|" -f $_ })
+        $txtK11b = $hdrK11 + ($rowsK11b -join "`n") + "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK11 'docs/STATE.md'), $txtK11b, $utf8)
+        Invoke-Doctor -Root $rootK11
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        [IO.File]::WriteAllText((Join-Path $rootK11 'docs/STATE.md'), $txtK11b.Replace('| 2026-01-01 | Ag | A \| B |', '| 2026-01-01 | Ag | [ACTIVE] A \| B |'), $utf8)
+        Invoke-Doctor -Root $rootK11
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $txtK11c = @(
+            '# Project State', '## 1. Executive Summary', '- filler 1', '- filler 2', '- filler 3', '- filler 4',
+            '## 9. Session Spend Ledger',
+            '| Session | Turns | Measured in/out | Estimated context payload | Note |',
+            '| --- | --- | --- | --- | --- |',
+            '| 2026-01-01 (a) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-01-15 (b) | 5 | host telemetry unavailable | not measured | ok |',
+            '| 2026-12-14 |',
+            '| 2026-12-15 | 5 | x | y'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK11 'docs/STATE.md'), $txtK11c + "`n", $utf8)
+        Invoke-Doctor -Root $rootK11
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        [IO.File]::AppendAllText((Join-Path $rootK11 'docs/STATE.md'), "| 2026-03-01 (c) | 5 | in \| out | not measured | ok |`n", $utf8)
+        Invoke-Doctor -Root $rootK11
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 1 contiguous block(s)'
+        Report-Scenario 'K11 #926 Structural table-row validation, escaped-pipe parity, and comment-contained pipes'
+
+        Begin-Scenario
+        $rootK12 = New-HealthyKit 'k12' 'balanced'
+        [IO.File]::AppendAllText((Join-Path $rootK12 'PROMPTKIT.md'), "state-guard: lines=10 tokens=100 commits=25`n", $utf8)
+        $linesK12a = @(
+            '# Project State', '## 1. Executive Summary', '- f1', '- f2',
+            '<!--', '## 2. Milestone & Task Progress', '-->', '- [x] Outside section',
+            '## 2. Milestone & Task Progress',
+            '- [<!-- instructional -->x] Split task',
+            '- [x] Opens multiline <!-- start', 'continues -->',
+            '<!-- open', 'close --> - [x] Trailing after close',
+            '- [x] Multi <!-- a --> <!-- b --> <!-- unclosed', 'close2 -->',
+            '## 5. Known Blockers, Risks & Open Questions',
+            '- [<!-- instructional -->x] Split blocker',
+            '## 8. Session Continuity Log',
+            '| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |',
+            '| --- | --- | --- | --- |'
+        ) + (1..10 | ForEach-Object { "| 2026-01-{0:D2} | Ag | F | S |" -f $_ }) + @('| 2026-<!-- note -->12-14 | Ag | F | S |')
+        [IO.File]::WriteAllText((Join-Path $rootK12 'docs/STATE.md'), ($linesK12a -join "`n") + "`n", $utf8)
+        Invoke-Doctor -Root $rootK12
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s)'
+
+        $hdrK12 = "# Project State`n## 8. Session Continuity Log`n| Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |`n| --- | --- | --- | --- |`n"
+        $rowsK12b = @('| 2025-01-01 | Ag | <!-- [ACTIVE] --> old | S |') + (1..10 | ForEach-Object { "| 2026-01-{0:D2} | Ag | F | S |" -f $_ })
+        $txtK12b = $hdrK12 + ($rowsK12b -join "`n") + "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK12 'docs/STATE.md'), $txtK12b, $utf8)
+        Invoke-Doctor -Root $rootK12
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        [IO.File]::WriteAllText((Join-Path $rootK12 'docs/STATE.md'), $txtK12b.Replace('<!-- [ACTIVE] -->', '[<!-- x -->ACTIVE]'), $utf8)
+        Invoke-Doctor -Root $rootK12
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '1 archivable entry(ies) in 1 contiguous block(s)'
+
+        $txtK12c = @(
+            '# Project State', '## 1. Executive Summary', '- f1', '- f2', '- f3', '- f4',
+            '## 2. Milestone & Task Progress',
+            '```text',
+            '<!-- unclosed comment inside fence',
+            '```',
+            '- [x] Task after fence <!-- harmless trailing note -->',
+            '<!-- multiline',
+            'closing cleanly -->',
+            '- [x] Task after multiline close'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootK12 'docs/STATE.md'), $txtK12c + "`n", $utf8)
+        Invoke-Doctor -Root $rootK12
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains '2 archivable entry(ies) in 2 contiguous block(s)'
+        Report-Scenario 'K12 #926 Comment state machine, non-manufacturing markers/dates/[ACTIVE], and fence isolation'
     }
 
 } finally {

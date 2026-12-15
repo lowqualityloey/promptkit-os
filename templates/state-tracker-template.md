@@ -45,6 +45,7 @@ Observed rules staged before promotion; never pre-filled or binding. Promotion n
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | not tracked | not tracked | not tracked | not tracked | not tracked | not tracked |
 ## 5. Known Blockers, Risks & Open Questions
+<!-- Mark resolved blockers with `- [x]` (or `- [X]`) to make them eligible for `pk:checkpoint` archival; unchecked and prose rows stay live. -->
 - **Blockers**: [owner, evidence, resolution, or none]
 - **Architectural Questions**: [decision, deadline, or none]
 - **Technical Debt & Risks**: [debt, impact, milestone, or none]
@@ -55,12 +56,13 @@ Observed rules staged before promotion; never pre-filled or binding. Promotion n
 ## 7. Next Immediate Actions (Queued)
 1. not tracked — populated by `pk:checkpoint`, never pre-filled.
 ## 8. Session Continuity Log
-<!-- Table Invariant: contiguous rows; escape \| -->
+<!-- Table Invariant: contiguous rows; escape \|. Retention: keep 10 newest valid YYYY-MM-DD rows (later line wins same-date ties); add `[ACTIVE]` in Milestone / Focus to protect an in-progress session. -->
 
 | Date | Engineer / Agent | Milestone / Focus | Key Changes & Artifacts |
 | :--- | :--- | :--- | :--- |
 | not tracked | not tracked | not tracked | not tracked |
 ## 9. Session Spend Ledger
+<!-- Retention (independent of §8): keep valid YYYY-MM-DD rows with date >= newest §9 date - 30 days. -->
 
 | Session | Turns | Measured in/out | Estimated context payload | Note |
 | :--- | :--- | :--- | :--- | :--- |

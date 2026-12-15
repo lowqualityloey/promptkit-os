@@ -1626,73 +1626,226 @@ function Get-StateGuardNumber {
     return $Fallback
 }
 
-# Deterministic eligibility for the checkpoint rollover contract (#835): can an
-# overage be reduced by archiving blocks workflows/checkpoint.md already owns?
-#   Section 2 checked tasks, Section 5 resolved blockers, Section 8 rows beyond
-#   the retention window (the ten most recent dated rows), and Section 9 ledger
-#   rows older than ~30 days relative to the newest dated row in that section.
-# The newest recorded row anchors the window instead of the wall clock, so the
-# same file always produces the same verdict.
-function Get-StateSection {
-    param([string]$Text, [string]$HeadingPattern)
-    $m = [regex]::Match($Text, "(?ms)^##\s+$HeadingPattern(.*?)(?=^##\s|\z)")
-    if ($m.Success) { return $m.Groups[1].Value }
-    return ''
+# Deterministic eligibility for the checkpoint rollover contract (#835, #926):
+# counts both eligible entries and maximal contiguous archival blocks across:
+#   - Section 2: checked tasks (- [x] / - [X])
+#   - Section 5: explicitly checked resolved blockers (- [x] / - [X] only)
+#   - Section 8: valid Gregorian YYYY-MM-DD rows (0001-9999) beyond the 10
+#     newest individual rows ordered by (date DESC, line DESC), with
+#     case-insensitive [ACTIVE] rows protected additionally
+#   - Section 9: valid Gregorian YYYY-MM-DD date-prefix rows (followed by
+#     end-of-cell or whitespace) with (newest_ord - ord) > 30, anchored to
+#     Section 9's newest valid date (independent of Section 8 and wall clock)
+# HTML comments and fenced code blocks are ignored while preserving physical
+# line numbers for contiguous-block detection.
+function ConvertTo-GregorianOrdinal {
+    param([string]$IsoDate)
+    if ($IsoDate -notmatch '^([0-9]{4})-([0-9]{2})-([0-9]{2})$') { return $null }
+    $y = [int]$matches[1]; $m = [int]$matches[2]; $d = [int]$matches[3]
+    if ($y -lt 1 -or $y -gt 9999 -or $m -lt 1 -or $m -gt 12 -or $d -lt 1) { return $null }
+    $isLeap = (($y % 4 -eq 0) -and (($y % 100 -ne 0) -or ($y % 400 -eq 0)))
+    $dim = if ($m -eq 2) { if ($isLeap) { 29 } else { 28 } } elseif ($m -in @(4, 6, 9, 11)) { 30 } else { 31 }
+    if ($d -gt $dim) { return $null }
+    $yy = $y; $mm = $m
+    if ($mm -le 2) { $yy--; $mm += 12 }
+    $era = [int][math]::Floor($yy / 400)
+    $yoe = $yy - $era * 400
+    $doy = [int][math]::Floor((153 * ($mm - 3) + 2) / 5) + $d - 1
+    $doe = $yoe * 365 + [int][math]::Floor($yoe / 4) - [int][math]::Floor($yoe / 100) + $doy
+    return [int]($era * 146097 + $doe - 719468)
 }
 
-function Get-StateArchivableCount {
-    param([string]$Text)
-    $total = 0
-    $s2 = Get-StateSection $Text '2\.'
-    if ($s2) { $total += ([regex]::Matches($s2, '(?m)^[ \t]*-[ \t]*\[[xX]\]')).Count }
-    $s5 = Get-StateSection $Text '5\.'
-    if ($s5) {
-        $n = 0
-        foreach ($line in ($s5 -split "\r?\n")) {
-            if ($line -match '^[ \t]*-[ \t]*\[[xX]\]') { $n++; continue }
-            if ($line -match '(?i)resolved' -and $line -notmatch '(?i)unresolved') { $n++ }
+function Split-StateTableRow {
+    param([string]$RawLine)
+    $t = $RawLine.Trim(" `t")
+    if ($t.Length -lt 2 -or $t[0] -ne '|') { return $null }
+    $cells = [System.Collections.Generic.List[string]]::new()
+    $sb = [System.Text.StringBuilder]::new()
+    $bs = 0; $started = $false; $ended = $false
+    for ($i = 0; $i -lt $t.Length; $i++) {
+        $ch = $t[$i]
+        if ($ch -eq '\') {
+            [void]$sb.Append($ch)
+            $bs++
+        } elseif ($ch -eq '|' -and ($bs % 2) -eq 0) {
+            if (-not $started) {
+                $started = $true
+            } else {
+                $cells.Add($sb.ToString())
+                [void]$sb.Clear()
+            }
+            $bs = 0
+            if ($i -eq ($t.Length - 1)) { $ended = $true }
+        } else {
+            [void]$sb.Append($ch)
+            $bs = 0
         }
-        $total += $n
     }
-    $s8 = Get-StateSection $Text '8\.'
-    if ($s8) {
-        $rows = 0
-        foreach ($line in ($s8 -split "\r?\n")) {
-            if ($line -match '^\s*\|') {
-                $cells = $line.Split('|')
-                if ($cells.Count -gt 1 -and $cells[1].Trim() -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') { $rows++ }
+    if (-not $ended -or $sb.Length -gt 0) { return $null }
+    return ,$cells.ToArray()
+}
+
+function Remove-InlineCommentsToSpace {
+    param([string]$Text)
+    $out = $Text
+    while ($true) {
+        $sp = $out.IndexOf('<!--')
+        if ($sp -lt 0) { break }
+        $after = $out.Substring($sp + 4)
+        $ep = $after.IndexOf('-->')
+        if ($ep -lt 0) { break }
+        $out = $out.Substring(0, $sp) + ' ' + $after.Substring($ep + 3)
+    }
+    return $out
+}
+
+function Measure-ContiguousBlocks {
+    param([int[]]$LineNumbers)
+    if ($null -eq $LineNumbers -or $LineNumbers.Count -eq 0) { return 0 }
+    $blks = 0; $prev = -1
+    foreach ($ln in $LineNumbers) {
+        if ($blks -eq 0 -or $ln -ne ($prev + 1)) { $blks++ }
+        $prev = $ln
+    }
+    return $blks
+}
+
+function Get-StateArchivableStats {
+    param([string]$Text)
+    $inFence = $false; $fenceChar = ''; $fenceLen = 0
+    $inComment = $false
+    $sec = 0
+    $s2Lines = [System.Collections.Generic.List[int]]::new()
+    $s5Lines = [System.Collections.Generic.List[int]]::new()
+    $s8Rows = [System.Collections.Generic.List[object]]::new()
+    $s9Rows = [System.Collections.Generic.List[object]]::new()
+
+    $lines = $Text -split "\r?\n"
+    for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+        $lineNum = $idx + 1
+        $raw = $lines[$idx]
+        if ($inFence) {
+            $t = $raw.Trim(" `t")
+            if ($t.Length -ge $fenceLen -and $t[0] -eq $fenceChar) {
+                $allMatch = $true
+                for ($ci = 0; $ci -lt $t.Length; $ci++) {
+                    if ($t[$ci] -ne $fenceChar) { $allMatch = $false; break }
+                }
+                if ($allMatch) { $inFence = $false; $fenceChar = ''; $fenceLen = 0 }
+            }
+            continue
+        }
+        if (-not $inComment) {
+            $t = $raw.TrimStart(" `t")
+            if ($t.StartsWith('```') -or $t.StartsWith('~~~')) {
+                $fc = $t[0]
+                $fl = 0
+                while ($fl -lt $t.Length -and $t[$fl] -eq $fc) { $fl++ }
+                $rest = $t.Substring($fl)
+                if ($fc -ne '`' -or $rest.IndexOf('`') -lt 0) {
+                    $inFence = $true; $fenceChar = $fc; $fenceLen = $fl
+                    continue
+                }
             }
         }
-        if ($rows -gt 10) { $total += ($rows - 10) }
-    }
-    $s9 = Get-StateSection $Text '9\.'
-    if ($s9) {
-        $dates = @()
-        foreach ($line in ($s9 -split "\r?\n")) {
-            if ($line -match '^\s*\|') {
-                $cells = $line.Split('|')
-                if ($cells.Count -gt 1) {
-                    $cell = $cells[1].Trim()
-                    if ($cell -match '^([0-9]{4}-[0-9]{2}-[0-9]{2})') {
-                        try { $dates += [datetime]::ParseExact($matches[1], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } catch { }
+        # Track multiline HTML comments without concatenating fragments across
+        # removed inline comments. Any physical line touched by a multiline
+        # comment is skipped conservatively.
+        $touchedMl = $false
+        $scan = $raw
+        if ($inComment) {
+            $touchedMl = $true
+            $ep = $scan.IndexOf('-->')
+            if ($ep -lt 0) { continue }
+            $scan = $scan.Substring($ep + 3)
+            $inComment = $false
+        }
+        while ($true) {
+            $sp = $scan.IndexOf('<!--')
+            if ($sp -lt 0) { break }
+            $after = $scan.Substring($sp + 4)
+            $ep = $after.IndexOf('-->')
+            if ($ep -lt 0) {
+                $inComment = $true
+                $touchedMl = $true
+                break
+            }
+            $scan = $after.Substring($ep + 3)
+        }
+        if ($touchedMl) { continue }
+
+        # Match headings and eligibility directly on the raw physical line.
+        if ($raw -match '^##[ \t]+2\.') { $sec = 2; continue }
+        if ($raw -match '^##[ \t]+5\.') { $sec = 5; continue }
+        if ($raw -match '^##[ \t]+8\.') { $sec = 8; continue }
+        if ($raw -match '^##[ \t]+9\.') { $sec = 9; continue }
+        if ($raw -match '^##[ \t]+')    { $sec = 0; continue }
+
+        if ($sec -eq 2) {
+            if ($raw -match '^[ \t]*-[ \t]*\[[xX]\]') { $s2Lines.Add($lineNum) }
+        } elseif ($sec -eq 5) {
+            if ($raw -match '^[ \t]*-[ \t]*\[[xX]\]') { $s5Lines.Add($lineNum) }
+        } elseif ($sec -eq 8) {
+            $rowCells = Split-StateTableRow $raw
+            if ($null -ne $rowCells -and $rowCells.Count -eq 4) {
+                $c1 = $rowCells[0].Trim(" `t")
+                $ord = ConvertTo-GregorianOrdinal $c1
+                if ($null -ne $ord) {
+                    $nonDate = Remove-InlineCommentsToSpace ($rowCells[1] + ' ' + $rowCells[2] + ' ' + $rowCells[3])
+                    $isAct = ($nonDate.IndexOf('[active]', [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+                    $s8Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum; Active = $isAct })
+                }
+            }
+        } elseif ($sec -eq 9) {
+            $rowCells = Split-StateTableRow $raw
+            if ($null -ne $rowCells -and $rowCells.Count -eq 5) {
+                $c1 = $rowCells[0].Trim(" `t")
+                if ($c1 -match '^([0-9]{4}-[0-9]{2}-[0-9]{2})($|[ \t])') {
+                    $ord = ConvertTo-GregorianOrdinal $matches[1]
+                    if ($null -ne $ord) {
+                        $s9Rows.Add([pscustomobject]@{ Ord = $ord; Line = $lineNum })
                     }
                 }
             }
         }
-        if ($dates.Count -gt 0) {
-            $newest = ($dates | Measure-Object -Maximum).Maximum
-            foreach ($d in $dates) { if ($d -lt $newest.AddDays(-30)) { $total++ } }
-        }
     }
-    return $total
+
+    $entries = $s2Lines.Count + $s5Lines.Count
+    $blocks = (Measure-ContiguousBlocks $s2Lines.ToArray()) + (Measure-ContiguousBlocks $s5Lines.ToArray())
+
+    if ($s8Rows.Count -gt 0) {
+        $sortedS8 = @($s8Rows | Sort-Object -Property @{ Expression = 'Ord'; Descending = $true }, @{ Expression = 'Line'; Descending = $true })
+        $s8Elig = [System.Collections.Generic.List[int]]::new()
+        for ($r = 10; $r -lt $sortedS8.Count; $r++) {
+            if (-not $sortedS8[$r].Active) { $s8Elig.Add([int]$sortedS8[$r].Line) }
+        }
+        $s8Elig.Sort()
+        $entries += $s8Elig.Count
+        $blocks += (Measure-ContiguousBlocks $s8Elig.ToArray())
+    }
+
+    if ($s9Rows.Count -gt 0) {
+        $newestOrd = $s9Rows[0].Ord
+        for ($i = 1; $i -lt $s9Rows.Count; $i++) {
+            if ($s9Rows[$i].Ord -gt $newestOrd) { $newestOrd = $s9Rows[$i].Ord }
+        }
+        $s9Elig = [System.Collections.Generic.List[int]]::new()
+        foreach ($row in $s9Rows) {
+            if (($newestOrd - $row.Ord) -gt 30) { $s9Elig.Add([int]$row.Line) }
+        }
+        $entries += $s9Elig.Count
+        $blocks += (Measure-ContiguousBlocks $s9Elig.ToArray())
+    }
+
+    return [pscustomobject]@{ Entries = $entries; Blocks = $blocks }
 }
 
 function Get-StateBloatRemediation {
     param([int]$Eligible)
     if ($Eligible -gt 0) {
-        return 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+        return 'Archive eligible entries to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow; re-measure afterward - if still over guard with 0 eligible, use bounded Section 1 compaction)'
     }
-    return 'No archivable blocks remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
+    return 'No archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
 }
 
 function Check-StateFreshness {
@@ -1744,9 +1897,12 @@ function Check-StateFreshness {
     $lineHeadroom = $maxLines - $lineCount
     $warnRemediation = 'Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
     $eligible = 0
+    $eligibleBlocks = 0
     $bloatKind = 'irreducible'
     if ($overText -ne '') {
-        $eligible = Get-StateArchivableCount $stateText
+        $stats = Get-StateArchivableStats $stateText
+        $eligible = [int]$stats.Entries
+        $eligibleBlocks = [int]$stats.Blocks
         if ($eligible -gt 0) { $bloatKind = 'eligible' }
     }
     if ($null -eq $commitsSince) {
@@ -1757,7 +1913,7 @@ function Check-StateFreshness {
                 Emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lineCount lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             }
         } else {
-            Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
+            Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
         }
         return
     }
@@ -1765,7 +1921,7 @@ function Check-StateFreshness {
         $status = if ($overText -ne '') { "STALE(bloat: $bloatKind+$commitsSince)" } else { "STALE(+$commitsSince)" }
         $detail = "docs/STATE.md: $lineCount lines (guard $maxLines), $tokens tok (guard $maxTokens), $commitsSince commits since its last update (guard $maxCommits)"
         if ($overText -ne '') {
-            $detail = $detail + " - over: $overText; $eligible archivable block(s) under the checkpoint rollover contract"
+            $detail = $detail + " - over: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract"
             Emit 'state-freshness' $status $detail ("Refresh docs/STATE.md with pk:checkpoint. " + (Get-StateBloatRemediation $eligible))
         } else {
             Emit 'state-freshness' $status $detail 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
@@ -1773,7 +1929,7 @@ function Check-StateFreshness {
         return
     }
     if ($overText -ne '') {
-        Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" (Get-StateBloatRemediation $eligible)
+        Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract)" (Get-StateBloatRemediation $eligible)
         return
     }
     if ($near) {

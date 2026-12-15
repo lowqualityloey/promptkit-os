@@ -1957,83 +1957,266 @@ state_guard_num() {
 #   Section 2 checked tasks, Section 5 resolved blockers, Section 8 rows beyond
 #   the retention window (the ten most recent dated rows), and Section 9 ledger
 #   rows older than ~30 days relative to the newest dated row in that section.
-# The newest recorded row anchors the window instead of the wall clock, so the
-# same file always produces the same verdict.
-state_section() {
-    local file="$1" heading="$2"
-    awk -v h="$heading" '
-        $0 ~ "^##[[:space:]]+" h { f=1; next }
-        f && /^##[[:space:]]/ { exit }
-        f { print }
-    ' "$file" 2>/dev/null || true
-}
-
-state_archivable_count() {
-    local file="$1" s2 s5 s8 s9 total=0 rows counted
-    s2="$(state_section "$file" '2\.')"
-    if [[ -n "$s2" ]]; then
-        counted="$(printf '%s\n' "$s2" | grep -Ec '^[[:space:]]*-[[:space:]]*\[[xX]\]' || true)"
-        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
-        total=$((total + counted))
-    fi
-    s5="$(state_section "$file" '5\.')"
-    if [[ -n "$s5" ]]; then
-        counted="$(printf '%s\n' "$s5" | awk '
-            /^[[:space:]]*-[[:space:]]*\[[xX]\]/ { n++; next }
-            { l=tolower($0); if (l ~ /resolved/ && l !~ /unresolved/) n++ }
-            END { print n+0 }
-        ')"
-        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
-        total=$((total + counted))
-    fi
-    s8="$(state_section "$file" '8\.')"
-    if [[ -n "$s8" ]]; then
-        rows="$(printf '%s\n' "$s8" | awk -F'|' '
-            /^[[:space:]]*\|/ {
-                d=$2; gsub(/[[:space:]]/, "", d)
-                if (d ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) c++
-            }
-            END { print c+0 }
-        ')"
-        [[ "$rows" =~ ^[0-9]+$ ]] || rows=0
-        if (( rows > 10 )); then total=$((total + rows - 10)); fi
-    fi
-    s9="$(state_section "$file" '9\.')"
-    if [[ -n "$s9" ]]; then
-        counted="$(printf '%s\n' "$s9" | awk -F'|' '
-            /^[[:space:]]*\|/ {
-                d=$2; sub(/^[[:space:]]*/, "", d)
-                if (d ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
-                    split(substr(d,1,10), p, "-")
-                    y=p[1]+0; m=p[2]+0; day=p[3]+0
-                    if (m<=2) { y--; m+=12 }
-                    era=int((y>=0?y:y-399)/400); yoe=y-era*400
-                    doy=int((153*(m-3)+2)/5)+day-1
-                    doe=yoe*365+int(yoe/4)-int(yoe/100)+doy
-                    ord[c++]=era*146097+doe-719468
+# Deterministic eligibility for the checkpoint rollover contract (#835, #926):
+# counts both eligible entries and maximal contiguous archival blocks across:
+#   - Section 2: checked tasks (- [x] / - [X])
+#   - Section 5: explicitly checked resolved blockers (- [x] / - [X] only)
+#   - Section 8: valid Gregorian YYYY-MM-DD rows (0001-9999) beyond the 10
+#     newest individual rows ordered by (date DESC, line DESC), with
+#     case-insensitive [ACTIVE] rows protected additionally
+#   - Section 9: valid Gregorian YYYY-MM-DD date-prefix rows (followed by
+#     end-of-cell or whitespace) with (newest_ord - ord) > 30, anchored to
+#     Section 9's newest valid date (independent of Section 8 and wall clock)
+# HTML comments and fenced code blocks are ignored while preserving physical
+# line numbers for contiguous-block detection.
+state_archivable_stats() {
+    local file="$1"
+    LC_ALL=C awk '
+        function is_leap(y) {
+            return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))
+        }
+        function parse_iso_ord(s,    p, y, m, d, dim, yy, mm, era, yoe, doy, doe) {
+            if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return ""
+            split(s, p, "-")
+            y = p[1] + 0; m = p[2] + 0; d = p[3] + 0
+            if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return ""
+            if (m == 2) dim = is_leap(y) ? 29 : 28
+            else if (m == 4 || m == 6 || m == 9 || m == 11) dim = 30
+            else dim = 31
+            if (d > dim) return ""
+            yy = y; mm = m
+            if (mm <= 2) { yy--; mm += 12 }
+            era = int(yy / 400)
+            yoe = yy - era * 400
+            doy = int((153 * (mm - 3) + 2) / 5) + d - 1
+            doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+            return era * 146097 + doe - 719468
+        }
+        function trim_ws(s) {
+            sub(/^[ \t]+/, "", s)
+            sub(/[ \t]+$/, "", s)
+            return s
+        }
+        # Split a trimmed physical table line on unescaped | (respecting \| and
+        # backslash parity so \\| is an unescaped pipe after a literal backslash).
+        # Returns cell count if the line starts and ends with an unescaped |,
+        # otherwise returns 0 (structurally incomplete / malformed).
+        function split_table_row(raw_line, cells,    t, n, i, ch, bs, cur, cnt, started, ended) {
+            delete cells
+            t = trim_ws(raw_line)
+            n = length(t)
+            if (n < 2 || substr(t, 1, 1) != "|") return 0
+            cnt = 0; cur = ""; bs = 0; started = 0; ended = 0
+            for (i = 1; i <= n; i++) {
+                ch = substr(t, i, 1)
+                if (ch == "\\") {
+                    cur = cur ch
+                    bs++
+                } else if (ch == "|" && (bs % 2) == 0) {
+                    if (!started) {
+                        started = 1
+                    } else {
+                        cnt++
+                        cells[cnt] = cur
+                        cur = ""
+                    }
+                    bs = 0
+                    if (i == n) ended = 1
+                } else {
+                    cur = cur ch
+                    bs = 0
                 }
             }
-            END {
-                if (c==0) { print 0; exit }
-                newest=ord[0]
-                for (i=1;i<c;i++) if (ord[i]>newest) newest=ord[i]
-                n=0
-                for (i=0;i<c;i++) if (ord[i] < newest-30) n++
-                print n
+            if (!ended || cur != "") return 0
+            return cnt
+        }
+        # Replace complete single-line <!-- ... --> spans with a single space
+        # (never empty string) so comments cannot manufacture [ACTIVE] tokens.
+        function strip_inline_comments_to_space(s,    out, sp, after, ep) {
+            out = s
+            while (1) {
+                sp = index(out, "<!--")
+                if (sp == 0) break
+                after = substr(out, sp + 4)
+                ep = index(after, "-->")
+                if (ep == 0) break
+                out = substr(out, 1, sp - 1) " " substr(after, ep + 3)
             }
-        ')"
-        [[ "$counted" =~ ^[0-9]+$ ]] || counted=0
-        total=$((total + counted))
-    fi
-    printf '%s' "$total"
+            return out
+        }
+        function count_blocks(arr, cnt,    i, prev, blks) {
+            blks = 0; prev = -1
+            for (i = 1; i <= cnt; i++) {
+                if (blks == 0 || arr[i] != prev + 1) blks++
+                prev = arr[i]
+            }
+            return blks
+        }
+        BEGIN {
+            in_fence = 0; fence_char = ""; fence_len = 0
+            in_comment = 0
+            sec = 0
+            s2_n = 0; s5_n = 0; s8_n = 0; s9_n = 0
+        }
+        {
+            raw = $0
+            sub(/\r$/, "", raw)
+            # Track CommonMark fenced code blocks (``` or ~~~); comment markers
+            # inside fenced blocks are ignored and do not alter in_comment.
+            if (in_fence) {
+                t = raw
+                sub(/^[ \t]+/, "", t)
+                sub(/[ \t]+$/, "", t)
+                if (length(t) >= fence_len && substr(t, 1, 1) == fence_char) {
+                    ok = 1
+                    for (ci = 1; ci <= length(t); ci++) {
+                        if (substr(t, ci, 1) != fence_char) { ok = 0; break }
+                    }
+                    if (ok) { in_fence = 0; fence_char = ""; fence_len = 0 }
+                }
+                next
+            }
+            if (!in_comment) {
+                t = raw
+                sub(/^[ \t]+/, "", t)
+                if (substr(t, 1, 3) == "```" || substr(t, 1, 3) == "~~~") {
+                    fc = substr(t, 1, 1)
+                    fl = 0
+                    while (fl < length(t) && substr(t, fl + 1, 1) == fc) fl++
+                    rest = substr(t, fl + 1)
+                    if (fc != "`" || index(rest, "`") == 0) {
+                        in_fence = 1; fence_char = fc; fence_len = fl
+                        next
+                    }
+                }
+            }
+            # Track multiline HTML comments without concatenating fragments across
+            # removed inline comments. Any physical line touched by a multiline
+            # comment (continuing, closing, or opening an unclosed comment) is
+            # skipped conservatively so headings, markers, dates, and partial
+            # multiline entries are never manufactured or split.
+            touched_ml = 0
+            scan = raw
+            if (in_comment) {
+                touched_ml = 1
+                ep = index(scan, "-->")
+                if (ep == 0) {
+                    next
+                }
+                scan = substr(scan, ep + 3)
+                in_comment = 0
+            }
+            while (1) {
+                sp = index(scan, "<!--")
+                if (sp == 0) break
+                after = substr(scan, sp + 4)
+                ep = index(after, "-->")
+                if (ep == 0) {
+                    in_comment = 1
+                    touched_ml = 1
+                    break
+                }
+                scan = substr(after, ep + 3)
+            }
+            if (touched_ml) next
+
+            # Match section headings and eligibility directly on the raw physical line.
+            if (raw ~ /^##[ \t]+2\./) { sec = 2; next }
+            if (raw ~ /^##[ \t]+5\./) { sec = 5; next }
+            if (raw ~ /^##[ \t]+8\./) { sec = 8; next }
+            if (raw ~ /^##[ \t]+9\./) { sec = 9; next }
+            if (raw ~ /^##[ \t]+/)    { sec = 0; next }
+
+            if (sec == 2) {
+                if (raw ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s2_n++; s2_ln[s2_n] = NR }
+            } else if (sec == 5) {
+                if (raw ~ /^[ \t]*-[ \t]*\[[xX]\]/) { s5_n++; s5_ln[s5_n] = NR }
+            } else if (sec == 8) {
+                nc = split_table_row(raw, row_cells)
+                if (nc == 4) {
+                    c1 = trim_ws(row_cells[1])
+                    ord = parse_iso_ord(c1)
+                    if (ord != "") {
+                        non_date = strip_inline_comments_to_space(row_cells[2] " " row_cells[3] " " row_cells[4])
+                        s8_n++
+                        s8_ord[s8_n] = ord + 0
+                        s8_ln[s8_n] = NR
+                        s8_act[s8_n] = (index(tolower(non_date), "[active]") > 0 ? 1 : 0)
+                    }
+                }
+            } else if (sec == 9) {
+                nc = split_table_row(raw, row_cells)
+                if (nc == 5) {
+                    c1 = trim_ws(row_cells[1])
+                    if (c1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]($|[ \t])/) {
+                        ord = parse_iso_ord(substr(c1, 1, 10))
+                        if (ord != "") {
+                            s9_n++
+                            s9_ord[s9_n] = ord + 0
+                            s9_ln[s9_n] = NR
+                        }
+                    }
+                }
+            }
+        }
+        END {
+            entries = s2_n + s5_n
+            blocks = count_blocks(s2_ln, s2_n) + count_blocks(s5_ln, s5_n)
+
+            # Section 8: sort valid dated rows by (ord DESC, line DESC)
+            for (i = 1; i <= s8_n; i++) idx[i] = i
+            for (i = 2; i <= s8_n; i++) {
+                key = idx[i]
+                j = i - 1
+                while (j >= 1 && (s8_ord[idx[j]] < s8_ord[key] || (s8_ord[idx[j]] == s8_ord[key] && s8_ln[idx[j]] < s8_ln[key]))) {
+                    idx[j + 1] = idx[j]
+                    j--
+                }
+                idx[j + 1] = key
+            }
+            s8_en = 0
+            for (r = 11; r <= s8_n; r++) {
+                k = idx[r]
+                if (!s8_act[k]) {
+                    s8_en++
+                    s8_elig[s8_en] = s8_ln[k]
+                }
+            }
+            # Sort eligible Section 8 line numbers ascending for contiguous-block counting
+            for (i = 2; i <= s8_en; i++) {
+                v = s8_elig[i]; j = i - 1
+                while (j >= 1 && s8_elig[j] > v) { s8_elig[j + 1] = s8_elig[j]; j-- }
+                s8_elig[j + 1] = v
+            }
+            entries += s8_en
+            blocks += count_blocks(s8_elig, s8_en)
+
+            # Section 9: anchor to newest valid Section 9 ordinal; (newest - ord) > 30
+            if (s9_n > 0) {
+                newest = s9_ord[1]
+                for (i = 2; i <= s9_n; i++) if (s9_ord[i] > newest) newest = s9_ord[i]
+                s9_en = 0
+                for (i = 1; i <= s9_n; i++) {
+                    if ((newest - s9_ord[i]) > 30) {
+                        s9_en++
+                        s9_elig[s9_en] = s9_ln[i]
+                    }
+                }
+                entries += s9_en
+                blocks += count_blocks(s9_elig, s9_en)
+            }
+
+            printf "%d %d\n", entries, blocks
+        }
+    ' "$file" 2>/dev/null || printf '0 0\n'
 }
 
 state_bloat_remediation() {
     local eligible="$1"
     if (( eligible > 0 )); then
-        printf '%s' 'Archive completed items to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow)'
+        printf '%s' 'Archive eligible entries to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow; re-measure afterward - if still over guard with 0 eligible, use bounded Section 1 compaction)'
     else
-        printf '%s' 'No archivable blocks remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
+        printf '%s' 'No archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
     fi
 }
 
@@ -2081,10 +2264,11 @@ check_state_freshness() {
     if (( tokens <= max_tokens && tokens * 10 >= max_tokens * 9 )); then near=1; fi
     if (( lines <= max_lines && lines * 10 >= max_lines * 9 )); then near=1; fi
     local warn_remediation='Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
-    local eligible=0 bloat_kind="irreducible"
+    local eligible=0 eligible_blocks=0 bloat_kind="irreducible"
     if [[ -n "$over" ]]; then
-        eligible="$(state_archivable_count "$state_file")"
+        read -r eligible eligible_blocks <<< "$(state_archivable_stats "$state_file")"
         [[ "$eligible" =~ ^[0-9]+$ ]] || eligible=0
+        [[ "$eligible_blocks" =~ ^[0-9]+$ ]] || eligible_blocks=0
         if (( eligible > 0 )); then bloat_kind="eligible"; fi
     fi
     if [[ "$history" == "unverified" ]]; then
@@ -2096,14 +2280,14 @@ check_state_freshness() {
             emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lines lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             return 0
         fi
-        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over; $eligible archivable block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" "$(state_bloat_remediation "$eligible")"
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     if (( commits_since >= max_commits )); then
         if [[ -n "$over" ]]; then status="STALE(bloat: $bloat_kind+$commits_since)"; else status="STALE(+$commits_since)"; fi
         detail="docs/STATE.md: $lines lines (guard $max_lines), $tokens tok (guard $max_tokens), $commits_since commits since its last update (guard $max_commits)"
         if [[ -n "$over" ]]; then
-            detail="$detail — over: $over; $eligible archivable block(s) under the checkpoint rollover contract"
+            detail="$detail — over: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract"
             emit 'state-freshness' "$status" "$detail" "Refresh docs/STATE.md with pk:checkpoint. $(state_bloat_remediation "$eligible")"
         else
             emit 'state-freshness' "$status" "$detail" 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
@@ -2111,7 +2295,7 @@ check_state_freshness() {
         return 0
     fi
     if [[ -n "$over" ]]; then
-        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable block(s) under the checkpoint rollover contract)" "$(state_bloat_remediation "$eligible")"
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract)" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     if (( near == 1 )); then
