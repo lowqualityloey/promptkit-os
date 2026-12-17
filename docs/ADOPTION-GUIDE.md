@@ -41,6 +41,58 @@ The git submodule flow used in the stages below is canonical. The npm package `p
 - **Submodule install**: `git submodule update --remote --merge .promptkit`, rerun `./.promptkit/init.sh` (Windows: `.\.promptkit\init.ps1`), then run `pk:sync` in your next session so the agent hot-reloads the updated rules.
 - **Courier-made `.promptkit/`**: run `npx promptkit-os@latest --update` to replace the courier copy in place (the replacement is atomic, so a file removed upstream cannot survive). The courier refuses `--update` on a git-submodule install, and a plain `npx promptkit-os@latest` refuses to overlay a non-empty `.promptkit/` and prints the update command that matches how the existing install was made.
 
+### Vendoring Kit Validators When `.promptkit/` Is Gitignored
+
+When `.promptkit/` is gitignored (common for courier or personal installs), CI runners do not receive `.promptkit/scripts/*`. Because `pk:sync` is read-only by default (`workflows/sync.md`) and `npx promptkit-os@latest --update` only replaces `.promptkit/`, any tracked script copied into your repo will stay frozen across upgrades until you refresh and commit it manually.
+
+- **Scope carefully and verify dependencies:** Copy only self-contained, read-only validators needed by CI (for example `scripts/validate-release-manifest.sh` or `.ps1`). Before vendoring any script, verify that it does not rely on sibling scripts, schemas, templates, configuration files, or `.promptkit/`-relative paths; avoid vendoring `.promptkit/` wholesale or making unrecorded local edits that future refreshes will overwrite.
+- **Keep updating distinct from verifying:**
+
+| Operation | Authoritative source | Semantics |
+| :--- | :--- | :--- |
+| **Intentional upgrade** | `npx promptkit-os@latest --update` (or submodule update) | Moves `.promptkit/` to the target release |
+| **Local drift check** | Installed `.promptkit/scripts/<name>` on disk | Compares raw bytes locally where `.promptkit/` is present |
+| **Independent CI check** | Pinned PromptKit release version + independently trusted SHA-256 digest | **Never use `@latest`**; fail closed if the archive is unavailable, its digest mismatches, or vendored bytes differ |
+| **Manual refresh** | Reviewed copy from the upgraded `.promptkit/` version | Re-copy, inspect `git diff`, verify byte-for-byte + tests, and commit |
+
+- **Preserve raw-byte comparison and pin line endings:** Because `cmp -s` and `Get-FileHash` compare raw bytes, Git LF/CRLF conversion across Windows and Unix checkouts can trigger false drift failures. Keep byte-identical comparison semantics (do not normalize CRLF/LF inside the check), ensure your reference copy uses the expected release archive LF bytes, and pin vendored copies — both Bash and PowerShell — in your **downstream** repository's `.gitattributes`:
+
+```gitattributes
+/scripts/validate-release-manifest.sh text eol=lf
+/scripts/validate-release-manifest.ps1 text eol=lf
+```
+
+- **Detect drift and fail closed on mismatch:** Run byte or SHA-256 checks in local tests, pre-push hooks, or pinned CI verification (failing the build with the explicit one-line refresh command when drifted; also update any pinned CI release/digest when upgrading). For independent CI verification when `.promptkit/` is absent, download the pinned release archive into a temporary directory, verify its SHA-256 against the independently trusted digest before extraction, then use the extracted validator as the reference path in the examples below (fail the build if any step fails):
+
+```bash
+# Bash (fails build on drift or missing files and prints the one-line refresh command)
+cmp -s .promptkit/scripts/validate-release-manifest.sh scripts/validate-release-manifest.sh || {
+  echo "DRIFT: scripts/validate-release-manifest.sh differs from (or is missing against) .promptkit; refresh with:"
+  echo "  cp .promptkit/scripts/validate-release-manifest.sh scripts/validate-release-manifest.sh"
+  exit 1
+}
+```
+
+```powershell
+# PowerShell 7 (Windows; -LiteralPath + -ErrorAction Stop prevent fail-open on missing files)
+$kitHash = (Get-FileHash -LiteralPath '.promptkit\scripts\validate-release-manifest.ps1' -Algorithm SHA256 -ErrorAction Stop).Hash
+$repoHash = (Get-FileHash -LiteralPath 'scripts\validate-release-manifest.ps1' -Algorithm SHA256 -ErrorAction Stop).Hash
+if ($kitHash -ne $repoHash) {
+  Write-Error "DRIFT: scripts/validate-release-manifest.ps1 differs from .promptkit; run: Copy-Item -LiteralPath '.promptkit\scripts\validate-release-manifest.ps1' -Destination 'scripts\validate-release-manifest.ps1' -ErrorAction Stop"
+  exit 1
+}
+```
+
+- **Refresh, review, and commit after every upgrade:** After updating `.promptkit/`, copy the updated validator, inspect the diff against the upgraded version (check `.promptkit/engine.json` for courier installs or the submodule commit), verify tests pass, and commit:
+
+```bash
+cp .promptkit/scripts/validate-release-manifest.sh scripts/validate-release-manifest.sh && git diff -- scripts/validate-release-manifest.sh
+```
+
+```powershell
+Copy-Item -LiteralPath '.promptkit\scripts\validate-release-manifest.ps1' -Destination 'scripts\validate-release-manifest.ps1' -ErrorAction Stop; git diff -- scripts/validate-release-manifest.ps1
+```
+
 ### Adoption Stage 0: Zero Installation (Try Before You Buy)
 **Time**: 5 minutes  
 **Commitment**: None  
