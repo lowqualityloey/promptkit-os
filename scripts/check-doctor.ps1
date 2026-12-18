@@ -1848,6 +1848,127 @@ function Get-StateBloatRemediation {
     return 'No archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
 }
 
+function Get-StateWarnRemediation {
+    param([int]$Eligible)
+    if ($Eligible -gt 0) {
+        return 'Run pk:checkpoint to archive eligible entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
+    }
+    return 'No archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+}
+
+function Get-StateSectionSummary {
+    param([byte[]]$RawBytes)
+    if ($null -eq $RawBytes -or $RawBytes.Length -eq 0) { return '' }
+    $fb = [int64]$RawBytes.Length
+    $inFence = $false; $fenceChar = ''; $fenceLen = 0
+    $inComment = $false
+    $curSec = 0
+    $sections = [System.Collections.Generic.List[object]]::new()
+    $sections.Add([pscustomobject]@{ Idx = 0; Label = '(preamble)'; Bytes = [int64]0; Lines = [int64]0 })
+
+    $pos = 0
+    while ($pos -lt $RawBytes.Length) {
+        $start = $pos
+        $nlIdx = [Array]::IndexOf($RawBytes, [byte]10, $pos)
+        if ($nlIdx -ge 0) {
+            $lineBytes = [int64]($nlIdx - $start + 1)
+            $textLen = $nlIdx - $start
+            $pos = $nlIdx + 1
+        } else {
+            $lineBytes = [int64]($RawBytes.Length - $start)
+            $textLen = [int]$lineBytes
+            $pos = $RawBytes.Length
+        }
+        if ($textLen -gt 0 -and $RawBytes[$start + $textLen - 1] -eq 13) { $textLen-- }
+        $raw = if ($textLen -gt 0) { [System.Text.Encoding]::UTF8.GetString($RawBytes, $start, $textLen) } else { '' }
+        $canSplit = $true
+
+        $sp = 0
+        while ($sp -lt 3 -and $sp -lt $raw.Length -and $raw[$sp] -eq ' ') { $sp++ }
+        $t = $raw.Substring($sp)
+
+        if ($inFence) {
+            $canSplit = $false
+            $t = $t.TrimEnd(" `t")
+            if ($t.Length -ge $fenceLen -and $t[0] -eq $fenceChar) {
+                $allMatch = $true
+                for ($ci = 0; $ci -lt $t.Length; $ci++) {
+                    if ($t[$ci] -ne $fenceChar) { $allMatch = $false; break }
+                }
+                if ($allMatch) { $inFence = $false; $fenceChar = ''; $fenceLen = 0 }
+            }
+        } else {
+            if (-not $inComment) {
+                if ($t.StartsWith('```') -or $t.StartsWith('~~~')) {
+                    $fc = $t[0]
+                    $fl = 0
+                    while ($fl -lt $t.Length -and $t[$fl] -eq $fc) { $fl++ }
+                    $rest = $t.Substring($fl)
+                    if ($fc -ne '`' -or $rest.IndexOf('`') -lt 0) {
+                        $inFence = $true; $fenceChar = $fc; $fenceLen = $fl
+                        $canSplit = $false
+                    }
+                }
+            }
+            if ($canSplit) {
+                $touchedMl = $false
+                $scan = $raw
+                if ($inComment) {
+                    $touchedMl = $true
+                    $ep = $scan.IndexOf('-->')
+                    if ($ep -lt 0) {
+                        $canSplit = $false
+                    } else {
+                        $scan = $scan.Substring($ep + 3)
+                        $inComment = $false
+                    }
+                }
+                if ($canSplit) {
+                    while ($true) {
+                        $sp = $scan.IndexOf('<!--')
+                        if ($sp -lt 0) { break }
+                        $after = $scan.Substring($sp + 4)
+                        $ep = $after.IndexOf('-->')
+                        if ($ep -lt 0) {
+                            $inComment = $true
+                            $touchedMl = $true
+                            break
+                        }
+                        $scan = $after.Substring($ep + 3)
+                    }
+                    if ($touchedMl) { $canSplit = $false }
+                }
+            }
+        }
+
+        if ($canSplit -and $raw -match '^##[ \t]+([\s\S]*)$') {
+            $rawTail = $matches[1]
+            $stripped = Remove-InlineCommentsToSpace $rawTail
+            $sanitized = [regex]::Replace($stripped, '[\x00-\x1F\x7F]', ' ')
+            $lbl = ([regex]::Replace($sanitized, ' +', ' ')).Trim(' ')
+            if ([string]::IsNullOrEmpty($lbl)) { $lbl = '(untitled)' }
+            $curSec = $sections.Count
+            $sections.Add([pscustomobject]@{ Idx = $curSec; Label = $lbl; Bytes = [int64]0; Lines = [int64]0 })
+        }
+
+        $sections[$curSec].Bytes += $lineBytes
+        $sections[$curSec].Lines += 1
+    }
+
+    $nonEmpty = @($sections | Where-Object { $_.Bytes -gt 0 -or $_.Lines -gt 0 } | Sort-Object -Property @{ Expression = 'Bytes'; Descending = $true }, @{ Expression = 'Lines'; Descending = $true }, @{ Expression = 'Idx'; Descending = $false })
+    $top = if ($nonEmpty.Count -lt 3) { $nonEmpty.Count } else { 3 }
+    $items = [System.Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $top; $i++) {
+        $s = $nonEmpty[$i]
+        $st = [int64][math]::Floor(($s.Bytes + 2) / 4)
+        $tenths = [int64][math]::Floor(($s.Bytes * 1000 + [int64][math]::Floor($fb / 2)) / $fb)
+        $pct = "{0}.{1}%" -f [int64][math]::Floor($tenths / 10), ($tenths % 10)
+        $lword = if ($s.Lines -eq 1) { 'line' } else { 'lines' }
+        $items.Add(("{0}: {1} tok ({2}, {3} {4})" -f $s.Label, $st, $pct, $s.Lines, $lword))
+    }
+    return ($items -join ', ')
+}
+
 function Check-StateFreshness {
     $stateFile = Join-Path $kitRoot 'docs/STATE.md'
     if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
@@ -1862,17 +1983,20 @@ function Check-StateFreshness {
     $maxTokens = Get-StateGuardNumber 'tokens' 6000
     $maxCommits = Get-StateGuardNumber 'commits' 25
     try {
+        $rawBytes = [System.IO.File]::ReadAllBytes($stateFile)
+        $bytes = [int64]$rawBytes.Length
         $stateText = Get-Content -LiteralPath $stateFile -Raw -ErrorAction Stop
-        $bytes = [int64](Get-Item -LiteralPath $stateFile).Length
     } catch {
         Emit 'state-freshness' 'INCOMPLETE' 'docs/STATE.md could not be measured (read failed)' 'Check file permissions and re-run pk:doctor'
         return
     }
     if ($null -eq $stateText) { $stateText = '' }
     $lineCount = 0
-    if ($stateText.Length -gt 0) {
-        $lineCount = ([regex]::Matches($stateText, "`n")).Count
-        if (-not $stateText.EndsWith("`n")) { $lineCount++ }
+    if ($bytes -gt 0) {
+        for ($bi = 0; $bi -lt $rawBytes.Length; $bi++) {
+            if ($rawBytes[$bi] -eq 10) { $lineCount++ }
+        }
+        if ($rawBytes[$rawBytes.Length - 1] -ne 10) { $lineCount++ }
     }
     $tokens = [int64][math]::Floor(($bytes + 2) / 4)
     $commitsSince = $null
@@ -1895,25 +2019,29 @@ function Check-StateFreshness {
              ($tokens -le $maxTokens -and $tokens * 10 -ge $maxTokens * 9))
     $tokHeadroom = $maxTokens - $tokens
     $lineHeadroom = $maxLines - $lineCount
-    $warnRemediation = 'Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
     $eligible = 0
     $eligibleBlocks = 0
     $bloatKind = 'irreducible'
-    if ($overText -ne '') {
+    $secSuffix = ''
+    $needSizeDiag = ($overText -ne '') -or ($near -and ($null -eq $commitsSince -or $commitsSince -lt $maxCommits))
+    if ($needSizeDiag) {
         $stats = Get-StateArchivableStats $stateText
         $eligible = [int]$stats.Entries
         $eligibleBlocks = [int]$stats.Blocks
         if ($eligible -gt 0) { $bloatKind = 'eligible' }
+        $secSummary = Get-StateSectionSummary $rawBytes
+        if (-not [string]::IsNullOrEmpty($secSummary)) { $secSuffix = "; top section(s): $secSummary" }
     }
+    $warnRemediation = Get-StateWarnRemediation $eligible
     if ($null -eq $commitsSince) {
         if ($overText -eq '') {
             if ($near) {
-                Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; commit staleness unverified (git history unavailable); run pk:checkpoint before the guard is exceeded" $warnRemediation
+                Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; commit staleness unverified (git history unavailable); $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s)$secSuffix; run pk:checkpoint before the guard is exceeded" $warnRemediation
             } else {
                 Emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lineCount lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             }
         } else {
-            Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
+            Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract$secSuffix; commit history was unavailable for the staleness half" (Get-StateBloatRemediation $eligible)
         }
         return
     }
@@ -1921,7 +2049,7 @@ function Check-StateFreshness {
         $status = if ($overText -ne '') { "STALE(bloat: $bloatKind+$commitsSince)" } else { "STALE(+$commitsSince)" }
         $detail = "docs/STATE.md: $lineCount lines (guard $maxLines), $tokens tok (guard $maxTokens), $commitsSince commits since its last update (guard $maxCommits)"
         if ($overText -ne '') {
-            $detail = $detail + " - over: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract"
+            $detail = $detail + " - over: $overText; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract$secSuffix"
             Emit 'state-freshness' $status $detail ("Refresh docs/STATE.md with pk:checkpoint. " + (Get-StateBloatRemediation $eligible))
         } else {
             Emit 'state-freshness' $status $detail 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
@@ -1929,11 +2057,11 @@ function Check-StateFreshness {
         return
     }
     if ($overText -ne '') {
-        Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract)" (Get-StateBloatRemediation $eligible)
+        Emit 'state-freshness' "STALE(bloat: $bloatKind)" "docs/STATE.md is over the guard: $overText ($lineCount lines / $tokens tok; $commitsSince commits since its last update; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s) under the checkpoint rollover contract$secSuffix)" (Get-StateBloatRemediation $eligible)
         return
     }
     if ($near) {
-        Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; $commitsSince commits since docs/STATE.md last changed; run pk:checkpoint before the guard is exceeded" $warnRemediation
+        Emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$maxTokens headroom=$tokHeadroom; lines=$lineCount guard=$maxLines headroom=$lineHeadroom; $commitsSince commits since docs/STATE.md last changed; $eligible archivable entry(ies) in $eligibleBlocks contiguous block(s)$secSuffix; run pk:checkpoint before the guard is exceeded" $warnRemediation
         return
     }
     Emit 'state-freshness' 'OK' "within guard: $lineCount lines / $tokens tok; $commitsSince commits since docs/STATE.md last changed" '-'
