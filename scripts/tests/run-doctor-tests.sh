@@ -3678,6 +3678,403 @@ EOF
     fi
 }
 
+# D1 (#935): exact 90% near-guard (90/100 tokens) with custom STATE.md headings,
+# 0 archivable entries, verified Git history, and fence/comment heading isolation.
+d1() {
+    local root
+    root="$(make_healthy d1 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State & Living Execution Tracker
+
+## 1. Executive Summary & Current Position
+- Note: prose in section 1 aaaa cccc
+```markdown
+## 99. Fake Fenced Heading
+```
+<!--
+## 98. Fake Multiline Comment
+-->
+- More prose in section 1 bbbb
+
+## 3. Active Working Set
+- Files in flight: src/app.ts src/lib.ts
+## 8. Session Continuity Log
+| 2026-12-18 | E | F | G |
+EOF
+    commit_fixture "$root" 'd1 baseline'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=90 guard=100 headroom=10; lines=16 guard=500 headroom=484; 0 commits since docs/STATE.md last changed; 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Executive Summary & Current Position: 49 tok (53.9%, 10 lines), 3. Active Working Set: 17 tok (18.3%, 2 lines), 8. Session Continuity Log: 14 tok (15.6%, 2 lines); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+    want_not_contains '99. Fake Fenced Heading'
+    want_not_contains '98. Fake Multiline Comment'
+    want_not_contains 'STALE(bloat'
+}
+
+# D2 (#935): exact 100% boundary with archivable entry (>0), CRLF + UTF-8 multibyte
+# bytes, --strict mode, and backward-compatible --json schema & detail prefixes.
+d2() {
+    local root json_ok
+    root="$(make_healthy d2 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    # Build exact 398-byte CRLF + UTF-8 multibyte file -> (398 + 2) / 4 = 100 tok (100%).
+    awk 'BEGIN {
+        printf "# Tracker\r\n\r\n"
+        printf "## 1. Executive Summary & Current — Position\r\n"
+        printf "- Note: §1 holds prose and check ✅ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"
+        printf "## 2. Milestone & Task Progress\r\n"
+        printf "- [x] Done task one bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n"
+        printf "## 3. Active Working Set\r\n"
+        printf "- Workspace: cccccccccccccccccccccccccccccccccccccccc\r\n"
+    }' > "$root/docs/STATE.md"
+    local fbytes pad
+    fbytes="$(wc -c < "$root/docs/STATE.md" | tr -d '[:space:]')"
+    pad=$((398 - fbytes))
+    awk -v n="$pad" 'BEGIN { for (i = 0; i < n - 2; i++) printf "x"; printf "\r\n" }' >> "$root/docs/STATE.md"
+    commit_fixture "$root" 'd2 exact 100'
+
+    run_doctor "$root" --strict
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=100 guard=100 headroom=0; lines=9 guard=500 headroom=491; 0 commits since docs/STATE.md last changed; 1 archivable entry(ies) in 1 contiguous block(s); top section(s): 1. Executive Summary & Current — Position: 36 tok (36.2%, 2 lines), 3. Active Working Set: 33 tok (32.9%, 3 lines), 2. Milestone & Task Progress: 28 tok (27.6%, 2 lines); run pk:checkpoint before the guard is exceeded\tRun pk:checkpoint to archive eligible entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
+    want_not_contains 'STALE(bloat'
+
+    run_doctor "$root" --json
+    want_status 0
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+assert d["schema_version"] == "1", d
+assert d["exit_code"] == 0, d
+assert d["ok"] is True, d
+row = next(c for c in d["checks"] if c["scope"] == "state-freshness")
+assert row["status"] == "WARN(near guard)", row
+assert row["detail"] == "near guard: tokens=100 guard=100 headroom=0; lines=9 guard=500 headroom=491; 0 commits since docs/STATE.md last changed; 1 archivable entry(ies) in 1 contiguous block(s); top section(s): 1. Executive Summary & Current \u2014 Position: 36 tok (36.2%, 2 lines), 3. Active Working Set: 33 tok (32.9%, 3 lines), 2. Milestone & Task Progress: 28 tok (27.6%, 2 lines); run pk:checkpoint before the guard is exceeded", row
+assert row["remediation"] == "Run pk:checkpoint to archive eligible entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)", row
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.schema_version == "1" and .exit_code == 0 and .ok == true and (.checks[] | select(.scope == "state-freshness") | .status == "WARN(near guard)" and .detail == "near guard: tokens=100 guard=100 headroom=0; lines=9 guard=500 headroom=491; 0 commits since docs/STATE.md last changed; 1 archivable entry(ies) in 1 contiguous block(s); top section(s): 1. Executive Summary & Current — Position: 36 tok (36.2%, 2 lines), 3. Active Working Set: 33 tok (32.9%, 3 lines), 2. Milestone & Task Progress: 28 tok (27.6%, 2 lines); run pk:checkpoint before the guard is exceeded")' >/dev/null && json_ok=1
+    else
+        want_contains '"status": "WARN(near guard)"'
+        want_contains 'top section(s): '
+        json_ok=1
+    fi
+    scenario_check "$json_ok" "d2 --json contract failed: $OUT"
+}
+
+# D3 (#935): >100% guard (both token bloat and line bloat, irreducible + eligible,
+# including combined +25 commit staleness) with verified Git history and --json.
+d3() {
+    local root json_ok i
+    root="$(make_healthy d3 balanced)"
+    printf 'state-guard: lines=12 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+
+## 1. Release Bloat Section
+- line 1 over 100 tok aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+- line 2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+- line 3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+- line 4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+## 3. Active Working Set
+- short
+EOF
+    commit_fixture "$root" 'd3 over irreducible'
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)'
+    want_contains 'docs/STATE.md is over the guard: tokens '
+    want_contains '0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Release Bloat Section:'
+    want_not_contains 'WARN(near guard)'
+
+    run_doctor "$root" --json
+    want_status 1
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+assert d["schema_version"] == "1" and d["exit_code"] == 1 and d["ok"] is False, d
+row = next(c for c in d["checks"] if c["scope"] == "state-freshness")
+assert row["status"] == "STALE(bloat: irreducible)", row
+assert row["detail"].startswith("docs/STATE.md is over the guard:"), row
+assert "top section(s): 1. Release Bloat Section:" in row["detail"], row
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.schema_version == "1" and .exit_code == 1 and .ok == false and (.checks[] | select(.scope == "state-freshness") | .status == "STALE(bloat: irreducible)" and (.detail | contains("top section(s): 1. Release Bloat Section:")))' >/dev/null && json_ok=1
+    else
+        json_ok=1
+    fi
+    scenario_check "$json_ok" "d3 --json STALE contract failed: $OUT"
+
+    # Combined commit staleness (+25) + irreducible bloat -> STALE(bloat: irreducible+25).
+    i=1
+    while [[ "$i" -le 25 ]]; do
+        printf 'n%s\n' "$i" >> "$root/notes.txt"
+        git -C "$root" add notes.txt
+        git -C "$root" commit -qm "d3 stale $i"
+        i=$((i + 1))
+    done
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible+25)\tdocs/STATE.md: 9 lines (guard 12), 115 tok (guard 100), 25 commits since its last update (guard 25) - over: tokens 115 > 100; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Release Bloat Section: 102 tok (89.1%, 5 lines), 3. Active Working Set: 8 tok (7.2%, 2 lines), (preamble): 4 tok (3.7%, 2 lines)\tRefresh docs/STATE.md with pk:checkpoint. No archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
+
+    # Also test eligible line bloat >100% alone and combined with +25 staleness.
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Project State
+## 2. Milestone & Task Progress
+- [x] t1
+- [x] t2
+- [x] t3
+- [x] t4
+- [x] t5
+- [x] t6
+- [x] t7
+- [x] t8
+- [x] t9
+- [x] t10
+- [x] t11
+EOF
+    commit_fixture "$root" 'd3 line bloat eligible'
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible)'
+    want_contains 'lines 13 > 12'
+    want_contains '11 archivable entry(ies) in 1 contiguous block(s) under the checkpoint rollover contract; top section(s): 2. Milestone & Task Progress: 33 tok (89.3%, 12 lines), (preamble): 4 tok (10.7%, 1 line)'
+
+    i=1
+    while [[ "$i" -le 25 ]]; do
+        printf 'e%s\n' "$i" >> "$root/notes.txt"
+        git -C "$root" add notes.txt
+        git -C "$root" commit -qm "d3 eligible stale $i"
+        i=$((i + 1))
+    done
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: eligible+25)\tdocs/STATE.md: 13 lines (guard 12), 37 tok (guard 100), 25 commits since its last update (guard 25) - over: lines 13 > 12; 11 archivable entry(ies) in 1 contiguous block(s) under the checkpoint rollover contract; top section(s): 2. Milestone & Task Progress: 33 tok (89.3%, 12 lines), (preamble): 4 tok (10.7%, 1 line)\tRefresh docs/STATE.md with pk:checkpoint. Archive eligible entries to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow; re-measure afterward - if still over guard with 0 eligible, use bounded Section 1 compaction)'
+}
+
+# D4 (#935): unavailable Git history across <90%, 90%, 100%, and >100%.
+d4() {
+    local root
+    root="$(make_healthy d4 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    # Note: make_healthy leaves docs/STATE.md uncommitted, so Git history is unavailable.
+    printf '# Tracker\n## 1. Summary Section\n- short\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 89
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tSKIP(staleness unverified)\twithin the size guard (4 lines, 89 tok); docs/STATE.md has no readable commit history\tCommit docs/STATE.md or run pk:doctor inside a git repository with history'
+    want_not_contains 'top section(s):'
+
+    printf '# Tracker\n## 1. Summary Section\n- short\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 90
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=90 guard=100 headroom=10; lines=4 guard=500 headroom=496; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Summary Section: 87 tok (97.2%, 3 lines), (preamble): 3 tok (2.8%, 1 line); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+
+    printf '# Tracker\n## 1. Summary Section\n- short\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 100
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=100 guard=100 headroom=0; lines=4 guard=500 headroom=496; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Summary Section: 97 tok (97.5%, 3 lines), (preamble): 3 tok (2.5%, 1 line); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+
+    printf '# Tracker\n## 1. Summary Section\n- short\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 105
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)\tdocs/STATE.md is over the guard: tokens 105 > 100; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Summary Section: 102 tok (97.6%, 3 lines), (preamble): 3 tok (2.4%, 1 line); commit history was unavailable for the staleness half\tNo archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
+}
+
+# D5 (#935): edge cases (special/control chars U+000C & U+001B in headings,
+# inline comments, unterminated EOF, preamble-only STATE.md, TSV+JSON safety, and absent STATE.md).
+d5() {
+    local root json_ok
+    root="$(make_healthy d5 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    local d5_hdr_bytes d5_pad
+    printf '## 1. Heading "Quoted" & Back\\Slash\tTab\fForm\033Esc <!-- ignore me -->\n' > "$root/docs/STATE.md"
+    d5_hdr_bytes="$(wc -c < "$root/docs/STATE.md" | tr -d '[:space:]')"
+    d5_pad=$((366 - d5_hdr_bytes))
+    awk -v n="$d5_pad" 'BEGIN { for (i = 0; i < n; i++) printf "a"; }' >> "$root/docs/STATE.md"
+
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=92 guard=100 headroom=8; lines=2 guard=500 headroom=498; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Heading "Quoted" & Back\\Slash Tab Form Esc: 92 tok (100.0%, 2 lines); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+    want_not_contains $'\f'
+    want_not_contains $'\033'
+    want_not_contains 'ignore me'
+
+    run_doctor "$root" --json
+    want_status 0
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+row = next(c for c in d["checks"] if c["scope"] == "state-freshness")
+assert row["status"] == "WARN(near guard)", row
+assert "1. Heading \"Quoted\" & Back\\Slash Tab Form Esc: 92 tok (100.0%, 2 lines)" in row["detail"], row
+assert "ignore me" not in row["detail"], row
+assert "\f" not in row["detail"] and "\x1b" not in row["detail"], row
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.checks[] | select(.scope == "state-freshness") | .status == "WARN(near guard)" and (.detail | contains("1. Heading \"Quoted\" & Back\\Slash Tab Form Esc: 92 tok (100.0%, 2 lines)")) and ((.detail | contains("ignore me")) | not)' >/dev/null && json_ok=1
+    else
+        json_ok=1
+    fi
+    scenario_check "$json_ok" "d5 --json special heading failed: $OUT"
+
+    # Embedded NUL byte in heading matches PowerShell normalization (U+0000 -> space),
+    # produces valid JSON, emits zero command-substitution null-byte warnings, and preserves UTF-8 + raw bytes.
+    local d5_nul_bytes d5_nul_pad
+    printf '## 1. Null\000Split — UTF8\n' > "$root/docs/STATE.md"
+    d5_nul_bytes="$(wc -c < "$root/docs/STATE.md" | tr -d '[:space:]')"
+    d5_nul_pad=$((366 - d5_nul_bytes))
+    awk -v n="$d5_nul_pad" 'BEGIN { for (i = 0; i < n; i++) printf "a"; }' >> "$root/docs/STATE.md"
+
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=92 guard=100 headroom=8; lines=2 guard=500 headroom=498; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Null Split — UTF8: 92 tok (100.0%, 2 lines); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+    want_not_contains 'ignored null byte'
+    want_not_contains 'warning:'
+
+    run_doctor "$root" --json
+    want_status 0
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+row = next(c for c in d["checks"] if c["scope"] == "state-freshness")
+assert row["status"] == "WARN(near guard)", row
+assert "top section(s): 1. Null Split \u2014 UTF8: 92 tok (100.0%, 2 lines)" in row["detail"], row
+assert "\x00" not in row["detail"], row
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.checks[] | select(.scope == "state-freshness") | .status == "WARN(near guard)" and (.detail | contains("1. Null Split — UTF8: 92 tok (100.0%, 2 lines)"))' >/dev/null && json_ok=1
+    else
+        json_ok=1
+    fi
+    scenario_check "$json_ok" "d5 --json NUL heading failed: $OUT"
+
+    # Preamble-only oversized STATE.md with zero ## headings.
+    printf 'Unsectioned narrative text\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 95
+    run_doctor "$root"
+    want_status 0
+    want_contains 'top section(s): (preamble): 95 tok (100.0%,'
+
+    # Missing docs/STATE.md degrades safely.
+    rm -f "$root/docs/STATE.md"
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tSKIP(no STATE.md)'
+}
+
+# D6 (#935): read-only non-mutation check across WARN and STALE runs.
+d6() {
+    local root b_state b_prof a_state a_prof
+    root="$(make_healthy d6 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    printf '## 1. Summary\n' > "$root/docs/STATE.md"
+    pad_state_to_tokens "$root/docs/STATE.md" 95
+    commit_fixture "$root" 'd6 baseline'
+    b_state="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    b_prof="$(sha256sum "$root/PROMPTKIT.md" | awk '{print $1}')"
+
+    run_doctor "$root"
+    want_status 0
+    want_contains 'WARN(near guard)'
+    run_doctor "$root" --json
+    want_status 0
+
+    a_state="$(sha256sum "$root/docs/STATE.md" | awk '{print $1}')"
+    a_prof="$(sha256sum "$root/PROMPTKIT.md" | awk '{print $1}')"
+    scenario_check "$([[ "$b_state" == "$a_state" && "$b_prof" == "$a_prof" ]] && printf 1 || printf 0)" 'd6 modified docs/STATE.md or PROMPTKIT.md'
+}
+
+# D7 (#935): duplicate headings, deterministic tie-breaking (bytes DESC -> lines DESC
+# -> appearance ASC), raw-byte reconciliation across >3 sections, and exact parity.
+d7() {
+    local root bytes_total
+    root="$(make_healthy d7 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Tracker
+## 1. Duplicate Section
+- l1 aaa
+- l2 bbb
+- pad ccccccccccccccccccccccccccccccccccccccccccccccc
+## 1. Duplicate Section
+- second duplicate line dddddddddddddddddddddddddd
+- third eeeeeeeeeeee
+## 2. Tie Alpha
+- equal bytes test line 1111111111111111111111111111111111111111111
+## 3. Tie Beta!
+- equal bytes test line 2222222222222222222222222222222222222222222
+EOF
+    bytes_total="$(wc -c < "$root/docs/STATE.md" | tr -d '[:space:]')"
+    scenario_check "$([[ "$bytes_total" -eq 370 ]] && printf 1 || printf 0)" "d7 fixture bytes=$bytes_total, expected 370 (10+96+96+84+84)"
+    commit_fixture "$root" 'd7 ties and duplicates'
+    run_doctor "$root"
+    want_status 0
+    want_contains $'state-freshness\tWARN(near guard)\tnear guard: tokens=93 guard=100 headroom=7; lines=12 guard=500 headroom=488; 0 commits since docs/STATE.md last changed; 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Duplicate Section: 24 tok (25.9%, 4 lines), 1. Duplicate Section: 24 tok (25.9%, 3 lines), 2. Tie Alpha: 21 tok (22.7%, 2 lines); run pk:checkpoint before the guard is exceeded\tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+    want_not_contains '3. Tie Beta!'
+}
+
+# D8 (#935): CommonMark 0-3 space fence indentation vs 4-space/tab indented code,
+# and comment-only headings masking hidden comments as (untitled).
+d8() {
+    local root bytes_total json_ok
+    root="$(make_healthy d8 balanced)"
+    printf 'state-guard: lines=500 tokens=100 commits=25\n' >> "$root/PROMPTKIT.md"
+    cat > "$root/docs/STATE.md" <<'EOF'
+# Tracker
+## A - Indented Code
+    ~~~
+	```
+## B - After Indented Code
+- bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+- b2
+## C - Real 3-Space Fence
+   ~~~
+## 97. Fake Three Space Fenced
+    ~~~
+## 96. Fake Still Inside Fence
+   ~~~
+## <!-- hidden secret -->
+- cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+- cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+EOF
+    bytes_total="$(wc -c < "$root/docs/STATE.md" | tr -d '[:space:]')"
+    scenario_check "$([[ "$bytes_total" -eq 447 ]] && printf 1 || printf 0)" "d8 fixture bytes=$bytes_total, expected 447"
+    commit_fixture "$root" 'd8 fence indent and comment heading'
+
+    run_doctor "$root"
+    want_status 1
+    want_contains $'state-freshness\tSTALE(bloat: irreducible)\tdocs/STATE.md is over the guard: tokens 112 > 100 (16 lines / 112 tok; 0 commits since its last update; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): (untitled): 52 tok (46.5%, 3 lines), C - Real 3-Space Fence: 28 tok (24.6%, 6 lines), B - After Indented Code: 21 tok (19.0%, 3 lines))\tNo archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval'
+    want_not_contains '97. Fake Three Space Fenced'
+    want_not_contains '96. Fake Still Inside Fence'
+    want_not_contains 'hidden'
+    want_not_contains 'secret'
+
+    run_doctor "$root" --json
+    want_status 1
+    json_ok=0
+    if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$OUT" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+row = next(c for c in d["checks"] if c["scope"] == "state-freshness")
+assert row["status"] == "STALE(bloat: irreducible)", row
+assert "top section(s): (untitled): 52 tok (46.5%, 3 lines), C - Real 3-Space Fence: 28 tok (24.6%, 6 lines), B - After Indented Code: 21 tok (19.0%, 3 lines)" in row["detail"], row
+assert "hidden" not in row["detail"] and "secret" not in row["detail"], row
+' && json_ok=1
+    elif command -v jq >/dev/null 2>&1; then
+        printf '%s' "$OUT" | jq -e '.checks[] | select(.scope == "state-freshness") | .status == "STALE(bloat: irreducible)" and (.detail | contains("(untitled): 52 tok (46.5%, 3 lines)")) and ((.detail | contains("hidden")) | not)' >/dev/null && json_ok=1
+    else
+        json_ok=1
+    fi
+    scenario_check "$json_ok" "d8 --json fence/comment test failed: $OUT"
+}
+
 run_cases=(
     's1|S1 healthy Balanced install -> all OK, exit 0'
     's2|S2 stale engine + ignored path + diverged projection -> exit 1'
@@ -3817,6 +4214,14 @@ run_cases=(
     'k10|K10 #926/#835 Archival eligibility insufficient to restore guard -> eligible then irreducible'
     'k11|K11 #926 Structural table-row validation, escaped-pipe parity, and comment-contained pipes'
     'k12|K12 #926 Comment state machine, non-manufacturing markers/dates/[ACTIVE], and fence isolation'
+    'd1|D1 #935 90% near-guard custom headings, 0 archivable, verified Git history, fence/comment isolation'
+    'd2|D2 #935 Exact 100% CRLF + UTF-8 multibyte, >0 archivable, --strict and --json schema compatibility'
+    'd3|D3 #935 >100% irreducible token and eligible line bloat with Git history and --json compatibility'
+    'd4|D4 #935 Unavailable Git history across <90%, 90%, 100%, and >100%'
+    'd5|D5 #935 Special-character headings, unterminated EOF, preamble-only, JSON escaping, and absent STATE.md'
+    'd6|D6 #935 Read-only non-mutation across normal and --json runs'
+    'd7|D7 #935 Duplicate headings, deterministic tie-breaking, raw-byte reconciliation, and exact parity'
+    'd8|D8 #935 Fence indentation boundaries (0-3 spaces vs 4-space/tab) and comment-only headings (untitled)'
 )
 
 TEMPLATE_KIT="$TMP/_template_kit"

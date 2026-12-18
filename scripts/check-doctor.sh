@@ -164,7 +164,7 @@ GH_CACHE_RC=()
 san() { printf '%s' "$1" | tr '\r\n\t' '   '; }
 
 json_escape() {
-    printf '%s' "$1" | tr '\r\n\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+    printf '%s' "$1" | LC_ALL=C tr '\001-\037\177' '                                ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
 emit_json_surface() {
@@ -2220,6 +2220,184 @@ state_bloat_remediation() {
     fi
 }
 
+state_warn_remediation() {
+    local eligible="$1"
+    if (( eligible > 0 )); then
+        printf '%s' 'Run pk:checkpoint to archive eligible entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
+    else
+        printf '%s' 'No archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)'
+    fi
+}
+
+# Issue #935: compute per-section line/token breakdown directly from actual
+# docs/STATE.md ## headings while ignoring headings inside fenced code blocks
+# or multiline HTML comments. Counts exact raw bytes per physical line so total
+# section bytes match `wc -c` and `(bytes + 2) / 4` matches whole-file tokens.
+state_section_summary() {
+    local file="$1" file_bytes="$2"
+    LC_ALL=C awk -v file_bytes="$file_bytes" '
+        function trim_ws(s) {
+            sub(/^[ \t]+/, "", s)
+            sub(/[ \t]+$/, "", s)
+            return s
+        }
+        function strip_inline_comments_to_space(s,    out, sp, after, ep) {
+            out = s
+            while (1) {
+                sp = index(out, "<!--")
+                if (sp == 0) break
+                after = substr(out, sp + 4)
+                ep = index(after, "-->")
+                if (ep == 0) break
+                out = substr(out, 1, sp - 1) " " substr(after, ep + 3)
+            }
+            return out
+        }
+        function norm_heading(s) {
+            gsub(/[\000-\037\177]/, " ", s)
+            gsub(/[ ]+/, " ", s)
+            return trim_ws(s)
+        }
+        function strip_fence_indent(s,    sp) {
+            sp = 0
+            while (sp < 3 && substr(s, sp + 1, 1) == " ") sp++
+            return substr(s, sp + 1)
+        }
+        BEGIN {
+            RS = "\n"
+            in_fence = 0; fence_char = ""; fence_len = 0
+            in_comment = 0
+            cur_sec = 0; sec_max = 0; last_sec = 0
+            sec_label[0] = "(preamble)"
+            sec_bytes[0] = 0; sec_lines[0] = 0
+            total_with_nl = 0
+        }
+        {
+            raw_orig = $0
+            line_bytes = length(raw_orig) + 1
+            raw = raw_orig
+            sub(/\r$/, "", raw)
+            can_split = 1
+
+            if (in_fence) {
+                can_split = 0
+                t = strip_fence_indent(raw)
+                sub(/[ \t]+$/, "", t)
+                if (length(t) >= fence_len && substr(t, 1, 1) == fence_char) {
+                    ok = 1
+                    for (ci = 1; ci <= length(t); ci++) {
+                        if (substr(t, ci, 1) != fence_char) { ok = 0; break }
+                    }
+                    if (ok) { in_fence = 0; fence_char = ""; fence_len = 0 }
+                }
+            } else {
+                if (!in_comment) {
+                    t = strip_fence_indent(raw)
+                    if (substr(t, 1, 3) == "```" || substr(t, 1, 3) == "~~~") {
+                        fc = substr(t, 1, 1)
+                        fl = 0
+                        while (fl < length(t) && substr(t, fl + 1, 1) == fc) fl++
+                        rest = substr(t, fl + 1)
+                        if (fc != "`" || index(rest, "`") == 0) {
+                            in_fence = 1; fence_char = fc; fence_len = fl
+                            can_split = 0
+                        }
+                    }
+                }
+                if (can_split) {
+                    touched_ml = 0
+                    scan = raw
+                    if (in_comment) {
+                        touched_ml = 1
+                        ep = index(scan, "-->")
+                        if (ep == 0) {
+                            can_split = 0
+                        } else {
+                            scan = substr(scan, ep + 3)
+                            in_comment = 0
+                        }
+                    }
+                    if (can_split) {
+                        while (1) {
+                            sp = index(scan, "<!--")
+                            if (sp == 0) break
+                            after = substr(scan, sp + 4)
+                            ep = index(after, "-->")
+                            if (ep == 0) {
+                                in_comment = 1
+                                touched_ml = 1
+                                break
+                            }
+                            scan = substr(after, ep + 3)
+                        }
+                        if (touched_ml) can_split = 0
+                    }
+                }
+            }
+
+            if (can_split && match(raw, /^##[ \t]+/)) {
+                raw_tail = substr(raw, RLENGTH + 1)
+                lbl = norm_heading(strip_inline_comments_to_space(raw_tail))
+                if (lbl == "") lbl = "(untitled)"
+                sec_max++
+                cur_sec = sec_max
+                sec_label[cur_sec] = lbl
+                sec_bytes[cur_sec] = 0
+                sec_lines[cur_sec] = 0
+            }
+
+            sec_bytes[cur_sec] += line_bytes
+            sec_lines[cur_sec] += 1
+            total_with_nl += line_bytes
+            last_sec = cur_sec
+        }
+        END {
+            fb = file_bytes + 0
+            if (NR == 0 || fb <= 0) exit 0
+            diff_nl = total_with_nl - fb
+            if (diff_nl > 0 && last_sec >= 0 && sec_bytes[last_sec] >= diff_nl) {
+                sec_bytes[last_sec] -= diff_nl
+            }
+            cn = 0
+            for (k = 0; k <= sec_max; k++) {
+                if (sec_bytes[k] > 0 || sec_lines[k] > 0) {
+                    cn++
+                    cand[cn] = k
+                }
+            }
+            for (i = 2; i <= cn; i++) {
+                key = cand[i]
+                j = i - 1
+                while (j >= 1) {
+                    ck = cand[j]
+                    swap = 0
+                    if (sec_bytes[ck] < sec_bytes[key]) swap = 1
+                    else if (sec_bytes[ck] == sec_bytes[key] && sec_lines[ck] < sec_lines[key]) swap = 1
+                    else if (sec_bytes[ck] == sec_bytes[key] && sec_lines[ck] == sec_lines[key] && ck > key) swap = 1
+                    if (!swap) break
+                    cand[j + 1] = ck
+                    j--
+                }
+                cand[j + 1] = key
+            }
+            top = (cn < 3 ? cn : 3)
+            out = ""
+            for (i = 1; i <= top; i++) {
+                k = cand[i]
+                sb = sec_bytes[k]
+                sl = sec_lines[k]
+                st = int((sb + 2) / 4)
+                tenths = int((sb * 1000 + int(fb / 2)) / fb)
+                pct = sprintf("%d.%d%%", int(tenths / 10), tenths % 10)
+                lword = (sl == 1 ? "line" : "lines")
+                item = sec_label[k] ": " st " tok (" pct ", " sl " " lword ")"
+                out = (out == "" ? item : out ", " item)
+            }
+            printf "%s", out
+        }
+    ' "$file" 2>/dev/null || true
+}
+
 check_state_freshness() {
     local state_file="$kit_root/docs/STATE.md"
     if [[ ! -f "$state_file" || ! -r "$state_file" ]]; then
@@ -2263,31 +2441,40 @@ check_state_freshness() {
     if (( lines <= max_lines )); then line_headroom=$((max_lines - lines)); fi
     if (( tokens <= max_tokens && tokens * 10 >= max_tokens * 9 )); then near=1; fi
     if (( lines <= max_lines && lines * 10 >= max_lines * 9 )); then near=1; fi
-    local warn_remediation='Run pk:checkpoint to archive completed entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
-    local eligible=0 eligible_blocks=0 bloat_kind="irreducible"
+    local eligible=0 eligible_blocks=0 bloat_kind="irreducible" sec_summary="" sec_suffix=""
+    local need_size_diag=0
     if [[ -n "$over" ]]; then
+        need_size_diag=1
+    elif (( near == 1 )) && { [[ "$history" == "unverified" ]] || (( commits_since < max_commits )); }; then
+        need_size_diag=1
+    fi
+    if (( need_size_diag == 1 )); then
         read -r eligible eligible_blocks <<< "$(state_archivable_stats "$state_file")"
         [[ "$eligible" =~ ^[0-9]+$ ]] || eligible=0
         [[ "$eligible_blocks" =~ ^[0-9]+$ ]] || eligible_blocks=0
         if (( eligible > 0 )); then bloat_kind="eligible"; fi
+        sec_summary="$(state_section_summary "$state_file" "$bytes")"
+        if [[ -n "$sec_summary" ]]; then sec_suffix="; top section(s): $sec_summary"; fi
     fi
+    local warn_remediation
+    warn_remediation="$(state_warn_remediation "$eligible")"
     if [[ "$history" == "unverified" ]]; then
         if [[ -z "$over" ]]; then
             if (( near == 1 )); then
-                emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; commit staleness unverified (git history unavailable); run pk:checkpoint before the guard is exceeded" "$warn_remediation"
+                emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; commit staleness unverified (git history unavailable); $eligible archivable entry(ies) in $eligible_blocks contiguous block(s)${sec_suffix}; run pk:checkpoint before the guard is exceeded" "$warn_remediation"
                 return 0
             fi
             emit 'state-freshness' 'SKIP(staleness unverified)' "within the size guard ($lines lines, $tokens tok); docs/STATE.md has no readable commit history" 'Commit docs/STATE.md or run pk:doctor inside a git repository with history'
             return 0
         fi
-        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract; commit history was unavailable for the staleness half" "$(state_bloat_remediation "$eligible")"
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract${sec_suffix}; commit history was unavailable for the staleness half" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     if (( commits_since >= max_commits )); then
         if [[ -n "$over" ]]; then status="STALE(bloat: $bloat_kind+$commits_since)"; else status="STALE(+$commits_since)"; fi
         detail="docs/STATE.md: $lines lines (guard $max_lines), $tokens tok (guard $max_tokens), $commits_since commits since its last update (guard $max_commits)"
         if [[ -n "$over" ]]; then
-            detail="$detail — over: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract"
+            detail="$detail - over: $over; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract${sec_suffix}"
             emit 'state-freshness' "$status" "$detail" "Refresh docs/STATE.md with pk:checkpoint. $(state_bloat_remediation "$eligible")"
         else
             emit 'state-freshness' "$status" "$detail" 'Refresh docs/STATE.md with pk:checkpoint and archive completed entries to docs/STATE-ARCHIVE.md'
@@ -2295,11 +2482,11 @@ check_state_freshness() {
         return 0
     fi
     if [[ -n "$over" ]]; then
-        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract)" "$(state_bloat_remediation "$eligible")"
+        emit 'state-freshness' "STALE(bloat: $bloat_kind)" "docs/STATE.md is over the guard: $over ($lines lines / $tokens tok; $commits_since commits since its last update; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s) under the checkpoint rollover contract${sec_suffix})" "$(state_bloat_remediation "$eligible")"
         return 0
     fi
     if (( near == 1 )); then
-        emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; $commits_since commits since docs/STATE.md last changed; run pk:checkpoint before the guard is exceeded" "$warn_remediation"
+        emit 'state-freshness' 'WARN(near guard)' "near guard: tokens=$tokens guard=$max_tokens headroom=$tok_headroom; lines=$lines guard=$max_lines headroom=$line_headroom; $commits_since commits since docs/STATE.md last changed; $eligible archivable entry(ies) in $eligible_blocks contiguous block(s)${sec_suffix}; run pk:checkpoint before the guard is exceeded" "$warn_remediation"
         return 0
     fi
     emit 'state-freshness' 'OK' "within guard: $lines lines / $tokens tok; $commits_since commits since docs/STATE.md last changed" '-'

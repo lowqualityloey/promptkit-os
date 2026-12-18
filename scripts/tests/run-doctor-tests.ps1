@@ -3476,6 +3476,312 @@ try {
         Want-Contains "state-freshness`tSTALE(bloat: eligible)"
         Want-Contains '2 archivable entry(ies) in 2 contiguous block(s)'
         Report-Scenario 'K12 #926 Comment state machine, non-manufacturing markers/dates/[ACTIVE], and fence isolation'
+
+        # D1 (#935): exact 90% near-guard (90/100 tokens) with custom headings,
+        # 0 archivable entries, verified Git history, and fence/comment isolation.
+        Begin-Scenario
+        $rootD1 = New-HealthyKit 'd1' 'balanced'
+        Add-StateGuard $rootD1 'state-guard: lines=500 tokens=100 commits=25'
+        $txtD1 = @(
+            '# Project State & Living Execution Tracker',
+            '',
+            '## 1. Executive Summary & Current Position',
+            '- Note: prose in section 1 aaaa cccc',
+            '```markdown',
+            '## 99. Fake Fenced Heading',
+            '```',
+            '<!--',
+            '## 98. Fake Multiline Comment',
+            '-->',
+            '- More prose in section 1 bbbb',
+            '',
+            '## 3. Active Working Set',
+            '- Files in flight: src/app.ts src/lib.ts',
+            '## 8. Session Continuity Log',
+            '| 2026-12-18 | E | F | G |'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootD1 'docs/STATE.md'), $txtD1 + "`n", $utf8)
+        Invoke-CommitFixture $rootD1 'd1 baseline'
+        Invoke-Doctor -Root $rootD1
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=90 guard=100 headroom=10; lines=16 guard=500 headroom=484; 0 commits since docs/STATE.md last changed; 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Executive Summary & Current Position: 49 tok (53.9%, 10 lines), 3. Active Working Set: 17 tok (18.3%, 2 lines), 8. Session Continuity Log: 14 tok (15.6%, 2 lines); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+        Want-NotContains '99. Fake Fenced Heading'
+        Want-NotContains '98. Fake Multiline Comment'
+        Want-NotContains 'STALE(bloat'
+        Report-Scenario 'D1 #935 Exact 90% near-guard custom headings, 0 archivable, verified Git history, fence/comment isolation'
+
+        # D2 (#935): exact 100% boundary with archivable entry (>0), CRLF + UTF-8
+        # multibyte bytes, -Strict mode, and -Json schema compatibility.
+        Begin-Scenario
+        $rootD2 = New-HealthyKit 'd2' 'balanced'
+        Add-StateGuard $rootD2 'state-guard: lines=500 tokens=100 commits=25'
+        $baseD2 = @(
+            '# Tracker', '',
+            '## 1. Executive Summary & Current — Position',
+            '- Note: §1 holds prose and check ✅ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            '## 2. Milestone & Task Progress',
+            '- [x] Done task one bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            '## 3. Active Working Set',
+            '- Workspace: cccccccccccccccccccccccccccccccccccccccc'
+        ) -join "`r`n"
+        $baseD2 += "`r`n"
+        $curBytesD2 = [System.Text.Encoding]::UTF8.GetByteCount($baseD2)
+        $padD2 = 398 - $curBytesD2
+        if ($padD2 -lt 2) { throw "Unexpected D2 base size $curBytesD2" }
+        $fullD2 = $baseD2 + ([string]::new('x', $padD2 - 2)) + "`r`n"
+        [IO.File]::WriteAllText((Join-Path $rootD2 'docs/STATE.md'), $fullD2, $utf8)
+        Invoke-CommitFixture $rootD2 'd2 exact 100'
+
+        Invoke-Doctor -Root $rootD2 -ExtraArgs @('-Strict')
+        Want-Status 0
+        $d2ExactDetail = "near guard: tokens=100 guard=100 headroom=0; lines=9 guard=500 headroom=491; 0 commits since docs/STATE.md last changed; 1 archivable entry(ies) in 1 contiguous block(s); top section(s): 1. Executive Summary & Current $([char]0x2014) Position: 36 tok (36.2%, 2 lines), 3. Active Working Set: 33 tok (32.9%, 3 lines), 2. Milestone & Task Progress: 28 tok (27.6%, 2 lines); run pk:checkpoint before the guard is exceeded"
+        $d2ExactRem = 'Run pk:checkpoint to archive eligible entries to docs/STATE-ARCHIVE.md (advisory; only STALE on this row blocks release closeout)'
+        Want-Contains "state-freshness`tWARN(near guard)`t$d2ExactDetail`t$d2ExactRem"
+        Want-NotContains 'STALE(bloat'
+
+        Invoke-Doctor -Root $rootD2 -ExtraArgs @('-Json')
+        Want-Status 0
+        $pD2 = $script:OUT | ConvertFrom-Json -ErrorAction Stop
+        $rD2 = @($pD2.checks | Where-Object { $_.scope -eq 'state-freshness' })
+        Assert-Scenario ($pD2.schema_version -eq '1' -and $pD2.exit_code -eq 0 -and $pD2.ok -eq $true) 'D2 JSON top-level fields mismatch'
+        Assert-Scenario ($rD2.Count -eq 1 -and $rD2[0].status -eq 'WARN(near guard)') 'D2 JSON status mismatch'
+        Assert-Scenario ($rD2[0].detail -ceq $d2ExactDetail) "D2 JSON exact detail mismatch: $($rD2[0].detail)"
+        Assert-Scenario ($rD2[0].remediation -ceq $d2ExactRem) "D2 JSON exact remediation mismatch: $($rD2[0].remediation)"
+        Report-Scenario 'D2 #935 Exact 100% CRLF + UTF-8 multibyte, >0 archivable, -Strict and -Json compatibility'
+
+        # D3 (#935): >100% token irreducible bloat and line eligible bloat + -Json.
+        Begin-Scenario
+        $rootD3 = New-HealthyKit 'd3' 'balanced'
+        Add-StateGuard $rootD3 'state-guard: lines=12 tokens=100 commits=25'
+        $txtD3a = @(
+            '# Project State', '',
+            '## 1. Release Bloat Section',
+            '- line 1 over 100 tok aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            '- line 2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            '- line 3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            '- line 4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            '## 3. Active Working Set',
+            '- short'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootD3 'docs/STATE.md'), $txtD3a + "`n", $utf8)
+        Invoke-CommitFixture $rootD3 'd3 over irreducible'
+        Invoke-Doctor -Root $rootD3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)"
+        Want-Contains 'docs/STATE.md is over the guard: tokens '
+        Want-Contains '0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Release Bloat Section:'
+        Want-NotContains 'WARN(near guard)'
+
+        Invoke-Doctor -Root $rootD3 -ExtraArgs @('-Json')
+        Want-Status 1
+        $pD3 = $script:OUT | ConvertFrom-Json -ErrorAction Stop
+        $rD3 = @($pD3.checks | Where-Object { $_.scope -eq 'state-freshness' })
+        Assert-Scenario ($pD3.schema_version -eq '1' -and $pD3.exit_code -eq 1 -and $pD3.ok -eq $false) 'D3 JSON top-level fields mismatch'
+        Assert-Scenario ($rD3.Count -eq 1 -and $rD3[0].status -eq 'STALE(bloat: irreducible)' -and $rD3[0].detail.StartsWith('docs/STATE.md is over the guard:') -and $rD3[0].detail -match 'top section\(s\): 1\. Release Bloat Section:') 'D3 JSON STALE contract mismatch'
+
+        # Combined commit staleness (+25) + irreducible bloat -> STALE(bloat: irreducible+25).
+        for ($i = 1; $i -le 25; $i++) {
+            [IO.File]::AppendAllText((Join-Path $rootD3 'notes.txt'), "n$i`n", $utf8)
+            Invoke-SetupGit $rootD3 @('add', 'notes.txt')
+            Invoke-SetupGit $rootD3 @('commit', '-qm', "d3 stale $i")
+        }
+        Invoke-Doctor -Root $rootD3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible+25)`tdocs/STATE.md: 9 lines (guard 12), 115 tok (guard 100), 25 commits since its last update (guard 25) - over: tokens 115 > 100; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Release Bloat Section: 102 tok (89.1%, 5 lines), 3. Active Working Set: 8 tok (7.2%, 2 lines), (preamble): 4 tok (3.7%, 2 lines)`tRefresh docs/STATE.md with pk:checkpoint. No archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval"
+
+        $txtD3b = (@('# Project State', '## 2. Milestone & Task Progress') + (1..11 | ForEach-Object { "- [x] t$_" })) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootD3 'docs/STATE.md'), $txtD3b + "`n", $utf8)
+        Invoke-CommitFixture $rootD3 'd3 line bloat eligible'
+        Invoke-Doctor -Root $rootD3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible)"
+        Want-Contains 'lines 13 > 12'
+        Want-Contains '11 archivable entry(ies) in 1 contiguous block(s) under the checkpoint rollover contract; top section(s): 2. Milestone & Task Progress: 33 tok (89.3%, 12 lines), (preamble): 4 tok (10.7%, 1 line)'
+
+        for ($i = 1; $i -le 25; $i++) {
+            [IO.File]::AppendAllText((Join-Path $rootD3 'notes.txt'), "e$i`n", $utf8)
+            Invoke-SetupGit $rootD3 @('add', 'notes.txt')
+            Invoke-SetupGit $rootD3 @('commit', '-qm', "d3 eligible stale $i")
+        }
+        Invoke-Doctor -Root $rootD3
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: eligible+25)`tdocs/STATE.md: 13 lines (guard 12), 37 tok (guard 100), 25 commits since its last update (guard 25) - over: lines 13 > 12; 11 archivable entry(ies) in 1 contiguous block(s) under the checkpoint rollover contract; top section(s): 2. Milestone & Task Progress: 33 tok (89.3%, 12 lines), (preamble): 4 tok (10.7%, 1 line)`tRefresh docs/STATE.md with pk:checkpoint. Archive eligible entries to docs/STATE-ARCHIVE.md (pk:checkpoint archival flow; re-measure afterward - if still over guard with 0 eligible, use bounded Section 1 compaction)"
+        Report-Scenario 'D3 #935 >100% irreducible token and eligible line bloat with +25 staleness and -Json parity'
+
+        # D4 (#935): unavailable Git history across <90%, 90%, 100%, and >100%.
+        Begin-Scenario
+        $rootD4 = New-HealthyKit 'd4' 'balanced'
+        Add-StateGuard $rootD4 'state-guard: lines=500 tokens=100 commits=25'
+        [IO.File]::WriteAllText((Join-Path $rootD4 'docs/STATE.md'), "# Tracker`n## 1. Summary Section`n- short`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD4 'docs/STATE.md') 89
+        Invoke-Doctor -Root $rootD4
+        Want-Status 0
+        Want-Contains "state-freshness`tSKIP(staleness unverified)`twithin the size guard (4 lines, 89 tok); docs/STATE.md has no readable commit history`tCommit docs/STATE.md or run pk:doctor inside a git repository with history"
+        Want-NotContains 'top section(s):'
+
+        [IO.File]::WriteAllText((Join-Path $rootD4 'docs/STATE.md'), "# Tracker`n## 1. Summary Section`n- short`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD4 'docs/STATE.md') 90
+        Invoke-Doctor -Root $rootD4
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=90 guard=100 headroom=10; lines=4 guard=500 headroom=496; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Summary Section: 87 tok (97.2%, 3 lines), (preamble): 3 tok (2.8%, 1 line); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+
+        [IO.File]::WriteAllText((Join-Path $rootD4 'docs/STATE.md'), "# Tracker`n## 1. Summary Section`n- short`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD4 'docs/STATE.md') 100
+        Invoke-Doctor -Root $rootD4
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=100 guard=100 headroom=0; lines=4 guard=500 headroom=496; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Summary Section: 97 tok (97.5%, 3 lines), (preamble): 3 tok (2.5%, 1 line); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+
+        [IO.File]::WriteAllText((Join-Path $rootD4 'docs/STATE.md'), "# Tracker`n## 1. Summary Section`n- short`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD4 'docs/STATE.md') 105
+        Invoke-Doctor -Root $rootD4
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)`tdocs/STATE.md is over the guard: tokens 105 > 100; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): 1. Summary Section: 102 tok (97.6%, 3 lines), (preamble): 3 tok (2.4%, 1 line); commit history was unavailable for the staleness half`tNo archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval"
+        Report-Scenario 'D4 #935 Unavailable Git history across <90%, 90%, 100%, and >100%'
+
+        # D5 (#935): special/control chars U+000C & U+001B in headings, inline comments,
+        # unterminated EOF, preamble-only STATE.md, TSV+JSON escaping, and absent STATE.md.
+        Begin-Scenario
+        $rootD5 = New-HealthyKit 'd5' 'balanced'
+        Add-StateGuard $rootD5 'state-guard: lines=500 tokens=100 commits=25'
+        $stateD5Hdr = "## 1. Heading `"Quoted`" & Back\Slash`tTab`fForm$([char]0x1b)Esc <!-- ignore me -->`n"
+        $stateD5Pad = 366 - [System.Text.Encoding]::UTF8.GetByteCount($stateD5Hdr)
+        $stateD5 = $stateD5Hdr + ([string]::new('a', $stateD5Pad))
+        [IO.File]::WriteAllText((Join-Path $rootD5 'docs/STATE.md'), $stateD5, $utf8)
+
+        Invoke-Doctor -Root $rootD5
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=92 guard=100 headroom=8; lines=2 guard=500 headroom=498; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Heading `"Quoted`" & Back\Slash Tab Form Esc: 92 tok (100.0%, 2 lines); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+        Want-NotContains "`f"
+        Want-NotContains ([string][char]0x1b)
+        Want-NotContains 'ignore me'
+
+        Invoke-Doctor -Root $rootD5 -ExtraArgs @('-Json')
+        Want-Status 0
+        $pD5 = $script:OUT | ConvertFrom-Json -ErrorAction Stop
+        $rD5 = @($pD5.checks | Where-Object { $_.scope -eq 'state-freshness' })
+        Assert-Scenario ($rD5.Count -eq 1 -and $rD5[0].status -eq 'WARN(near guard)') 'D5 JSON status mismatch'
+        Assert-Scenario ($rD5[0].detail.Contains('1. Heading "Quoted" & Back\Slash Tab Form Esc: 92 tok (100.0%, 2 lines)') -and (-not $rD5[0].detail.Contains('ignore me')) -and (-not $rD5[0].detail.Contains("`f")) -and (-not $rD5[0].detail.Contains([string][char]0x1b))) 'D5 JSON special heading assertion mismatch'
+
+        # Embedded NUL byte in heading matches Bash U+0000 normalization, JSON validity,
+        # raw-byte accounting, and preserved UTF-8 characters.
+        $stateD5NulHdr = "## 1. Null$([char]0)Split $([char]0x2014) UTF8`n"
+        $stateD5NulPad = 366 - [System.Text.Encoding]::UTF8.GetByteCount($stateD5NulHdr)
+        $stateD5Nul = $stateD5NulHdr + ([string]::new('a', $stateD5NulPad))
+        [IO.File]::WriteAllText((Join-Path $rootD5 'docs/STATE.md'), $stateD5Nul, $utf8)
+
+        Invoke-Doctor -Root $rootD5
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=92 guard=100 headroom=8; lines=2 guard=500 headroom=498; commit staleness unverified (git history unavailable); 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Null Split $([char]0x2014) UTF8: 92 tok (100.0%, 2 lines); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+        Want-NotContains ([string][char]0)
+
+        Invoke-Doctor -Root $rootD5 -ExtraArgs @('-Json')
+        Want-Status 0
+        $pD5Nul = $script:OUT | ConvertFrom-Json -ErrorAction Stop
+        $rD5Nul = @($pD5Nul.checks | Where-Object { $_.scope -eq 'state-freshness' })
+        Assert-Scenario ($rD5Nul.Count -eq 1 -and $rD5Nul[0].status -eq 'WARN(near guard)' -and $rD5Nul[0].detail.Contains("top section(s): 1. Null Split $([char]0x2014) UTF8: 92 tok (100.0%, 2 lines)") -and (-not $rD5Nul[0].detail.Contains([string][char]0))) 'D5 JSON embedded NUL heading assertion mismatch'
+
+        [IO.File]::WriteAllText((Join-Path $rootD5 'docs/STATE.md'), "Unsectioned narrative text`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD5 'docs/STATE.md') 95
+        Invoke-Doctor -Root $rootD5
+        Want-Status 0
+        Want-Contains 'top section(s): (preamble): 95 tok (100.0%,'
+
+        Remove-Item -LiteralPath (Join-Path $rootD5 'docs/STATE.md') -Force
+        Invoke-Doctor -Root $rootD5
+        Want-Status 0
+        Want-Contains "state-freshness`tSKIP(no STATE.md)"
+        Report-Scenario 'D5 #935 Special-character headings, unterminated EOF, preamble-only, JSON escaping, and absent STATE.md'
+
+        # D6 (#935): read-only non-mutation across normal and -Json runs.
+        Begin-Scenario
+        $rootD6 = New-HealthyKit 'd6' 'balanced'
+        Add-StateGuard $rootD6 'state-guard: lines=500 tokens=100 commits=25'
+        [IO.File]::WriteAllText((Join-Path $rootD6 'docs/STATE.md'), "## 1. Summary`n", $utf8)
+        Pad-StateToTokens (Join-Path $rootD6 'docs/STATE.md') 95
+        Invoke-CommitFixture $rootD6 'd6 baseline'
+        $bStateD6 = (Get-FileHash -LiteralPath (Join-Path $rootD6 'docs/STATE.md') -Algorithm SHA256).Hash
+        $bProfD6  = (Get-FileHash -LiteralPath (Join-Path $rootD6 'PROMPTKIT.md') -Algorithm SHA256).Hash
+        Invoke-Doctor -Root $rootD6
+        Want-Status 0
+        Want-Contains 'WARN(near guard)'
+        Invoke-Doctor -Root $rootD6 -ExtraArgs @('-Json')
+        Want-Status 0
+        $aStateD6 = (Get-FileHash -LiteralPath (Join-Path $rootD6 'docs/STATE.md') -Algorithm SHA256).Hash
+        $aProfD6  = (Get-FileHash -LiteralPath (Join-Path $rootD6 'PROMPTKIT.md') -Algorithm SHA256).Hash
+        Assert-Scenario ($bStateD6 -eq $aStateD6 -and $bProfD6 -eq $aProfD6) 'D6 modified docs/STATE.md or PROMPTKIT.md'
+        Report-Scenario 'D6 #935 Read-only non-mutation across normal and -Json runs'
+
+        # D7 (#935): duplicate headings, deterministic tie-breaking (bytes DESC -> lines DESC
+        # -> appearance ASC), raw-byte reconciliation across >3 sections, and exact parity.
+        Begin-Scenario
+        $rootD7 = New-HealthyKit 'd7' 'balanced'
+        Add-StateGuard $rootD7 'state-guard: lines=500 tokens=100 commits=25'
+        $txtD7 = @(
+            '# Tracker',
+            '## 1. Duplicate Section',
+            '- l1 aaa',
+            '- l2 bbb',
+            '- pad ccccccccccccccccccccccccccccccccccccccccccccccc',
+            '## 1. Duplicate Section',
+            '- second duplicate line dddddddddddddddddddddddddd',
+            '- third eeeeeeeeeeee',
+            '## 2. Tie Alpha',
+            '- equal bytes test line 1111111111111111111111111111111111111111111',
+            '## 3. Tie Beta!',
+            '- equal bytes test line 2222222222222222222222222222222222222222222'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootD7 'docs/STATE.md'), $txtD7 + "`n", $utf8)
+        $bytesD7 = [int64](Get-Item -LiteralPath (Join-Path $rootD7 'docs/STATE.md')).Length
+        Assert-Scenario ($bytesD7 -eq 370) "D7 fixture bytes=$bytesD7, expected 370 (10+96+96+84+84)"
+        Invoke-CommitFixture $rootD7 'd7 ties and duplicates'
+        Invoke-Doctor -Root $rootD7
+        Want-Status 0
+        Want-Contains "state-freshness`tWARN(near guard)`tnear guard: tokens=93 guard=100 headroom=7; lines=12 guard=500 headroom=488; 0 commits since docs/STATE.md last changed; 0 archivable entry(ies) in 0 contiguous block(s); top section(s): 1. Duplicate Section: 24 tok (25.9%, 4 lines), 1. Duplicate Section: 24 tok (25.9%, 3 lines), 2. Tie Alpha: 21 tok (22.7%, 2 lines); run pk:checkpoint before the guard is exceeded`tNo archivable entries remain. Monitor guard headroom; run pk:checkpoint if completed work appears (bounded Section 1 compaction in workflows/checkpoint.md Phase 4 Step 0 applies only if over-guard irreducible bloat occurs and requires explicit human approval; advisory; only STALE on this row blocks release closeout)"
+        Want-NotContains '3. Tie Beta!'
+        Report-Scenario 'D7 #935 Duplicate headings, deterministic tie-breaking, raw-byte reconciliation, and exact parity'
+
+        # D8 (#935): CommonMark 0-3 space fence indentation vs 4-space/tab indented code,
+        # and comment-only headings masking hidden comments as (untitled).
+        Begin-Scenario
+        $rootD8 = New-HealthyKit 'd8' 'balanced'
+        Add-StateGuard $rootD8 'state-guard: lines=500 tokens=100 commits=25'
+        $txtD8 = @(
+            '# Tracker',
+            '## A - Indented Code',
+            '    ~~~',
+            "`t``````",
+            '## B - After Indented Code',
+            '- bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            '- b2',
+            '## C - Real 3-Space Fence',
+            '   ~~~',
+            '## 97. Fake Three Space Fenced',
+            '    ~~~',
+            '## 96. Fake Still Inside Fence',
+            '   ~~~',
+            '## <!-- hidden secret -->',
+            '- cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+            '- cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+        ) -join "`n"
+        [IO.File]::WriteAllText((Join-Path $rootD8 'docs/STATE.md'), $txtD8 + "`n", $utf8)
+        $bytesD8 = [int64](Get-Item -LiteralPath (Join-Path $rootD8 'docs/STATE.md')).Length
+        Assert-Scenario ($bytesD8 -eq 447) "D8 fixture bytes=$bytesD8, expected 447"
+        Invoke-CommitFixture $rootD8 'd8 fence indent and comment heading'
+
+        Invoke-Doctor -Root $rootD8
+        Want-Status 1
+        Want-Contains "state-freshness`tSTALE(bloat: irreducible)`tdocs/STATE.md is over the guard: tokens 112 > 100 (16 lines / 112 tok; 0 commits since its last update; 0 archivable entry(ies) in 0 contiguous block(s) under the checkpoint rollover contract; top section(s): (untitled): 52 tok (46.5%, 3 lines), C - Real 3-Space Fence: 28 tok (24.6%, 6 lines), B - After Indented Code: 21 tok (19.0%, 3 lines))`tNo archivable entries remain: run the bounded Section 1 compaction path in workflows/checkpoint.md Phase 4 Step 0 (condense narrative prose or move superseded history to docs/STATE-ARCHIVE.md) with explicit human approval"
+        Want-NotContains '97. Fake Three Space Fenced'
+        Want-NotContains '96. Fake Still Inside Fence'
+        Want-NotContains 'hidden'
+        Want-NotContains 'secret'
+
+        Invoke-Doctor -Root $rootD8 -ExtraArgs @('-Json')
+        Want-Status 1
+        $pD8 = $script:OUT | ConvertFrom-Json -ErrorAction Stop
+        $rD8 = @($pD8.checks | Where-Object { $_.scope -eq 'state-freshness' })
+        Assert-Scenario ($rD8.Count -eq 1 -and $rD8[0].status -eq 'STALE(bloat: irreducible)' -and $rD8[0].detail.Contains('top section(s): (untitled): 52 tok (46.5%, 3 lines), C - Real 3-Space Fence: 28 tok (24.6%, 6 lines), B - After Indented Code: 21 tok (19.0%, 3 lines)') -and (-not $rD8[0].detail.Contains('hidden')) -and (-not $rD8[0].detail.Contains('secret'))) 'D8 JSON assertion mismatch'
+        Report-Scenario 'D8 #935 Fence indentation boundaries (0-3 spaces vs 4-space/tab) and comment-only headings (untitled)'
     }
 
 } finally {
