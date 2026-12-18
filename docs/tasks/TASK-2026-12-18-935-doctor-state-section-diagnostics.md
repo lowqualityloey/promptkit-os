@@ -54,12 +54,12 @@
 - **Host Timer Capability**: `Live host timing and forced termination are unavailable inside the kit; commands use host harness timeouts.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-18 00:56 UTC`
-- **Current Actor**: `Antigravity (awaiting maintainer review)`
-- **Next Action**: `Present #935 exact diff, dual-shell test results, compatibility evidence, and skips to @lowqualityloey before commit/push/PR`
+- **Current Actor**: `Maintainer @lowqualityloey (merged); Antigravity (post-merge reconciliation)`
+- **Next Action**: `None — PR #940 merged at 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3, Issue #935 closed completed, and post-merge main CI succeeded.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -67,6 +67,7 @@
 | `N/A` | `planned` | `2026-12-18 00:56 UTC` | `Antigravity` | `Created after @lowqualityloey authorized bounded #935 diagnostics implementation from origin/main 8a642a1` | `origin/main @ 8a642a1c55fedd7e7d22afe4ca6704cb2c020fd8; issue #935 comment 7804234307` |
 | `planned` | `in_progress` | `2026-12-18 00:56 UTC` | `Antigravity` | `Implemented paired section-level STATE.md size diagnostics in scripts/check-doctor.{sh,ps1} and D1-D7 regression tests` | `scripts/check-doctor.{sh,ps1}; scripts/tests/run-doctor-tests.{sh,ps1}` |
 | `in_progress` | `awaiting_review` | `2026-12-18 08:06 UTC` | `Antigravity` | `Applied final U+0000 NUL normalization parity fix across Bash/PowerShell and D5 regression coverage, re-ran full dual-shell verification gates cleanly, and prepared PR against main` | `Local Bash doctor 146/0/0; local PowerShell doctor -SingleProcess 135/0/12 (R24 & D1-D8 PASS); dual-shell behavioral & validation gates PASS` |
+| `awaiting_review` | `completed` | `2026-12-18 08:35 UTC` | `@lowqualityloey / Antigravity` | `PR #940 merged via --merge on maintainer authorization and Issue #935 closed as completed` | `Merge SHA 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3; PR #940 head 67a283c2b29b491bf4a012569bfc39bf80ca425b; Issue #935 CLOSED (COMPLETED) comment 7835075568` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -75,21 +76,21 @@
   - `scripts/tests/run-doctor-tests.sh` - `add D1-D8 #935 regression scenarios`
   - `scripts/tests/run-doctor-tests.ps1` - `exact PowerShell parity mirror for D1-D8`
   - `CHANGELOG.md` - `[Unreleased] Added entry documenting #935`
-  - `docs/tasks/TASK-2026-12-18-935-doctor-state-section-diagnostics.md` - `this Level 2 Task Record (untracked)`
+  - `docs/tasks/TASK-2026-12-18-935-doctor-state-section-diagnostics.md` - `this Level 2 Task Record (post-merge reconciliation staged cleanly for reviewed delivery)`
 - **Scope Change Records**: `None`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
-- **Verification Evidence**: `Local Bash run-doctor-tests.sh 146/0/0 (WSL Ubuntu LF clone); local PowerShell run-doctor-tests.ps1 -SingleProcess 135/0/12 (D1-D8, K1-K12, and R24 PASS; 12 Windows unprivileged symlink/ACL platform skips; earlier parallel-sharded run had 1 pre-existing R24 timing miss at 16.897s > 15s with -Shard 4 rerun 28/0/0 PASS); shellcheck -S warning PASS; PowerShell AST ParseFile 0 errors; run-behavioral-contract-tests.{sh,ps1} (1253/0 Bash, 1252/0 pwsh); validate-references.{sh,ps1} --strict; validate-workflow-invocation.{sh,ps1}; check-math-labels.{sh,ps1}; strict measure-tokens.{sh,ps1}; measure-ceremony-overhead.{sh,ps1}; validate-execution-control.{sh,ps1} --strict (RECORDS=135); git diff --check PASS; substantive check-changelog-entry.sh run against non-empty origin/main...HEAD pre-push.`
-- **CI Evidence**: `N/A (stopped before commit, push, and PR creation; neither Linux nor Windows CI has run yet)`
-- **Review Evidence**: `Pending maintainer review`
-- **Commit Evidence**: `N/A before commit; stopped prior to commit per maintainer instruction`
-- **Pull Request Evidence**: `N/A (stopped before PR creation)`
-- **Release Evidence**: `N/A`
-- **Blocker and Resume Condition**: `None — awaiting maintainer review of local #935 diff and verification results`
-- **Completion State**: `awaiting_review`
-- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass`
-- **Changed-File Summary**: `Five modified tracked files plus one new untracked Level 2 Task Record (six files total), confined to #935 read-only pk:doctor diagnostics, dual-shell regression tests, CHANGELOG.md, and Task Record traceability.`
+- **Verification Evidence**: `Local Bash run-doctor-tests.sh 146/0/0 (WSL Ubuntu LF clone); local PowerShell run-doctor-tests.ps1 -SingleProcess 135/0/12 (D1-D8, K1-K12, and R24 PASS; 12 Windows unprivileged symlink/ACL platform skips; earlier parallel-sharded run had 1 pre-existing R24 timing miss at 16.897s > 15s with -Shard 4 rerun 28/0/0 PASS); shellcheck -S warning PASS; PowerShell AST ParseFile 0 errors; run-behavioral-contract-tests.{sh,ps1} (1253/0 Bash, 1252/0 pwsh); validate-references.{sh,ps1} --strict; validate-workflow-invocation.{sh,ps1}; check-math-labels.{sh,ps1}; strict measure-tokens.{sh,ps1}; measure-ceremony-overhead.{sh,ps1}; validate-execution-control.{sh,ps1} --strict (RECORDS=135); git diff --check PASS; substantive check-changelog-entry.{sh,ps1} PASS.`
+- **CI Evidence**: `Exact-head PR #940 CI run 50254428968 PASSED 12/12 (0 skipped jobs; Linux Bash doctor 146/0/0; Windows PowerShell doctor 146/0/1 with D1-D8, R24, and all 11 symlink tests passing and sole P20 ACL platform skip; substantive CHANGELOG_GATE|PASS in both shells). Post-merge main push CI run 50257464114 on 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3 completed success (4 passed, 8 code shards skipped per push classification).`
+- **Review Evidence**: `Maintainer @lowqualityloey approved merge via --merge after full source and exact-head CI verification; 0 unresolved PR review threads.`
+- **Commit Evidence**: `PR commit: 67a283c2b29b491bf4a012569bfc39bf80ca425b (feat/935-doctor-state-section-diagnostics); Merge commit on main: 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3 (parents 8a642a1c55fedd7e7d22afe4ca6704cb2c020fd8 and 67a283c2b29b491bf4a012569bfc39bf80ca425b).`
+- **Pull Request Evidence**: `PR #940 (https://github.com/lowqualityloey/promptkit-os/pull/940), MERGED via --merge at 2026-12-18T08:30:46Z, feature branch deleted locally and remotely; Issue #935 CLOSED (COMPLETED) at 2026-12-18T08:30:47Z (https://github.com/lowqualityloey/promptkit-os/issues/935#issuecomment-7835075568).`
+- **Release Evidence**: `Not applicable — PR #940 completed ahead of #936 and any future release.`
+- **Blocker and Resume Condition**: `None`
+- **Completion State**: `completed`
+- **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass (PR #940 merged at 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3; Issue #935 closed completed).`
+- **Changed-File Summary**: `Five modified tracked files plus one new Level 2 Task Record (six files total) merged in PR #940; post-merge Task Record reconciliation isolated cleanly on working tree.`
 - **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `Pending maintainer review and authorization`
+- **Completion Decision and Timestamp**: `Completed with merge evidence; @lowqualityloey / Antigravity; 2026-12-18 08:35 UTC (PR #940 merged at 18a7a82554db3c67dd5d1d867817e2cc0d9edfa3; Issue #935 closed completed)`
 
 Transition rows use the canonical edges from the full template; the last row matches Execution State.
