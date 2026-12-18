@@ -660,6 +660,221 @@ try {
   assert.equal(linuxRel.root, path.resolve('/tmp/workspace', '.'));
   console.log('PASS|issue-924 root-resolution, relative-path guard, and INIT_CWD diagnostic unit matrix');
 
+  // Issue #936: recognized WSL UNC parsing, raw-input & traversal safety, relative positional-root
+  // boundary, resolved PKG.version preservation, generic fallback, and stub shell round-trip.
+  for (const [rawWsl, exp] of [
+    ['\\\\wsl.localhost\\Ubuntu\\workspaces\\u\\app', { distro: 'Ubuntu', linuxPath: '/workspaces/u/app' }],
+    ['\\\\WSL.LOCALHOST\\Ubuntu-22.04\\srv\\My App\\', { distro: 'Ubuntu-22.04', linuxPath: '/srv/My App' }],
+    ['\\\\wsl$\\Debian\\var\\repo', { distro: 'Debian', linuxPath: '/var/repo' }],
+    ['//wsl.localhost/Ubuntu/workspaces/u/proj', { distro: 'Ubuntu', linuxPath: '/workspaces/u/proj' }],
+    ['//wsl$/kali-linux/workspaces/kali/code/', { distro: 'kali-linux', linuxPath: '/workspaces/kali/code' }],
+    ['\\\\wsl.localhost\\Ubuntu/mixed\\slashes/proj', { distro: 'Ubuntu', linuxPath: '/mixed/slashes/proj' }],
+  ]) {
+    assert.deepEqual(courierMod.parseWslUncPath(rawWsl), exp, `expected WSL UNC parse for ${rawWsl}`);
+  }
+  for (const badOrNonWsl of [
+    '',
+    null,
+    undefined,
+    'C:\\Users\\dev\\proj',
+    '\\\\fileserver\\team\\proj',
+    '//server/share/proj',
+    '\\\\wsl.localhost.evil.com\\Ubuntu\\home\\u\\proj',
+    '\\\\wsl.localhost\\Ubuntu',
+    '\\\\wsl.localhost\\Ubuntu\\',
+    '//wsl$/Debian/',
+    '\\\\wsl.localhost\\..\\proj',
+    '\\\\wsl.localhost\\.\\proj',
+    '\\\\wsl.localhost\\Ubuntu\\home\\dev\\..\\app',
+    '\\\\wsl.localhost\\Ubuntu\\..\\..\\project',
+    '\\\\wsl.localhost\\Ubuntu\\.\\app',
+    '\\\\wsl.localhost\\Ubuntu\\\\app',
+    ' \\\\wsl.localhost\\Ubuntu\\home\\u\\app',
+    '\\\\wsl.localhost\\Ubuntu\\home\\u\\app\n',
+    '\\\\wsl.localhost\\Ubuntu\\home\\u\\app\r\n',
+    '\\\\wsl.localhost\\Ubuntu\x1b[31m\\home\\u\\app',
+    '\\\\wsl.localhost\\Ubuntu\x00\\home\\u\\app',
+    '\\\\wsl.localhost\\Ubuntu\\home\\u\\bad\tname',
+  ]) {
+    assert.equal(courierMod.parseWslUncPath(badOrNonWsl), null, `must fall back cleanly for ${JSON.stringify(badOrNonWsl)}`);
+  }
+
+  // Context 1 (#924): INIT_CWD unc_dir produces concrete distro + POSIX path command with resolved version and flags,
+  // and retains explicit INIT_CWD target in Option 2 only when no positional argument was supplied.
+  assert.match(resUncDiag.message, /For a WSL2\/Linux share \(distro 'Ubuntu', recommended\), run inside WSL via native WSL\/Linux Node\.js & npm: npx promptkit-os@9\.8\.7 --update --balanced \/home\/u\/app/);
+  assert.match(resUncDiag.message, /2\) Or pass an explicit fully qualified project root \([^\n]+\): npx promptkit-os@9\.8\.7 --update --balanced \\\\wsl\.localhost\\Ubuntu\\home\\u\\app/);
+  assert.match(resUncDiag.message, /3\) Or target a local directory path: npx promptkit-os@9\.8\.7 --update --balanced C:\\path\\to\\project/);
+  assert.doesNotMatch(resUncDiag.message, /<wsl-linux-project-path>/);
+
+  // Raw trailing newline / leading space in INIT_CWD must fall back cleanly even though classifyInitCwd trims .raw.
+  for (const dirtyInitCwd of [
+    '\\\\wsl.localhost\\Ubuntu\\home\\u\\app\n',
+    '  \\\\wsl.localhost\\Ubuntu\\home\\u\\app',
+    '\\\\wsl.localhost\\Ubuntu\\home\\dev\\..\\app',
+    '\\\\wsl.localhost\\Ubuntu\\',
+    '\\\\fileserver\\team\\proj',
+  ]) {
+    const fallbackRes = courierMod.resolveProjectRoot(['--update', '--balanced'], {
+      platform: 'win32',
+      cwd: 'C:\\Windows',
+      env: { SystemRoot: 'C:\\WINDOWS', INIT_CWD: dirtyInitCwd },
+      statSync: uncDirStat,
+      version: '2.12.2',
+      modeFlags: ['--update'],
+      forwardedFlags: ['--balanced'],
+    });
+    assert.equal(fallbackRes.ok, false);
+    assert.match(fallbackRes.message, /npx promptkit-os@2\.12\.2 --update --balanced '<wsl-linux-project-path>'/, `expected generic fallback for ${JSON.stringify(dirtyInitCwd)}`);
+  }
+
+  // Explicit no-positional vs. ambiguous explicit positional roots (empty string, relative, drive-relative, leading-whitespace)
+  // under %SystemRoot% with unc_dir INIT_CWD: only true implicit invocation may emit concrete INIT_CWD targets.
+  const ambInitCwd = '//wsl$/Ubuntu/workspaces/dev';
+  const ambEnv = { SystemRoot: 'C:\\WINDOWS', WINDIR: 'C:\\WINDOWS', INIT_CWD: ambInitCwd };
+  const implicitOkDiag = courierMod.resolveProjectRoot(['--force'], {
+    platform: 'win32',
+    cwd: 'C:\\Windows',
+    env: ambEnv,
+    statSync: uncDirStat,
+    version: '2.12.2',
+    modeFlags: ['--force'],
+    forwardedFlags: [],
+  });
+  assert.equal(implicitOkDiag.ok, false);
+  assert.equal(implicitOkDiag.reason, 'implicit_system_root');
+  assert.deepEqual(implicitOkDiag.message.match(/npx [^\n]+/g), [
+    'npx promptkit-os@2.12.2 --force /workspaces/dev',
+    "npx promptkit-os@2.12.2 --force '//wsl$/Ubuntu/workspaces/dev'",
+    'npx promptkit-os@2.12.2 --force C:\\path\\to\\project',
+  ]);
+
+  for (const relPos of [
+    '',
+    'my-project',
+    'C:sub',
+    '.',
+    './sub',
+    ' C:\\Users\\dev\\proj',
+    ' \\\\wsl.localhost\\Ubuntu\\home\\dev\\app',
+  ]) {
+    const relAmb = courierMod.resolveProjectRoot(['--force', relPos], {
+      platform: 'win32',
+      cwd: 'C:\\Windows',
+      env: ambEnv,
+      statSync: uncDirStat,
+      version: '2.12.2',
+      modeFlags: ['--force'],
+      forwardedFlags: [],
+    });
+    assert.equal(relAmb.ok, false);
+    assert.equal(relAmb.reason, 'relative_under_system_root', `positional ${JSON.stringify(relPos)} must fail as relative_under_system_root`);
+    assert.ok(relAmb.message.includes(`refusing to resolve relative or drive-relative path '${relPos}'`), `positional ${JSON.stringify(relPos)} must report explicit refusal`);
+    const emittedCmds = relAmb.message.match(/npx [^\n]+/g);
+    assert.deepEqual(emittedCmds, [
+      "npx promptkit-os@2.12.2 --force '<wsl-linux-project-path>'",
+      'npx promptkit-os@2.12.2 --force \\\\server\\share\\project',
+      'npx promptkit-os@2.12.2 --force C:\\path\\to\\project',
+    ], `ambiguous explicit positional ${JSON.stringify(relPos)} must emit generic placeholders in all recovery options`);
+    for (const cmdLine of emittedCmds) {
+      assert.ok(!cmdLine.includes('/workspaces/dev'), `command '${cmdLine}' must not suggest INIT_CWD POSIX path alone`);
+      assert.ok(!cmdLine.includes(ambInitCwd), `command '${cmdLine}' must not suggest INIT_CWD UNC path alone`);
+    }
+  }
+
+  // Context 2 (#925 PREFLIGHT_FAILED): formatPreflightFailure uses explicit UNC target & preserves resolved version/flags,
+  // while falling back conservatively when rawTargetInput has traversal even if root was normalized.
+  const pfMsgConcrete = courierMod.formatPreflightFailure({
+    version: '2.12.2',
+    modeFlags: ['--update'],
+    forwardedFlags: ['--balanced', '--host=claude'],
+    root: '\\\\wsl$\\Debian\\tmp\\My App',
+    rawTargetInput: '//wsl$/Debian/tmp/My App',
+    detail: 'SecurityError: File is not digitally signed.',
+    policyRejected: true,
+  });
+  assert.match(pfMsgConcrete, /For WSL distro 'Debian', run inside WSL via native WSL\/Linux Node\.js & npm \(not Windows node\.exe inside Git Bash\/WSL\): npx promptkit-os@2\.12\.2 --update --balanced --host=claude '\/tmp\/My App'/);
+  assert.doesNotMatch(pfMsgConcrete, /<wsl-linux-project-path>/);
+
+  const pfMsgTraversalFallback = courierMod.formatPreflightFailure({
+    version: '2.12.2',
+    modeFlags: ['--force'],
+    forwardedFlags: ['--lite'],
+    root: '\\\\wsl.localhost\\Ubuntu\\home\\app',
+    rawTargetInput: '\\\\wsl.localhost\\Ubuntu\\home\\dev\\..\\app',
+    detail: 'SecurityError',
+    policyRejected: true,
+  });
+  assert.match(pfMsgTraversalFallback, /npx promptkit-os@2\.12\.2 --force --lite '<wsl-linux-project-path>'/);
+
+  const pfMsgNonWslFallback = courierMod.formatPreflightFailure({
+    version: '2.12.2',
+    modeFlags: ['--update'],
+    forwardedFlags: ['--balanced'],
+    root: '\\\\fileserver\\team\\proj',
+    rawTargetInput: '\\\\fileserver\\team\\proj',
+    detail: 'SecurityError',
+    policyRejected: true,
+  });
+  assert.match(pfMsgNonWslFallback, /npx promptkit-os@2\.12\.2 --update --balanced '<wsl-linux-project-path>'/);
+
+  // Disposable argument-capturing stub round-trip test (verifies literal POSIX shell execution
+  // of generated recovery commands without invoking the real courier).
+  const stubBinDir = path.join(work, 'wsl-stub-bin');
+  fs.mkdirSync(stubBinDir, { recursive: true });
+  const capturedArgvFile = path.join(work, 'wsl-captured-argv.txt');
+  const stubNpxPath = path.join(stubBinDir, 'npx');
+  fs.writeFileSync(
+    stubNpxPath,
+    `#!/usr/bin/env sh\n: > "${capturedArgvFile.replace(/\\/g, '/')}"\nfor a in "$@"; do printf '%s\\n' "$a" >> "${capturedArgvFile.replace(/\\/g, '/')}"; done\n`,
+    'utf8'
+  );
+  fs.chmodSync(stubNpxPath, 0o755);
+
+  const specialSegment = "My O'App \"quoted\" $(echo PWNED) `id`; & $HOME café —";
+  const uncSpecial924 = `\\\\wsl.localhost\\Ubuntu\\workspaces\\dev\\${specialSegment}`;
+  const expectedPosixSpecial = `/workspaces/dev/${specialSegment}`;
+  const res924Special = courierMod.resolveProjectRoot(['--update', '--balanced'], {
+    platform: 'win32',
+    cwd: 'C:\\Windows',
+    env: { SystemRoot: 'C:\\WINDOWS', INIT_CWD: uncSpecial924 },
+    statSync: uncDirStat,
+    version: '2.12.2',
+    modeFlags: ['--update'],
+    forwardedFlags: ['--balanced'],
+  });
+  const m924 = res924Special.message.match(/native WSL\/Linux Node\.js & npm: (npx [^\n]+)/);
+  assert.ok(m924, `expected extracted command in #924 diagnostic: ${res924Special.message}`);
+
+  const pf925Special = courierMod.formatPreflightFailure({
+    version: '2.12.2',
+    modeFlags: ['--force'],
+    forwardedFlags: ['--lite', '--host=claude'],
+    root: uncSpecial924,
+    rawTargetInput: uncSpecial924,
+    detail: 'SecurityError',
+    policyRejected: true,
+  });
+  const m925 = pf925Special.match(/\(not Windows node\.exe inside Git Bash\/WSL\): (npx [^\n]+)/);
+  assert.ok(m925, `expected extracted command in #925 diagnostic: ${pf925Special}`);
+
+  const stubEnv = {
+    ...process.env,
+    PATH: `${stubBinDir}${path.delimiter}${process.env.PATH || ''}`,
+    HOME: '/SHOULD_NOT_EXPAND',
+    MSYS_NO_PATHCONV: '1',
+    MSYS2_ARG_CONV_EXCL: '*',
+  };
+  for (const [label, cmd, expectedArgs] of [
+    ['924-stub-roundtrip', m924[1], ['promptkit-os@2.12.2', '--update', '--balanced', expectedPosixSpecial]],
+    ['925-stub-roundtrip', m925[1], ['promptkit-os@2.12.2', '--force', '--lite', '--host=claude', expectedPosixSpecial]],
+  ]) {
+    const shRun = spawnSync('sh', ['-c', cmd], { env: stubEnv, encoding: 'utf8' });
+    assert.equal(shRun.status, 0, `${label} failed: ${shRun.stderr}`);
+    const actualArgs = fs.readFileSync(capturedArgvFile, 'utf8').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+    assert.deepEqual(actualArgs, expectedArgs, `${label} literal argv mismatch`);
+  }
+  console.log('PASS|issue-936 WSL UNC parsing, conservative fallback, version/flag preservation, and stub round-trip matrix');
+
   // Subprocess checks confirming --help and relative project paths work cleanly with zero regressions.
   run('help-flag-unaffected', good, { args: ['--help'], omitRoot: true, skipProjectSetup: true, skipProjectChecks: true, exit: 0, fetch: false, install: false, stdoutMessage: /promptkit-os <version>[\s\S]*Usage:/ });
   const relParent = path.join(work, 'projects', 'rel-parent');
@@ -686,7 +901,8 @@ try {
       let hasWslUnc = false;
       try { hasWslUnc = fs.statSync(existingUncProbeDir).isDirectory(); } catch (_) { hasWslUnc = false; }
       if (hasWslUnc) {
-        run('win32-systemroot-unc-init-cwd-diagnostic', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /consistent with cmd\.exe's UNC working-directory fallback[\s\S]*never adopted automatically/ });
+        run('win32-systemroot-unc-init-cwd-diagnostic', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /consistent with cmd\.exe's UNC working-directory fallback[\s\S]*never adopted automatically[\s\S]*distro 'Ubuntu'[\s\S]*npx promptkit-os@9\.8\.7 --update --balanced \/tmp/ });
+        run('win32-systemroot-unc-init-cwd-ambiguous-positional', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--force'], positionalArg: 'my-project', initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /npx promptkit-os@9\.8\.7 --force '<wsl-linux-project-path>'[\s\S]*npx promptkit-os@9\.8\.7 --force \\\\server\\share\\project[\s\S]*npx promptkit-os@9\.8\.7 --force C:\\path\\to\\project/ });
       }
     }
   }
