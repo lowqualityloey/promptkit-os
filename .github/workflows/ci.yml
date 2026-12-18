@@ -16,15 +16,25 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Lane selection, computed by the `changes` job.
+# Lane selection, computed by the `changes` job via scripts/classify-ci-changes.sh.
 #
-#   docs  - every changed path is documentation or benchmark run output
-#   full  - anything else, and every scheduled or dispatched run
+#   docs  - documentation and benchmark data/runs (with targeted governance checks
+#           inside linux-docs/windows-docs when docs/tasks/**, docs/STATE.md, or
+#           docs/releases/*.json change)
+#   full  - runtime, workflows, templates, protocols, tests, PROMPTKIT.md, and
+#           every scheduled, workflow_dispatch, or zero-base push run
 #
-# pull_request runs the lane the diff asks for. push to main runs the slim docs
-# lane only: the tree was already validated by the PR, and the nightly schedule
-# runs the full suite on main. Anything not positively recognised as docs takes
-# the full lane.
+# Live release-manifest validation (validate-release-manifest) runs in both
+# linux-docs and windows-docs whenever release_manifest_present=true (at least
+# one docs/releases/*.json file exists), independently of lane and event, so
+# README.md/STATE.md/owner drift and mixed code+manifest PRs never bypass it.
+# docs/releases/*.json is optional: cleanly deleting the final .json manifest
+# sets gov_release_manifest=true and release_manifest_present=false so fixture
+# tests run and live manifest validation is skipped cleanly.
+#
+# pull_request runs the lane the diff asks for. push runs docs + any triggered
+# targeted governance gates using BEFORE_SHA as baseline. Anything not
+# positively recognised as docs takes the full lane.
 jobs:
   changes:
     name: Change Classification
@@ -32,6 +42,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       lane: ${{ steps.classify.outputs.lane }}
+      gov_exec_control: ${{ steps.classify.outputs.gov_exec_control }}
+      gov_state: ${{ steps.classify.outputs.gov_state }}
+      gov_release_manifest: ${{ steps.classify.outputs.gov_release_manifest }}
+      release_manifest_present: ${{ steps.classify.outputs.release_manifest_present }}
+      auth_baseline: ${{ steps.classify.outputs.auth_baseline }}
+      baseline_mode: ${{ steps.classify.outputs.baseline_mode }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -48,57 +64,36 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          case "$EVENT_NAME" in
-            pull_request)
-              base="$BASE_SHA"
-              head="$HEAD_SHA"
-              ;;
-            push)
-              base="$BEFORE_SHA"
-              head="$HEAD_SHA"
-              ;;
-            schedule|workflow_dispatch)
-              echo "lane=full" >> "$GITHUB_OUTPUT"
-              echo "Scheduled or manual run: full lane."
-              exit 0
-              ;;
-            *)
-              echo "::error::Unrecognised event '$EVENT_NAME'; refusing to guess a lane."
-              exit 1
-              ;;
+          cls_out=$(bash scripts/classify-ci-changes.sh --root . --event "$EVENT_NAME" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT")
+          printf '%s\n' "$cls_out"
+          kv() { printf '%s\n' "$cls_out" | awk -F= -v k="$1" '$1==k{print substr($0, length(k)+2); exit}'; }
+          lane_val=$(kv lane)
+          exec_val=$(kv gov_exec_control)
+          state_val=$(kv gov_state)
+          manifest_val=$(kv gov_release_manifest)
+          present_val=$(kv release_manifest_present)
+          mode=$(kv baseline_mode)
+          base=$(kv auth_baseline)
+          case "$lane_val" in docs|full) ;; *) echo "::error::Invalid classifier lane '$lane_val'."; exit 1 ;; esac
+          for b in "$exec_val" "$state_val" "$manifest_val" "$present_val"; do
+            case "$b" in true|false) ;; *) echo "::error::Invalid classifier boolean output '$b'."; exit 1 ;; esac
+          done
+          case "$mode" in
+            exact) [ -n "$base" ] || { echo "::error::Classifier emitted baseline_mode=exact with empty auth_baseline."; exit 1; } ;;
+            fallback) ;;
+            *) echo "::error::Invalid classifier baseline_mode '$mode'."; exit 1 ;;
           esac
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            echo "lane=full" >> "$GITHUB_OUTPUT"
-            echo "No usable base revision; defaulting to the full lane."
-            exit 0
+          if [ "$mode" = "fallback" ]; then
+            if [ -n "$base" ]; then
+              echo "::notice::Authorization fallback mode active (parent fallback: HEAD~1=$base); differential authorization covers the latest commit only."
+            else
+              echo "::notice::Authorization fallback mode active (structural-only fallback: no parent commit available); running strict structural checks without differential authorization verification."
+            fi
           fi
-          changed="$(git diff --name-only --no-renames "$base" "$head")"
-          if [ -z "$changed" ]; then
-            echo "::error::Empty diff between $base and $head; refusing to guess a lane."
-            exit 1
-          fi
-          lane=docs
-          while IFS= read -r path; do
-            case "$path" in
-              templates/*|workflows/*|protocols/*|examples/*|package/*|.github/*)
-                lane=full
-                break
-                ;;
-              *.md) continue ;;
-              docs/*) continue ;;
-              benchmarks/runs/*) continue ;;
-              benchmarks/*.tsv|benchmarks/*.diff|benchmarks/*.txt|benchmarks/*.json|benchmarks/*.log) continue ;;
-            esac
-            lane=full
-            break
-          done <<< "$changed"
-          echo "lane=$lane" >> "$GITHUB_OUTPUT"
-          echo "Changed paths:"
-          printf '%s\n' "$changed"
-          echo "Lane: $lane"
 
   linux-docs:
     name: Linux Docs & Contracts
+    needs: [changes]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -199,6 +194,99 @@ jobs:
           git rev-parse --verify --quiet origin/main
           bash scripts/check-changelog-entry.sh
 
+      - name: Run Targeted Execution-Control Governance Gate (Bash)
+        id: gov_exec
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_exec_control == 'true'
+        env:
+          AUTHORIZATION_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
+        run: |
+          set -euo pipefail
+          if [ "$BASELINE_MODE" = "fallback" ]; then
+            if [ -n "$AUTHORIZATION_BASELINE" ]; then
+              echo "::notice::Execution-control check running with parent fallback baseline ($AUTHORIZATION_BASELINE): differential authorization covers latest commit only."
+            else
+              echo "::notice::Execution-control check running in structural-only fallback mode: no differential authorization verification performed."
+            fi
+          fi
+          if [ -n "$AUTHORIZATION_BASELINE" ]; then
+            bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline "$AUTHORIZATION_BASELINE"
+          else
+            bash scripts/validate-execution-control.sh --root . --strict
+          fi
+          bash scripts/tests/run-execution-control-fixtures.sh
+          bash scripts/tests/run-authorization-evidence-fixtures.sh
+          bash scripts/tests/run-execution-control-properties.sh
+
+      - name: Run Targeted State Governance Gate (Bash)
+        id: gov_state
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_state == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/tests/run-projection-parity-tests.sh
+          bash scripts/tests/run-doctor-tests.sh
+
+      - name: Run Targeted Release-Manifest Governance Gate (Bash)
+        id: gov_manifest
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_release_manifest == 'true'
+        run: bash scripts/tests/run-release-manifest-tests.sh
+
+      - name: Validate Live Release Manifest (Bash)
+        id: live_manifest
+        if: needs.changes.outputs.release_manifest_present == 'true'
+        run: bash scripts/validate-release-manifest.sh --root .
+
+      - name: Assert Required Targeted Governance Gates Executed (Bash)
+        if: always()
+        env:
+          LANE: ${{ needs.changes.outputs.lane }}
+          EVENT_NAME: ${{ github.event_name }}
+          GOV_EXEC: ${{ needs.changes.outputs.gov_exec_control }}
+          GOV_STATE: ${{ needs.changes.outputs.gov_state }}
+          GOV_MANIFEST: ${{ needs.changes.outputs.gov_release_manifest }}
+          MANIFEST_PRESENT: ${{ needs.changes.outputs.release_manifest_present }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
+          AUTH_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          OUT_EXEC: ${{ steps.gov_exec.outcome }}
+          OUT_STATE: ${{ steps.gov_state.outcome }}
+          OUT_MANIFEST: ${{ steps.gov_manifest.outcome }}
+          OUT_LIVE_MANIFEST: ${{ steps.live_manifest.outcome }}
+        run: |
+          set -euo pipefail
+          case "${LANE:-}" in docs|full) ;; *) echo "::error::Invalid or missing lane '${LANE:-}'."; exit 1 ;; esac
+          case "${GOV_EXEC:-}" in true|false) ;; *) echo "::error::Invalid or missing gov_exec_control '${GOV_EXEC:-}'."; exit 1 ;; esac
+          case "${GOV_STATE:-}" in true|false) ;; *) echo "::error::Invalid or missing gov_state '${GOV_STATE:-}'."; exit 1 ;; esac
+          case "${GOV_MANIFEST:-}" in true|false) ;; *) echo "::error::Invalid or missing gov_release_manifest '${GOV_MANIFEST:-}'."; exit 1 ;; esac
+          case "${MANIFEST_PRESENT:-}" in true|false) ;; *) echo "::error::Invalid or missing release_manifest_present '${MANIFEST_PRESENT:-}'."; exit 1 ;; esac
+          case "${BASELINE_MODE:-}" in
+            exact)
+              if [ -z "${AUTH_BASELINE:-}" ]; then
+                echo "::error::Exact baseline mode requires non-empty AUTH_BASELINE."
+                exit 1
+              fi
+              ;;
+            fallback) ;;
+            *) echo "::error::Invalid or missing baseline_mode '${BASELINE_MODE:-}'."; exit 1 ;;
+          esac
+          if [ "$MANIFEST_PRESENT" = "true" ] && [ "${OUT_LIVE_MANIFEST:-}" != "success" ]; then
+            echo "::error::Live release manifest check required (release_manifest_present=true) on lane '$LANE' / event '$EVENT_NAME', but outcome was '${OUT_LIVE_MANIFEST:-}'."
+            exit 1
+          fi
+          if [ "$LANE" = "docs" ] || [ "$EVENT_NAME" = "push" ]; then
+            if [ "$GOV_EXEC" = "true" ] && [ "${OUT_EXEC:-}" != "success" ]; then
+              echo "::error::Targeted execution-control gate required (gov_exec_control=true) but outcome was '${OUT_EXEC:-}'."
+              exit 1
+            fi
+            if [ "$GOV_STATE" = "true" ] && [ "${OUT_STATE:-}" != "success" ]; then
+              echo "::error::Targeted state governance gate required (gov_state=true) but outcome was '${OUT_STATE:-}'."
+              exit 1
+            fi
+            if [ "$GOV_MANIFEST" = "true" ] && [ "${OUT_MANIFEST:-}" != "success" ]; then
+              echo "::error::Targeted release-manifest gate required (gov_release_manifest=true) but outcome was '${OUT_MANIFEST:-}'."
+              exit 1
+            fi
+          fi
+
   linux-code-a:
     name: Linux Code Shard - Installer & Runtime
     if: needs.changes.outputs.lane == 'full' && github.event_name != 'push'
@@ -279,6 +367,9 @@ jobs:
 
       - name: Run Math Label Gate Scope Tests (Bash)
         run: bash scripts/tests/run-math-label-gate-tests.sh
+
+      - name: Run CI Change-Classification Tests (Bash)
+        run: bash scripts/tests/run-ci-classification-tests.sh
 
       - name: Run Doctor Tests (Bash)
         run: bash scripts/tests/run-doctor-tests.sh
@@ -374,11 +465,21 @@ jobs:
 
       - name: Self-Validate Repository Execution Records (Bash)
         env:
-          AUTHORIZATION_BASELINE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AUTHORIZATION_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
         run: |
-          baseline="$AUTHORIZATION_BASELINE"
-          if [ -z "$baseline" ]; then baseline="origin/main"; fi
-          bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline "$baseline"
+          if [ "$BASELINE_MODE" = "fallback" ]; then
+            if [ -n "$AUTHORIZATION_BASELINE" ]; then
+              echo "::notice::Execution-control check running with parent fallback baseline ($AUTHORIZATION_BASELINE): differential authorization covers latest commit only."
+            else
+              echo "::notice::Execution-control check running in structural-only fallback mode: no differential authorization verification performed."
+            fi
+          fi
+          if [ -n "$AUTHORIZATION_BASELINE" ]; then
+            bash scripts/validate-execution-control.sh --root . --strict --authorization-baseline "$AUTHORIZATION_BASELINE"
+          else
+            bash scripts/validate-execution-control.sh --root . --strict
+          fi
 
       - name: Run CI Triage Fixture Harness (Bash)
         run: bash scripts/tests/run-ci-triage-fixtures.sh
@@ -418,6 +519,7 @@ jobs:
 
   windows-docs:
     name: Windows Docs & Contracts
+    needs: [changes]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -470,7 +572,109 @@ jobs:
 
       - name: Run Documentation-Contract Tests (PowerShell)
         shell: pwsh
-        run: pwsh -NoProfile -File .\scripts\tests\run-behavioral-contract-tests.ps1
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-behavioral-contract-tests.ps1' `
+            '.\scripts\tests\run-playbook-contract-tests.ps1' `
+            '.\scripts\run-behavioral-eval.ps1|-SelfTest'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Targeted Execution-Control Governance Gate (PowerShell)
+        id: gov_exec
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_exec_control == 'true'
+        shell: pwsh
+        env:
+          AUTHORIZATION_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
+        run: |
+          $baseline = $env:AUTHORIZATION_BASELINE
+          if ($env:BASELINE_MODE -eq 'fallback') {
+            if ([string]::IsNullOrWhiteSpace($baseline)) {
+              Write-Host "::notice::Execution-control check running in structural-only fallback mode: no differential authorization verification performed."
+            } else {
+              Write-Host "::notice::Execution-control check running with parent fallback baseline ($baseline): differential authorization covers latest commit only."
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($baseline)) {
+            pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict
+          } else {
+            pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict -AuthorizationBaseline $baseline
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
+            '.\scripts\tests\run-execution-control-fixtures.ps1' `
+            '.\scripts\tests\run-authorization-evidence-fixtures.ps1' `
+            '.\scripts\tests\run-execution-control-properties.ps1'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Targeted State Governance Gate (PowerShell)
+        id: gov_state
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_state == 'true'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\scripts\tests\run-projection-parity-tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File .\scripts\tests\run-doctor-tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Targeted Release-Manifest Governance Gate (PowerShell)
+        id: gov_manifest
+        if: (needs.changes.outputs.lane == 'docs' || github.event_name == 'push') && needs.changes.outputs.gov_release_manifest == 'true'
+        shell: pwsh
+        run: pwsh -NoProfile -File .\scripts\tests\run-release-manifest-tests.ps1
+
+      - name: Validate Live Release Manifest (PowerShell)
+        id: live_manifest
+        if: needs.changes.outputs.release_manifest_present == 'true'
+        shell: pwsh
+        run: pwsh -NoProfile -File .\scripts\validate-release-manifest.ps1 -Root .
+
+      - name: Assert Required Targeted Governance Gates Executed (PowerShell)
+        if: always()
+        shell: pwsh
+        env:
+          LANE: ${{ needs.changes.outputs.lane }}
+          EVENT_NAME: ${{ github.event_name }}
+          GOV_EXEC: ${{ needs.changes.outputs.gov_exec_control }}
+          GOV_STATE: ${{ needs.changes.outputs.gov_state }}
+          GOV_MANIFEST: ${{ needs.changes.outputs.gov_release_manifest }}
+          MANIFEST_PRESENT: ${{ needs.changes.outputs.release_manifest_present }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
+          AUTH_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          OUT_EXEC: ${{ steps.gov_exec.outcome }}
+          OUT_STATE: ${{ steps.gov_state.outcome }}
+          OUT_MANIFEST: ${{ steps.gov_manifest.outcome }}
+          OUT_LIVE_MANIFEST: ${{ steps.live_manifest.outcome }}
+        run: |
+          if ($env:LANE -cnotin @('docs', 'full')) { Write-Error "Invalid or missing lane '$($env:LANE)'."; exit 1 }
+          if ($env:GOV_EXEC -cnotin @('true', 'false')) { Write-Error "Invalid or missing gov_exec_control '$($env:GOV_EXEC)'."; exit 1 }
+          if ($env:GOV_STATE -cnotin @('true', 'false')) { Write-Error "Invalid or missing gov_state '$($env:GOV_STATE)'."; exit 1 }
+          if ($env:GOV_MANIFEST -cnotin @('true', 'false')) { Write-Error "Invalid or missing gov_release_manifest '$($env:GOV_MANIFEST)'."; exit 1 }
+          if ($env:MANIFEST_PRESENT -cnotin @('true', 'false')) { Write-Error "Invalid or missing release_manifest_present '$($env:MANIFEST_PRESENT)'."; exit 1 }
+          if ($env:BASELINE_MODE -ceq 'exact') {
+            if ([string]::IsNullOrWhiteSpace($env:AUTH_BASELINE)) { Write-Error "Exact baseline mode requires non-empty AUTH_BASELINE."; exit 1 }
+          } elseif ($env:BASELINE_MODE -cne 'fallback') {
+            Write-Error "Invalid or missing baseline_mode '$($env:BASELINE_MODE)'."
+            exit 1
+          }
+          if ($env:MANIFEST_PRESENT -eq 'true' -and $env:OUT_LIVE_MANIFEST -ne 'success') {
+            Write-Error "Live release manifest check required (release_manifest_present=true) on lane '$($env:LANE)' / event '$($env:EVENT_NAME)', but outcome was '$($env:OUT_LIVE_MANIFEST)'."
+            exit 1
+          }
+          if ($env:LANE -eq 'docs' -or $env:EVENT_NAME -eq 'push') {
+            if ($env:GOV_EXEC -eq 'true' -and $env:OUT_EXEC -ne 'success') {
+              Write-Error "Targeted execution-control gate required (gov_exec_control=true) but outcome was '$($env:OUT_EXEC)'."
+              exit 1
+            }
+            if ($env:GOV_STATE -eq 'true' -and $env:OUT_STATE -ne 'success') {
+              Write-Error "Targeted state governance gate required (gov_state=true) but outcome was '$($env:OUT_STATE)'."
+              exit 1
+            }
+            if ($env:GOV_MANIFEST -eq 'true' -and $env:OUT_MANIFEST -ne 'success') {
+              Write-Error "Targeted release-manifest gate required (gov_release_manifest=true) but outcome was '$($env:OUT_MANIFEST)'."
+              exit 1
+            }
+          }
 
   windows-code-a:
     name: Windows Code Shard - Doctor & Profiles
@@ -536,11 +740,22 @@ jobs:
       - name: Self-Validate Repository Execution Records (PowerShell)
         shell: pwsh
         env:
-          AUTHORIZATION_BASELINE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AUTHORIZATION_BASELINE: ${{ needs.changes.outputs.auth_baseline }}
+          BASELINE_MODE: ${{ needs.changes.outputs.baseline_mode }}
         run: |
           $baseline = $env:AUTHORIZATION_BASELINE
-          if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "origin/main" }
-          pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict -AuthorizationBaseline $baseline
+          if ($env:BASELINE_MODE -eq 'fallback') {
+            if ([string]::IsNullOrWhiteSpace($baseline)) {
+              Write-Host "::notice::Execution-control check running in structural-only fallback mode: no differential authorization verification performed."
+            } else {
+              Write-Host "::notice::Execution-control check running with parent fallback baseline ($baseline): differential authorization covers latest commit only."
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($baseline)) {
+            pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict
+          } else {
+            pwsh -NoProfile -File .\scripts\validate-execution-control.ps1 -Root . -Strict -AuthorizationBaseline $baseline
+          }
 
   windows-code-c:
     name: Windows Code Shard - Harnesses
@@ -566,7 +781,8 @@ jobs:
             '.\scripts\tests\run-ai-attribution-tests.ps1' `
             '.\scripts\tests\run-milestone-halt-evidence-fixtures.ps1' `
             '.\scripts\tests\run-onboard-divergence-fixtures.ps1' `
-            '.\scripts\tests\run-onboarding-provenance-fixtures.ps1'
+            '.\scripts\tests\run-onboarding-provenance-fixtures.ps1' `
+            '.\scripts\tests\run-ci-classification-tests.ps1'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Manifest, Eval & Parity Harnesses (PowerShell)
@@ -748,6 +964,9 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           LANE: ${{ needs.changes.outputs.lane }}
+          GOV_EXEC: ${{ needs.changes.outputs.gov_exec_control }}
+          GOV_STATE: ${{ needs.changes.outputs.gov_state }}
+          GOV_MANIFEST: ${{ needs.changes.outputs.gov_release_manifest }}
         run: |
           if ! printf '%s' "$NEEDS" | jq -e --arg lane "$LANE" '
               (.["changes"].result == "success")
@@ -763,7 +982,7 @@ jobs:
             echo "::error::Linux gate failed for lane '$LANE'. Full-lane shards must succeed when the lane is full and must be skipped when it is docs."
             exit 1
           fi
-          echo "Linux gate passed for lane '$LANE'."
+          echo "Linux gate passed for lane '$LANE' (gov_exec=$GOV_EXEC, gov_state=$GOV_STATE, gov_manifest=$GOV_MANIFEST)."
 
   validate-windows:
     name: Lint & Validate (Windows)
@@ -777,6 +996,9 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           LANE: ${{ needs.changes.outputs.lane }}
+          GOV_EXEC: ${{ needs.changes.outputs.gov_exec_control }}
+          GOV_STATE: ${{ needs.changes.outputs.gov_state }}
+          GOV_MANIFEST: ${{ needs.changes.outputs.gov_release_manifest }}
         run: |
           $needs = $env:NEEDS | ConvertFrom-Json
           $lane = $env:LANE
@@ -794,4 +1016,4 @@ jobs:
             Write-Error ("Windows gate failed: " + ($problems -join ', '))
             exit 1
           }
-          Write-Host "Windows gate passed for lane '$lane'."
+          Write-Host "Windows gate passed for lane '$lane' (gov_exec=$($env:GOV_EXEC), gov_state=$($env:GOV_STATE), gov_manifest=$($env:GOV_MANIFEST))."
