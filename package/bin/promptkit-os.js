@@ -580,40 +580,109 @@ function isFullyQualifiedWindowsPath(arg) {
   return false;
 }
 
+function parseWslUncPath(rawInput) {
+  if (typeof rawInput !== "string" || rawInput.length === 0) return null;
+  if (/[\x00-\x1f\x7f]/.test(rawInput)) return null;
+  if (rawInput !== rawInput.trim()) return null;
+
+  const prefixMatch = /^(?:\\\\|\/\/)(.+)$/.exec(rawInput);
+  if (!prefixMatch) return null;
+
+  const parts = prefixMatch[1].split(/[\\/]/);
+  if (parts.length < 3) return null;
+
+  const hostLower = parts[0].toLowerCase();
+  if (hostLower !== "wsl.localhost" && hostLower !== "wsl$") return null;
+
+  const distro = parts[1];
+  if (!distro || distro === "." || distro === ".." || distro !== distro.trim()) {
+    return null;
+  }
+
+  const tail = parts.slice(2);
+  if (tail.length > 0 && tail[tail.length - 1] === "") {
+    tail.pop();
+  }
+  if (tail.length === 0) return null;
+
+  for (const seg of tail) {
+    if (!seg || seg === "." || seg === ".." || seg !== seg.trim()) {
+      return null;
+    }
+  }
+
+  return {
+    distro,
+    linuxPath: `/${tail.join("/")}`,
+  };
+}
+
 function classifyInitCwd(rawInitCwd, statFn = fs.statSync) {
   if (typeof rawInitCwd !== "string" || !rawInitCwd.trim()) {
-    return { kind: "absent", raw: null };
+    return { kind: "absent", raw: null, rawInput: rawInitCwd === undefined ? null : rawInitCwd };
   }
   const trimmed = rawInitCwd.trim();
   if (!trimmed.startsWith("\\\\") && !trimmed.startsWith("//")) {
-    return { kind: "non_unc", raw: trimmed };
+    return { kind: "non_unc", raw: trimmed, rawInput: rawInitCwd };
   }
   const winForm = trimmed.replace(/\//g, "\\");
   if (!/^\\\\[^\\]+\\[^\\]+/.test(winForm)) {
-    return { kind: "malformed_unc", raw: trimmed };
+    return { kind: "malformed_unc", raw: trimmed, rawInput: rawInitCwd };
   }
   try {
     const st = statFn(trimmed);
     if (st && typeof st.isDirectory === "function" && st.isDirectory()) {
-      return { kind: "unc_dir", raw: trimmed };
+      return { kind: "unc_dir", raw: trimmed, rawInput: rawInitCwd };
     }
-    return { kind: "unc_non_dir", raw: trimmed };
+    return { kind: "unc_non_dir", raw: trimmed, rawInput: rawInitCwd };
   } catch (err) {
     const code = err && err.code ? err.code : "ERROR";
     if (code === "ENOENT" || code === "ENOTDIR") {
-      return { kind: "missing_unc", raw: trimmed, code };
+      return { kind: "missing_unc", raw: trimmed, rawInput: rawInitCwd, code };
     }
-    return { kind: "inaccessible_unc", raw: trimmed, code };
+    return { kind: "inaccessible_unc", raw: trimmed, rawInput: rawInitCwd, code };
   }
+}
+
+function formatWslRecoveryLine({ prefix, version, flagsAll = [], wslTarget }) {
+  const targetArg = wslTarget ? wslTarget.linuxPath : "<wsl-linux-project-path>";
+  const wslCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, targetArg], "sh");
+  if (wslTarget) {
+    const escapedDistro = wslTarget.distro.replace(/[\r\n]/g, "");
+    return `${prefix} (distro '${escapedDistro}', recommended), run inside WSL via native WSL/Linux Node.js & npm: ${wslCmd}`;
+  }
+  return `${prefix} (recommended), run via native WSL/Linux Node.js & npm: ${wslCmd}`;
+}
+
+function formatPreflightFailure({ version, modeFlags = [], forwardedFlags = [], root, rawTargetInput, detail, policyRejected }) {
+  const flagsAll = [...modeFlags, ...forwardedFlags];
+  const candidate = rawTargetInput !== undefined ? rawTargetInput : root;
+  const wslTarget = parseWslUncPath(candidate);
+  const wslLine = wslTarget
+    ? `              1) For WSL distro '${wslTarget.distro}', run inside WSL via native WSL/Linux Node.js & npm (not Windows node.exe inside Git Bash/WSL): ${formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, wslTarget.linuxPath], "sh")}`
+    : `              1) Run via native WSL/Linux Node.js & npm (not Windows node.exe inside Git Bash/WSL): ${formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "<wsl-linux-project-path>"], "sh")}`;
+  const policyNote = policyRejected
+    ? "PowerShell execution policy rejected running an unsigned script from this project path (common on UNC/network shares under RemoteSigned). PromptKit never silently bypasses execution policy."
+    : "PowerShell preflight check failed before modifying any files.";
+  return (
+    `${policyNote}\n` +
+    `            Detail: ${detail}\n` +
+    `            No changes were made to ${KIT_DIR}/ or your project files.\n` +
+    `            To perform the intended v${version} installation:\n` +
+    `${wslLine}\n` +
+    `              2) Or install into a local directory (a mapped drive may still inherit zone/execution policy depending on host settings)\n` +
+    `              3) Or, if switching manually to a git-submodule workflow, manage .promptkit via git submodule (note: not a drop-in courier upgrade for an existing copy)`
+  );
 }
 
 function formatSystemRootRefusal({ version, modeFlags = [], forwardedFlags = [], rawPositional, cwd, initCwdInfo }) {
   const flagsAll = [...modeFlags, ...forwardedFlags];
-  const wslCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "<wsl-linux-project-path>"], "sh");
+  const genericWslCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "<wsl-linux-project-path>"], "sh");
   const absLocalCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, "C:\\path\\to\\project"], "pwsh");
+  const hasExplicitPositional = rawPositional != null;
   const lines = [];
 
-  if (rawPositional) {
+  if (hasExplicitPositional) {
     lines.push(
       `refusing to resolve relative or drive-relative path '${rawPositional}' under Windows system directory (${cwd}).`
     );
@@ -627,7 +696,20 @@ function formatSystemRootRefusal({ version, modeFlags = [], forwardedFlags = [],
   }
 
   if (initCwdInfo && initCwdInfo.kind === "unc_dir") {
-    const pwshPositionalCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, initCwdInfo.raw], "pwsh");
+    const pwshPositionalTarget = hasExplicitPositional
+      ? "\\\\server\\share\\project"
+      : initCwdInfo.raw;
+    const pwshPositionalCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...flagsAll, pwshPositionalTarget], "pwsh");
+    const rawCandidate = initCwdInfo.rawInput !== undefined ? initCwdInfo.rawInput : initCwdInfo.raw;
+    const wslTarget = rawPositional == null ? parseWslUncPath(rawCandidate) : null;
+    const option1 = wslTarget
+      ? formatWslRecoveryLine({
+          prefix: "              1) For a WSL2/Linux share",
+          version,
+          flagsAll,
+          wslTarget,
+        })
+      : `              1) For a WSL2/Linux share (recommended), run via native WSL/Linux Node.js & npm: ${genericWslCmd}`;
     lines.push(
       `            INIT_CWD (${initCwdInfo.raw}) points to an existing UNC directory, which is consistent with cmd.exe's UNC working-directory fallback (cmd.exe cannot use a UNC cwd and resets child processes to ${cwd}).`
     );
@@ -635,7 +717,7 @@ function formatSystemRootRefusal({ version, modeFlags = [], forwardedFlags = [],
       "            INIT_CWD is shown for diagnostic context only and is never adopted automatically."
     );
     lines.push("            Use one of these paths instead (nothing was modified):");
-    lines.push(`              1) For a WSL2/Linux share (recommended), run via native WSL/Linux Node.js & npm: ${wslCmd}`);
+    lines.push(option1);
     lines.push(
       `              2) Or pass an explicit fully qualified project root (note: PowerShell init.ps1 on UNC shares remains subject to #925 execution-policy preflight): ${pwshPositionalCmd}`
     );
@@ -659,7 +741,7 @@ function formatSystemRootRefusal({ version, modeFlags = [], forwardedFlags = [],
 
   lines.push("            Use one of these options (nothing was fetched or modified):");
   lines.push(`              1) Pass a fully qualified project root: ${absLocalCmd}`);
-  lines.push(`              2) Or for a WSL2/Linux share, run via native WSL/Linux Node.js & npm: ${wslCmd}`);
+  lines.push(`              2) Or for a WSL2/Linux share, run via native WSL/Linux Node.js & npm: ${genericWslCmd}`);
   lines.push("              3) Or open a local project directory before running npx promptkit-os");
   return lines.join("\n");
 }
@@ -676,12 +758,14 @@ function resolveProjectRoot(args, options = {}) {
   const positional = args.filter((a) => !a.startsWith("-"));
   const hasPositional = positional.length > 0;
   const rawPositional = hasPositional ? positional[0] : null;
+  const rawTargetInput = hasPositional ? rawPositional : cwd;
 
   if (platform === "win32" && isWindowsSystemRoot(cwd, env)) {
     if (hasPositional && isFullyQualifiedWindowsPath(rawPositional)) {
       return {
         ok: true,
         root: pathImpl.resolve(cwd, rawPositional),
+        rawTargetInput,
         usedPositional: true,
         fromSystemRoot: true,
         initCwdInfo: null,
@@ -706,6 +790,7 @@ function resolveProjectRoot(args, options = {}) {
   return {
     ok: true,
     root: hasPositional ? pathImpl.resolve(cwd, rawPositional) : pathImpl.resolve(cwd),
+    rawTargetInput,
     usedPositional: hasPositional,
     fromSystemRoot: false,
     initCwdInfo: null,
@@ -1017,6 +1102,7 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   });
   if (!rootResolution.ok) die(rootResolution.message);
   const root = rootResolution.root;
+  const rawTargetInput = rootResolution.rawTargetInput;
   if (!fs.existsSync(root)) die(`project root not found: ${root}`);
 
   const url = `https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz`;
@@ -1051,18 +1137,16 @@ PROMPTKIT.md / docs/STATE.md if unwanted). No daemon, nothing left behind.
   } catch (err) {
     cleanupTxStatus(txInfo);
     if (err && err.code === "PREFLIGHT_FAILED") {
-      const wslTemplateCmd = formatShellCommand(["npx", `promptkit-os@${version}`, ...modeCourierFlag, ...forwardedFlagArgs, "<wsl-linux-project-path>"], "sh");
-      const policyNote = err.preflight && err.preflight.policyRejected
-        ? "PowerShell execution policy rejected running an unsigned script from this project path (common on UNC/network shares under RemoteSigned). PromptKit never silently bypasses execution policy."
-        : "PowerShell preflight check failed before modifying any files.";
       die(
-        `${policyNote}\n` +
-          `            Detail: ${err.message}\n` +
-          `            No changes were made to ${KIT_DIR}/ or your project files.\n` +
-          `            To perform the intended v${version} installation:\n` +
-          `              1) Run via native WSL/Linux Node.js & npm (not Windows node.exe inside Git Bash/WSL): ${wslTemplateCmd}\n` +
-          `              2) Or install into a local directory (a mapped drive may still inherit zone/execution policy depending on host settings)\n` +
-          `              3) Or, if switching manually to a git-submodule workflow, manage .promptkit via git submodule (note: not a drop-in courier upgrade for an existing copy)`
+        formatPreflightFailure({
+          version,
+          modeFlags: modeCourierFlag,
+          forwardedFlags: forwardedFlagArgs,
+          root,
+          rawTargetInput,
+          detail: err.message,
+          policyRejected: Boolean(err.preflight && err.preflight.policyRejected),
+        })
       );
     }
     throw err;
@@ -1213,7 +1297,10 @@ if (require.main === module) {
     quotePwshArg,
     isWindowsSystemRoot,
     isFullyQualifiedWindowsPath,
+    parseWslUncPath,
     classifyInitCwd,
+    formatSystemRootRefusal,
+    formatPreflightFailure,
     resolveProjectRoot,
   };
 }
