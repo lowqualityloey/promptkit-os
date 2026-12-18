@@ -663,11 +663,11 @@ try {
   // Issue #936: recognized WSL UNC parsing, raw-input & traversal safety, relative positional-root
   // boundary, resolved PKG.version preservation, generic fallback, and stub shell round-trip.
   for (const [rawWsl, exp] of [
-    ['\\\\wsl.localhost\\Ubuntu\\home\\u\\app', { distro: 'Ubuntu', linuxPath: '/home/u/app' }],
+    ['\\\\wsl.localhost\\Ubuntu\\workspaces\\u\\app', { distro: 'Ubuntu', linuxPath: '/workspaces/u/app' }],
     ['\\\\WSL.LOCALHOST\\Ubuntu-22.04\\srv\\My App\\', { distro: 'Ubuntu-22.04', linuxPath: '/srv/My App' }],
     ['\\\\wsl$\\Debian\\var\\repo', { distro: 'Debian', linuxPath: '/var/repo' }],
-    ['//wsl.localhost/Ubuntu/home/u/proj', { distro: 'Ubuntu', linuxPath: '/home/u/proj' }],
-    ['//wsl$/kali-linux/home/kali/code/', { distro: 'kali-linux', linuxPath: '/home/kali/code' }],
+    ['//wsl.localhost/Ubuntu/workspaces/u/proj', { distro: 'Ubuntu', linuxPath: '/workspaces/u/proj' }],
+    ['//wsl$/kali-linux/workspaces/kali/code/', { distro: 'kali-linux', linuxPath: '/workspaces/kali/code' }],
     ['\\\\wsl.localhost\\Ubuntu/mixed\\slashes/proj', { distro: 'Ubuntu', linuxPath: '/mixed/slashes/proj' }],
   ]) {
     assert.deepEqual(courierMod.parseWslUncPath(rawWsl), exp, `expected WSL UNC parse for ${rawWsl}`);
@@ -729,7 +729,7 @@ try {
 
   // Explicit no-positional vs. ambiguous explicit positional roots (empty string, relative, drive-relative, leading-whitespace)
   // under %SystemRoot% with unc_dir INIT_CWD: only true implicit invocation may emit concrete INIT_CWD targets.
-  const ambInitCwd = '//wsl$/Ubuntu/home/dev';
+  const ambInitCwd = '//wsl$/Ubuntu/workspaces/dev';
   const ambEnv = { SystemRoot: 'C:\\WINDOWS', WINDIR: 'C:\\WINDOWS', INIT_CWD: ambInitCwd };
   const implicitOkDiag = courierMod.resolveProjectRoot(['--force'], {
     platform: 'win32',
@@ -743,8 +743,8 @@ try {
   assert.equal(implicitOkDiag.ok, false);
   assert.equal(implicitOkDiag.reason, 'implicit_system_root');
   assert.deepEqual(implicitOkDiag.message.match(/npx [^\n]+/g), [
-    'npx promptkit-os@2.12.2 --force /home/dev',
-    "npx promptkit-os@2.12.2 --force '//wsl$/Ubuntu/home/dev'",
+    'npx promptkit-os@2.12.2 --force /workspaces/dev',
+    "npx promptkit-os@2.12.2 --force '//wsl$/Ubuntu/workspaces/dev'",
     'npx promptkit-os@2.12.2 --force C:\\path\\to\\project',
   ]);
 
@@ -776,7 +776,7 @@ try {
       'npx promptkit-os@2.12.2 --force C:\\path\\to\\project',
     ], `ambiguous explicit positional ${JSON.stringify(relPos)} must emit generic placeholders in all recovery options`);
     for (const cmdLine of emittedCmds) {
-      assert.ok(!cmdLine.includes('/home/dev'), `command '${cmdLine}' must not suggest INIT_CWD POSIX path alone`);
+      assert.ok(!cmdLine.includes('/workspaces/dev'), `command '${cmdLine}' must not suggest INIT_CWD POSIX path alone`);
       assert.ok(!cmdLine.includes(ambInitCwd), `command '${cmdLine}' must not suggest INIT_CWD UNC path alone`);
     }
   }
@@ -831,8 +831,8 @@ try {
   fs.chmodSync(stubNpxPath, 0o755);
 
   const specialSegment = "My O'App \"quoted\" $(echo PWNED) `id`; & $HOME café —";
-  const uncSpecial924 = `\\\\wsl.localhost\\Ubuntu\\home\\dev\\${specialSegment}`;
-  const expectedPosixSpecial = `/home/dev/${specialSegment}`;
+  const uncSpecial924 = `\\\\wsl.localhost\\Ubuntu\\workspaces\\dev\\${specialSegment}`;
+  const expectedPosixSpecial = `/workspaces/dev/${specialSegment}`;
   const res924Special = courierMod.resolveProjectRoot(['--update', '--balanced'], {
     platform: 'win32',
     cwd: 'C:\\Windows',
