@@ -7,9 +7,9 @@
 - **Task ID**: `TASK-2026-12-18-936-courier-wsl-recovery-diagnostics`
 - **Ceremony Level**: `Level 2 (Controlled)`
 - **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/936#issuecomment-7806903169 (superseding P2 triage amendment plus six approved implementation refinements anchored to main 730e92c581db094fb0a1d9bd809a86867f37deae)`
-- **Owner / Actor**: `Maintainer @lowqualityloey (task owner and approver); Antigravity (implementation on main working tree pending review before commit)`
+- **Owner / Actor**: `Maintainer @lowqualityloey (task owner and approver); Antigravity (implementation and post-merge reconciliation)`
 - **Execution Scope**: `Five authorized files off verified baseline 730e92c581db094fb0a1d9bd809a86867f37deae: package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, and docs/tasks/TASK-2026-12-18-936-courier-wsl-recovery-diagnostics.md.`
-- **Approval Boundary**: `Authorized by @lowqualityloey on 2026-12-18 12:07 UTC for the P2 Option 2 / rawPositional presence fix, verification, branch feat/936-wsl-recovery-diagnostics, commit, push, PR referencing #936, and CI monitoring. Merging, closing #936, tagging, publishing, and release preparation remain held for explicit maintainer authorization.`
+- **Approval Boundary**: `Authorized by @lowqualityloey for implementation, PR #942 creation, merge on eafbd7293a4106c0df9f6e8a40a8227edcf64865 (merged 2026-12-18 12:48 UTC as 5bb7b275ee8a108c7565ba471f1b31e633c3684e), #936 closure, and post-merge Task Record reconciliation submitted through PR #945. Further feature work, tagging, publishing, and release preparation remain held.`
 - **Created**: `2026-12-18 10:45 UTC`
 
 ## Boundaries
@@ -53,19 +53,20 @@
 - **Host Timer Capability**: `Live host timing and forced termination are unavailable inside the kit; commands use host harness timeouts.`
 
 ## State and Ownership
-- **Execution State**: `awaiting_review`
-- **Mapped `pk:tasks` Status**: `In Review`
+- **Execution State**: `completed`
+- **Mapped `pk:tasks` Status**: `Done`
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-18 10:45 UTC`
-- **Current Actor**: `Antigravity (awaiting maintainer review)`
-- **Next Action**: `Commit the 5 authorized files on feat/936-wsl-recovery-diagnostics, run substantive dual-shell changelog verification against origin/main...HEAD, push, open PR referencing #936, and monitor exact-head GitHub Actions through completion.`
+- **Current Actor**: `Maintainer @lowqualityloey (task closed; local post-merge reconciliation complete)`
+- **Next Action**: `No further implementation required for #936. Post-merge Task Record reconciliation submitted through PR #945.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
 |---|---|---|---|---|---|
 | `N/A` | `planned` | `2026-12-18 10:45 UTC` | `Antigravity` | `Created after @lowqualityloey authorized Level 2 #936 implementation off post-PR-#941 baseline 730e92c581db094fb0a1d9bd809a86867f37deae` | `origin/main @ 730e92c581db094fb0a1d9bd809a86867f37deae; issue #936 comment 7806903169` |
 | `planned` | `in_progress` | `2026-12-18 10:45 UTC` | `Antigravity` | `Implemented parseWslUncPath(), formatPreflightFailure(), raw input preservation, package/README.md update, and #936 courier + stub round-trip fixtures` | `package/bin/promptkit-os.js; package/README.md; scripts/tests/run-courier-integrity-pin-fixtures.sh` |
-| `in_progress` | `awaiting_review` | `2026-12-18 10:56 UTC` | `Antigravity` | `Verified all courier, packaging allowlist, documentation, execution-control, behavioral, and dual-shell gates against exact 5-file diff; holding before commit/push/PR` | `Bash run-courier-integrity-pin-fixtures.sh 46/46 PASS (WSL Ubuntu); live win32 probe PASS; npm pack allowlist 4/4; dual-shell gates PASS` |
+| `in_progress` | `awaiting_review` | `2026-12-18 10:56 UTC` | `Antigravity` | `Verified all courier, packaging allowlist, documentation, execution-control, behavioral, and dual-shell gates; opened PR #942 through Commit 2 (eafbd72)` | `PR #942 (eafbd7293a4106c0df9f6e8a40a8227edcf64865); CI run 50295742878 12/12 PASS; CHECK2_CORRECTED_WIN32=PASS; baseline 730e92c pwsh-reject.cmd reproduced` |
+| `awaiting_review` | `completed` | `2026-12-18 12:48 UTC` | `@lowqualityloey / Antigravity` | `PR #942 merged to main (--merge --match-head-commit); Issue #936 closed as COMPLETED; post-merge main CI passed` | `Merge 5bb7b275ee8a108c7565ba471f1b31e633c3684e; issue #936 comment 7840840395; post-merge CI run 50298543324 (4 passed, 8 PR-only skips)` |
 
 ## Evidence and Completion
 - **Changed Files**:
@@ -73,21 +74,21 @@
   - `package/README.md` - `document concrete WSL UNC recovery command derivation, non-WSL/ambiguous generic fallback, and resolved PKG.version behavior`
   - `scripts/tests/run-courier-integrity-pin-fixtures.sh` - `add #936 WSL UNC unit, fallback, relative-positional, stub round-trip, and live Windows host assertions`
   - `CHANGELOG.md` - `[Unreleased] Added entry for #936`
-  - `docs/tasks/TASK-2026-12-18-936-courier-wsl-recovery-diagnostics.md` - `this Level 2 Task Record (untracked)`
+  - `docs/tasks/TASK-2026-12-18-936-courier-wsl-recovery-diagnostics.md` - `this Level 2 Task Record`
 - **Scope Change Records**: `None`
 - **Checkpoint Records**: `None`
 - **Handoff Records**: `None`
 - **Verification Evidence**: `WSL Ubuntu LF clone (Node v18.19.1): node -c PASS, bash -n & shellcheck -S warning PASS, run-courier-integrity-pin-fixtures.sh 46/46 PASS (including #936 parser, fallback, no-positional vs 6 ambiguous positional checks across Options 1-3, rawPositional == null check, stub round-trip), validate-execution-control.sh --strict VALID|RECORDS=136|ROOT=., validate-references.sh . --strict PASS (682 md files), validate-workflow-invocation.sh PASS (26 workflows), check-math-labels.sh PASS (960 files), strict measure-tokens.sh (BALANCED=2369/LITE=1424 PASS) & measure-ceremony-overhead.sh PASS, run-behavioral-contract-tests.sh 1253/0 PASS, git diff --check PASS. Windows host (Node v26.15.0): node -c PASS, npm pack ./package --dry-run exact 4-file tarball (LICENSE, README.md, bin/promptkit-os.js, package.json) from 3-entry package.json files allowlist, isolated win32 #936 + live %SystemRoot%/\\wsl.localhost\Ubuntu\tmp subprocess suite CHECK2_CORRECTED_WIN32=PASS, baseline 730e92c reproduction confirmed pre-existing pwsh-reject.cmd EINVAL after 44 passes (BASELINE_730_RC=1, unrelated to #936), validate-execution-control.ps1 -Strict VALID|RECORDS=136|ROOT=., validate-references.ps1 . -Strict PASS (682 md files), validate-workflow-invocation.ps1 PASS, check-math-labels.ps1 PASS, strict measure-tokens.ps1 & measure-ceremony-overhead.ps1 PASS, run-behavioral-contract-tests.ps1 1252/0 PASS (1 Scenario AQ chmod skip).`
-- **CI Evidence**: `Pending PR exact-head GitHub Actions run`
-- **Review Evidence**: `Patch source reviewed against baseline 730e92c; Commit 1 applied P2 Option 2 generic placeholder and explicit rawPositional != null presence fix; Commit 2 replaced synthetic /home/ fixture strings with /workspaces/ in scripts/tests/run-courier-integrity-pin-fixtures.sh after PR #942 CI Staged Secret Scan flagged HOME_ABSOLUTE_PATH (package/bin/promptkit-os.js, package/README.md, and CHANGELOG.md unchanged since Commit 1)`
-- **Commit Evidence**: `Commit 1 (110e8cb) + Commit 2 on branch feat/936-wsl-recovery-diagnostics`
-- **Pull Request Evidence**: `PR #942 opened referencing #936 (exact-head CI re-running after Commit 2)`
-- **Release Evidence**: `N/A (mandatory manual release-npm.yml dry_run=true carried forward before next release)`
-- **Blocker and Resume Condition**: `None — awaiting maintainer review of local #936 5-file diff and verification results`
-- **Completion State**: `awaiting_review`
+- **CI Evidence**: `Pre-merge exact-head PR #942 CI run 50295742878 (head eafbd7293a4106c0df9f6e8a40a8227edcf64865): 12/12 passed, 0 failed, 0 skipped (lane=full; Staged Secret Scan pass; Linux Code Shard ran run-courier-integrity-pin-fixtures.sh 46/46 + #936 matrix pass; Windows Doctor 146/0/1 with expected P20 skip). Post-merge main CI run 50298543324 (commit 5bb7b275ee8a108c7565ba471f1b31e633c3684e): 4 passed (Change Classification, Staged Secret Scan, Linux Docs & Contracts, Windows Docs & Contracts), 8 expected PR-only skips, 0 failed.`
+- **Review Evidence**: `Patch source and final PR #942 diff reviewed against baseline 730e92c; Commit 1 applied P2 Option 2 generic placeholder and explicit rawPositional != null presence fix; Commit 2 replaced synthetic /home/ fixture strings with /workspaces/ in scripts/tests/run-courier-integrity-pin-fixtures.sh after initial CI run 50293934430 Staged Secret Scan flagged HOME_ABSOLUTE_PATH (package/bin/promptkit-os.js, package/README.md, and CHANGELOG.md unchanged since Commit 1)`
+- **Commit Evidence**: `PR #942 commits 110e8cba3f7c897e126a6ee4706f2a4fb9c08ae5 & eafbd7293a4106c0df9f6e8a40a8227edcf64865; main merge commit 5bb7b275ee8a108c7565ba471f1b31e633c3684e (parents 730e92c581db094fb0a1d9bd809a86867f37deae + eafbd7293a4106c0df9f6e8a40a8227edcf64865)`
+- **Pull Request Evidence**: `PR #942 (https://github.com/lowqualityloey/promptkit-os/pull/942) merged cleanly via --merge --match-head-commit at 2026-12-18 12:48:28 UTC; Issue #936 closed as COMPLETED (comment 7840840395); feat/936-wsl-recovery-diagnostics deleted locally and remotely`
+- **Release Evidence**: `N/A (mandatory manual release-npm.yml dry_run=true carried forward before next npm publication)`
+- **Blocker and Resume Condition**: `None`
+- **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass`
-- **Changed-File Summary**: `Four modified tracked files plus one new untracked Level 2 Task Record (five files total), confined to #936 courier WSL UNC recovery diagnostics.`
-- **Completion Exception**: `None`
-- **Completion Decision and Timestamp**: `Pending maintainer review and authorization`
+- **Changed-File Summary**: `Five authorized files delivered on main via PR #942 (package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, and this Level 2 Task Record; +422/-25 across origin/main); post-merge Task Record reconciliation submitted through PR #945 (single-file Task Record update).`
+- **Completion Exception**: `None (pre-existing Windows .cmd mock EINVAL incompatibility confirmed on baseline 730e92c as a separate maintenance item)`
+- **Completion Decision and Timestamp**: `Completed via PR #942 merge and Issue #936 closure at 2026-12-18 12:48 UTC`
 
 Transition rows use the canonical edges from the full template; the last row matches Execution State.
