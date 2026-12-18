@@ -9,7 +9,7 @@
 - **Specification**: `https://github.com/lowqualityloey/promptkit-os/issues/936#issuecomment-7806903169 (superseding P2 triage amendment plus six approved implementation refinements anchored to main 730e92c581db094fb0a1d9bd809a86867f37deae)`
 - **Owner / Actor**: `Maintainer @lowqualityloey (task owner and approver); Antigravity (implementation and post-merge reconciliation)`
 - **Execution Scope**: `Five authorized files off verified baseline 730e92c581db094fb0a1d9bd809a86867f37deae: package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, and docs/tasks/TASK-2026-12-18-936-courier-wsl-recovery-diagnostics.md.`
-- **Approval Boundary**: `Authorized by @lowqualityloey for implementation, PR #942 creation, merge on eafbd7293a4106c0df9f6e8a40a8227edcf64865 (merged 2026-12-18 12:48 UTC as 5bb7b275ee8a108c7565ba471f1b31e633c3684e), #936 closure, and local post-merge Task Record reconciliation. Further housekeeping PRs, new feature work, tagging, publishing, and release preparation remain held.`
+- **Approval Boundary**: `Authorized by @lowqualityloey for implementation, PR #942 creation, merge on eafbd7293a4106c0df9f6e8a40a8227edcf64865 (merged 2026-12-18 12:48 UTC as 5bb7b275ee8a108c7565ba471f1b31e633c3684e), #936 closure, and post-merge Task Record reconciliation submitted through PR #945. Further feature work, tagging, publishing, and release preparation remain held.`
 - **Created**: `2026-12-18 10:45 UTC`
 
 ## Boundaries
@@ -58,7 +58,7 @@
 - **Active Task Pointer**: `None`
 - **Start Time**: `2026-12-18 10:45 UTC`
 - **Current Actor**: `Maintainer @lowqualityloey (task closed; local post-merge reconciliation complete)`
-- **Next Action**: `Task completed via PR #942 and Issue #936 closure; local Task Record reconciliation held uncommitted/unpushed pending maintainer housekeeping direction.`
+- **Next Action**: `No further implementation required for #936. Post-merge Task Record reconciliation submitted through PR #945.`
 
 ### Transition History
 | Previous State | New State | Timestamp | Actor | Reason | Evidence |
@@ -87,7 +87,7 @@
 - **Blocker and Resume Condition**: `None`
 - **Completion State**: `completed`
 - **Acceptance Results**: `AC-1 Pass; AC-2 Pass; AC-3 Pass; AC-4 Pass; AC-5 Pass`
-- **Changed-File Summary**: `Five authorized files delivered on main via PR #942 (package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, and this Level 2 Task Record; +422/-25 across origin/main); post-merge reconciliation updated only this local Task Record.`
+- **Changed-File Summary**: `Five authorized files delivered on main via PR #942 (package/bin/promptkit-os.js, package/README.md, scripts/tests/run-courier-integrity-pin-fixtures.sh, CHANGELOG.md, and this Level 2 Task Record; +422/-25 across origin/main); post-merge Task Record reconciliation submitted through PR #945 (single-file Task Record update).`
 - **Completion Exception**: `None (pre-existing Windows .cmd mock EINVAL incompatibility confirmed on baseline 730e92c as a separate maintenance item)`
 - **Completion Decision and Timestamp**: `Completed via PR #942 merge and Issue #936 closure at 2026-12-18 12:48 UTC`
 
