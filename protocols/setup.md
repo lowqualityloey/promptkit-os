@@ -181,7 +181,7 @@ Persistent memory is not policy: setup and reinjection must not import session l
 - **Telemetry Cards**: `<kit>/protocols/telemetry-cards.md`
 - **Checkpoint Ignore Policy**: `<kit>/protocols/checkpoint-ignore-policy.md`
 
-> Note: `<kit>/templates/agent-directive-template.md` lists the five always-needed protocols (`setup`, `context-sync`, `code-quality-gate`, `context-economy`, `subagent-delegation`); the remaining protocols stay out of the static directive to keep it under the 2500-token Balanced budget (currently 2369/2500). `telemetry-cards.md` is referenced inline by the directive, `discovery-intake.md` and `rendered-ui-evidence.md` are lazy-loaded by their relevant workflows, and `context-economy.md` is now named in that list (#911); at measurement time it was not reached through the list in the six measured cells: the two cells that opened it found it by directory listing and keyword search (`protocols/context-economy.md` §11). Unlisted therefore means "not in the static directive", not "unreachable".
+> Note: `<kit>/templates/agent-directive-template.md` lists the five always-needed protocols (`setup`, `context-sync`, `code-quality-gate`, `context-economy`, `subagent-delegation`); the remaining protocols stay out of the static directive to keep it under the 2500-token Balanced budget (currently 2403/2500). `telemetry-cards.md` is referenced inline by the directive, `discovery-intake.md` and `rendered-ui-evidence.md` are lazy-loaded by their relevant workflows, and `context-economy.md` is now named in that list (#911); at measurement time it was not reached through the list in the six measured cells: the two cells that opened it found it by directory listing and keyword search (`protocols/context-economy.md` §11). Unlisted therefore means "not in the static directive", not "unreachable".
 - **Project Profile & Rules**: `./PROMPTKIT.md` (if present)
 - **Visual Identity & Brand**: `./DESIGN.md` (if present)
 - **Living State & Tracker**: `./docs/STATE.md` (if present)
@@ -231,7 +231,7 @@ After updating configuration:
 
 ### Post-Setup Guidance: The 3-Step Day 1 Experience
 1. **Initialize**: From your resolved kit root, run `init.sh` (or `init.ps1` on Windows) to scaffold `./docs/`, `./PROMPTKIT.md`, and inject root agent directives.
-2. **Inspect `PROMPTKIT.md`**: Review or customize project-specific commands, test runners, and architectural invariants in `./PROMPTKIT.md` (or run `pk:onboard` for passive stack discovery).
+2. **Inspect `PROMPTKIT.md`**: Review or customize project-specific commands, test runners, and architectural invariants in `./PROMPTKIT.md` (or ask the human to explicitly invoke user-only `pk:onboard` for passive stack discovery).
 3. **Prompt Task**: Start pairing by prompting your task naturally or invoking a workflow (`pk:route`, `pk:debug`, `pk:plan`). The assistant declares its ceremony level upfront and proceeds with lightweight or controlled execution.
 
 ---
@@ -262,14 +262,14 @@ When operating in AI development environments with Model Context Protocol (MCP) 
 
 | Capability Domain | 1. Native MCP Tool (Highest Priority) | 2. Native IDE Tool (Second Priority) | 3. Terminal CLI (Fallback) | 4. Manual Human Prompt |
 | :--- | :--- | :--- | :--- | :--- |
-| **Source Control & PRs** | `github-mcp` (`create_pull_request` subject to the PR authorization rule below; `issue_read`; `issue_write` only after explicit human authorization; `list_commits`) | N/A | `gh pr create --draft` for the `pk:auto` exception; otherwise `gh pr create` only after explicit human authorization, plus `gh issue view` and `git` | Asking developer to open PR manually |
+| **Source Control & PRs** | `github-mcp` (`create_pull_request` subject to the PR authorization rule below; `issue_read`; `issue_write` only after explicit human authorization; `list_commits`) | N/A | `gh pr create --draft` for the literal `pk:auto --until pr` / `--full` exception; otherwise `gh pr create` only after explicit human authorization, plus `gh issue view` and `git` | Asking developer to open PR manually |
 | **Database Discovery** | `postgres-mcp` / DB MCP (`query`, `list_tables`, `describe_table`) | N/A | `psql`, `sqlite3`, ORM migration CLI | Asking developer for table schemas |
 | **Interactive Selection** | Modal Prompt / `ask_question` / prompt picker modal | Native IDE UI Pickers | Terminal CLI input / raw prompt | Free-form conversational text |
 | **Codebase Search** | `context-mcp` / Indexing MCP (`context_search`, `expand_chunk`, `related_context`) | `grep_search`, `find_by_name`, `file_search` | `rg`, `grep`, `find`, `fd` | Asking developer for file paths |
 | **File Manipulation** | N/A | `view_file`, `replace_file_content`, `write_to_file` | `cat`, `sed`, `awk`, shell redirection | Asking developer to edit code |
 | **Diagnostics & Type Integrity** | `lsp-mcp` (`textDocument/diagnostic`, `hover`, `references`) | Native IDE diagnostics panel | `tsc --noEmit`, `biome check`, `eslint` (JSON output) | Manual reviewer inspection |
 
-PR creation authorization: normal PR creation through `create_pull_request` or `gh pr create` requires explicit human authorization. The only exception is draft PR creation within an explicitly declared `pk:auto` run (`--until pr` or `--full`): MCP must set `draft: true`, and the CLI must use `gh pr create --draft`. This exception does not authorize ready/non-draft PR creation or merging. It is bounded by that run's terminal boundary, circuit breakers, deny-list, and invocation snapshot. See the [Action Authority Model](code-quality-gate.md#action-authority-model) for the complete boundary.
+PR creation authorization: normal PR creation through `create_pull_request` or `gh pr create` requires explicit human authorization. The only exception is draft PR creation within an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` run: MCP must set `draft: true`, and the CLI must use `gh pr create --draft`. This exception does not authorize ready/non-draft PR creation or merging. It is bounded by that run's terminal boundary, circuit breakers, deny-list, and invocation snapshot. See the [Action Authority Model](code-quality-gate.md#action-authority-model) for the complete boundary.
 
 #### Degradation & Progressive Enhancement Rules
 1. **Detect MCP Capabilities**: Assistants inspect available MCP tools at session start.

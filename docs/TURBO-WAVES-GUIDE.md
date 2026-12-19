@@ -26,7 +26,7 @@ How to run PromptKit OS autonomous pipelines — sequential or parallel — **wi
 ## 3. Walkthrough: Your First Unattended Run
 
 1. **Certify the wave.** Open `docs/recipes/auto-waves-preflight-checklist.md` and tick every box: independent contracts, disjoint file ownership, no shared migration/artifact/schema, no inter-worker dependencies, host capability, task size.
-2. **Declare the stop point.** Either plain words ("handle this end-to-end, stop at review") or an explicit flag (see §4).
+2. **Declare the stop point.** Use the explicit literal flag for the boundary (see §4); plain words alone do not start `pk:auto` or grant standing authorization.
 3. **Invoke.** Example: `pk:auto --waves 2 --until review`.
 4. **Read the Turn-1 banner.** It states the mode, stop boundary, and circuit breaker — that is your contract for the run.
 5. **Walk away.** Phase-boundary checkpoints persist to `docs/STATE.md`; Ctrl+C / Stop reclaims control anytime with tracked progress preserved (unrecorded in-flight work is not recovered).
@@ -38,14 +38,14 @@ How to run PromptKit OS autonomous pipelines — sequential or parallel — **wi
 
 | Command | Stops at | Then you… |
 |---|---|---|
-| `pk:auto` (or "handle this end-to-end") | `review ready` — before any commit | Review the diff |
+| `pk:auto` (explicit human request where host policy permits) | `review ready` — before any commit | Review the diff |
 | `pk:auto --until task` | One active subtask verified green | Review, continue |
 | `pk:auto --until test` | Tests green, before review audits | Decide on review |
 | `pk:auto --until pr` | Draft PR opened (push authorized within this run only) | Review + merge yourself |
 | `pk:auto --full` | All invocation-snapshot tasks done + PR | Review + merge yourself |
 | `pk:auto --waves N` (max 4, Turbo only) | Same boundaries, lanes in parallel | Same as above, per wave |
 
-Scope is frozen at invocation: newly discovered work needs a new run (new authorization).
+Inferred intent never starts `pk:auto`. Only an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` command carries in-run standing authorization. Scope is frozen at invocation: newly discovered work needs a new run (new authorization).
 
 ---
 

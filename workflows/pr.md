@@ -45,12 +45,12 @@ Transform a series of local commits into a high-signal, staff-level Pull Request
     git status -s
     git fetch ${BASE_REMOTE} && git log HEAD..${BASE_REF} --oneline
     ```
-    - If the tree is dirty with this task's uncommitted changes, stop: stage via `pk:commit` first (milestone git boundary).
+    - If the tree is dirty with this task's uncommitted changes, stop: ask the human to explicitly invoke `pk:commit` (user-only) first (milestone git boundary); never start it by inference.
     - If the resolved base remote's target base branch advanced (log shows commits), rebase or merge before opening the PR; never push a known-conflicted branch.
     - Require `Quality Gate: measured this turn` (applicable verification command actually run per the task's ceremony and project quality contract, e.g. tests, typecheck, or artifact-appropriate documentation validator) before `gh pr create`. Otherwise record `not measured` and do not open the PR.
-    - On conflict or dirty tree, emit `> [!WARNING]` titled `### 🚫BLOCKED:` with exact resolve commands. In the ordinary flow, do not commit, push, or create a PR without explicit human authorization. An explicitly authorized `pk:auto` run (`--until pr` / `--full`) supplies standing authorization only for its local commits, branch push, and draft-PR creation within that run (see Action Authority Model in `protocols/code-quality-gate.md`). A human alone executes a merge, even after explicit authorization.
+    - On conflict or dirty tree, emit `> [!WARNING]` titled `### 🚫BLOCKED:` with exact resolve commands. In the ordinary flow, do not commit, push, or create a PR without explicit human authorization. Only an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` command supplies standing authorization, and only for its local commits, branch push, and draft-PR creation within that run; a default review-bounded invocation grants no such authority (see Action Authority Model in `protocols/code-quality-gate.md`). A human alone executes a merge, even after explicit authorization.
 3. **Review Commit History**:
-   Ensure commits on the branch follow Conventional Commits format (`feat:`, `fix:`, `refactor:`, `test:`). If commits are messy, suggest cleaning them up via `pk:commit` before opening the PR.
+   Ensure commits on the branch follow Conventional Commits format (`feat:`, `fix:`, `refactor:`, `test:`). If commits are messy, recommend that the human invoke user-only `pk:commit` to clean them up before opening the PR.
 
 ---
 
@@ -85,7 +85,7 @@ A consistent Task Record or validator result proves durable evidence consistency
 
 ### Execution-Control PR Evidence Template
 
-For Level 2 (Controlled) and Level 3 (Release-Critical) Work, use the optional **Execution-Control Traceability** section in `templates/pull-request-template.md` to link the Task ID and canonical record, `awaiting_review` state, acceptance results, exact revision, checkpoint/handoff, CI, blockers, scope changes, and exceptions. For Level 0 (Direct) and Level 1 (Standard) Work, record `N/A`. Keep `gh pr create` optional: ordinary PR creation requires explicit developer approval, while an authorized `pk:auto` run may create only a draft PR within its declared boundary. A passing validator or CI job does not approve opening, merging, shipping, or deploying the PR; only a human executes a merge.
+For Level 2 (Controlled) and Level 3 (Release-Critical) Work, use the optional **Execution-Control Traceability** section in `templates/pull-request-template.md` to link the Task ID and canonical record, `awaiting_review` state, acceptance results, exact revision, checkpoint/handoff, CI, blockers, scope changes, and exceptions. For Level 0 (Direct) and Level 1 (Standard) Work, record `N/A`. Keep `gh pr create` optional: ordinary PR creation requires explicit developer approval, while an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` run may create only a draft PR within its declared boundary. A passing validator or CI job does not approve opening, merging, shipping, or deploying the PR; only a human executes a merge.
 
 ---
 
@@ -125,7 +125,7 @@ Provide the generated PR description to the developer in two formats:
     ```bash
     gh pr create --base <target-base> --title "<type>(<scope>): <summary>" --body-file pr-body.md
     ```
-    `gh pr create --base <target-base> --web` is an ordinary-flow interactive alternative only after that same authorization. Do not use an unqualified ready-PR command or `--web` fallback inside `pk:auto`. Never omit `--base`, as GitHub CLI otherwise defaults to the repository default branch or local merge base rather than the intended target.
+    `gh pr create --base <target-base> --web` is an ordinary-flow interactive alternative only after that same authorization. Do not use an unqualified ready-PR command or `--web` fallback inside the literal `pk:auto --until pr` / `--full` exception. Never omit `--base`, as GitHub CLI otherwise defaults to the repository default branch or local merge base rather than the intended target.
     Capture the command's URL output (or query afterward with `gh pr view --json url --jq .url`). If no URL is available, write `PR URL: not measured — paste link from browser`. Never invent a URL.
 
 ### PR Link Callout (Dual-Compatible)

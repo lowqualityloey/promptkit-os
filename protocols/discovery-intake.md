@@ -287,8 +287,8 @@ These checks are manual by design. A green static suite does not prove live-agen
 
 ## H. Relationship to Other Workflows
 
-- **`pk:onboard`** runs this protocol as Phase 0 for greenfield repositories, and continues to use passive discovery for brownfield repositories.
-- **`pk:plan`** runs a Step 0 preflight that reads intake state: `complete` proceeds unchanged, `incomplete` runs the bounded intake or routes to `pk:onboard`.
+- **`pk:onboard`** (user-only) runs this protocol as Phase 0 for greenfield repositories, and continues to use passive discovery for brownfield repositories, only when explicitly invoked by the human.
+- **`pk:plan`** runs a Step 0 preflight that reads intake state: `complete` proceeds unchanged, `incomplete` runs the bounded intake or recommends that the human explicitly invoke `pk:onboard`; inference never starts `pk:onboard` (see `workflows/route.md` Invocation Boundary).
 - **`pk:design`** consumes slot 6 outputs (design-tool links, screenshots, token exports) instead of reverse-engineering visual intent later.
 - **`pk:sync`** and **`pk:checkpoint`** apply the §F interception rule.
 - **`pk:tasks`** consumes the MVP floor and Later ledger boundary, so deferred items are not decomposed into implementation work.

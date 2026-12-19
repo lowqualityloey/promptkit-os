@@ -37,7 +37,7 @@ Neither preset relaxes a hard gate. Push, PR, destructive operations and Level 3
 
 ### Phase 1: Detect
 1. Read `./PROMPTKIT.md`: parse the machine-readable `profile:` line (authoritative) and the `## 0. PromptKit OS Profile` body.
-2. If `PROMPTKIT.md` is missing, do not guess: route to `pk:onboard` (or run `init.sh` with the desired flag), then re-enter.
+2. If `PROMPTKIT.md` is missing, do not guess: ask the human to explicitly invoke `pk:onboard` (user-only; or run `init.sh` with the desired flag), then re-enter. Never start `pk:onboard` by inference.
 3. Report current profile to the developer in one line.
 
 ### Phase 2: Decide (flags, picker, or non-interactive default)

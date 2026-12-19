@@ -28,6 +28,8 @@ Before selecting a workflow, classify the request using the composable 4-level c
 
 For authoritative Level 0–3 classification, escalation, downgrade, and Task Record rules, see [`workflows/route.md`](../workflows/route.md). For context acquisition rules, the Z0–Z4 zoom ladder, and the Context Provider Capability Contract, see [`protocols/context-economy.md`](../protocols/context-economy.md).
 
+**Invocation boundary:** `scripts/workflow-invocation-classes.txt` owns classification (`user-only`: `auto`, `commit`, `onboard`, `pr`, `ship`; other 21 workflows are `model-invocable`). `workflows/route.md` owns invocation semantics, `protocols/code-quality-gate.md` owns action authority, and `docs/ENFORCEMENT.md` §5d owns host behavior. Model inference never starts a user-only workflow; explicit human invocation is required where host policy permits, unknown or ambiguous host policy defers to the explicit host-native invocation path, and record-bound replies cannot start a new user-only workflow or widen authorization.
+
 - The Task Record is authoritative for Controlled Work. `docs/STATE.md` is a synchronized projection owned by `pk:checkpoint`; external issues, dated breakdowns, board statuses, and conversation claims are supporting references.
 - Existing records, workflow triggers, owners, approval boundaries, release protections, and rollback boundaries remain valid. Adaptation fields and sections are additive and do not require retroactive migration.
 
