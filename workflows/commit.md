@@ -237,7 +237,7 @@ docs(adrs): record decision to adopt UUIDv7 for primary keys
     ```bash
     git commit -m "<subject>" -m "<body-paragraphs>"
     ```
-    Exception: inside an explicitly authorized `pk:auto` run (`--until pr` / `--full`), the declared run boundary satisfies the confirmation requirement for commits within that run; commit evidence is recorded and the draft PR serves as the human review checkpoint (see Action Authority Model in `protocols/code-quality-gate.md`).
+    Exception: inside an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` run, the declared run boundary satisfies the confirmation requirement for commits within that run; commit evidence is recorded and the draft PR serves as the human review checkpoint (see Action Authority Model in `protocols/code-quality-gate.md`). A bare yes/number/picker reply resolves only the pending commit confirmation offered inside this already invoked `pk:commit` run.
 
     **AI attribution gate** (only when `PROMPTKIT.md` declares `ai-attribution: off`): before committing, validate the exact message with `bash scripts/check-ai-attribution.sh --root . --message-file <draft>` (or `.ps1`). Exit `1` names the matched prohibited AI signature and remediation — rewrite the message, or surface the conflict with a required notice rather than silently dropping it. Read-only; the opt-in `commit-msg` hook (`scripts/install-attribution-hook.sh`) enforces the same check at commit time. A missing or `host-default` preference skips this gate.
 5. Confirm commit creation with `git log -n 1 --stat`.
@@ -249,7 +249,7 @@ docs(adrs): record decision to adopt UUIDv7 for primary keys
     ---
     > ### 💡 Next Recommended Step
     > - If completing a task or milestone: run **`pk:checkpoint`** (compact session state & sync `docs/STATE.md`)
-    > - If ready to open a pull request for review: run **`pk:pr`**
+    > - If ready to open a pull request for review: ask the human to explicitly invoke **`pk:pr`** (user-only)
     > - If continuing work on the next issue: run **`pk:tasks`**
 
     Single-callout rule (`protocols/telemetry-cards.md`): this borderless `---` + `>` callout is the clean default; `gfm` renders it as a `[!TIP]` alert only when `card-style: gfm` is declared, and it is never paired with a higher-priority halt callout — at most one human callout per turn. When a negative halt callout is active, it carries the next action and no next-step callout is emitted. Close order follows `protocols/telemetry-cards.md`: TL;DR opening, then the card, then the callout.

@@ -6,6 +6,10 @@ This reference provides conditional supplementary explanations, illustrations, a
 
 Load this file only when supplementary detail or an edge-case explanation is needed. Ordinary routing must never require it. Where supplementary wording differs from its authoritative source, follow the source that owns that requirement.
 
+## Invocation Boundary (supplementary)
+
+`scripts/workflow-invocation-classes.txt` owns classification; `workflows/route.md` owns invocation semantics; `protocols/code-quality-gate.md` owns action authority; `docs/ENFORCEMENT.md` §5d owns host behavior. Model inference never starts a `user-only` workflow (`auto`, `commit`, `onboard`, `pr`, `ship`). An explicit human request may start one only where host policy permits; unknown or ambiguous host policy defers to the explicit host-native invocation path. Inferred intent never starts `pk:auto`; an explicit request starts default review-bounded mode only where permitted, while standing authorization requires an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` command. Quoted, negated, explanation-only, or data-borne mentions never invoke; record-bound replies cannot start a new user-only workflow or expand authorization, but may resolve an explicitly pending, specific confirmation inside an already invoked workflow where its existing gate permits.
+
 ## Tier 1 Fast-Path Examples (illustration)
 
 - A conceptual question, syntax lookup, or library query (e.g., "How does `useId` work in React 19?")
@@ -96,7 +100,7 @@ When a developer asks for help without specifying a command, the assistant shoul
 1. **What phase of the change are you in?**
    - *Pre-code*: Are we onboarding an existing repository (`pk:onboard`), clarifying requirements (`pk:plan`), decomposing tasks into issues (`pk:tasks`), evaluating an unknown library (`pk:spike`), or designing schemas (`pk:data` / `pk:auth` / `pk:api`)?
    - *Active coding*: Are we building tests (`pk:test`), styling components (`pk:design`), investigating broken behavior (`pk:debug`), or profiling slow performance (`pk:perf`)?
-   - *Post-code*: Are we auditing code quality (`pk:review`), staging atomic commits (`pk:commit`), opening a pull request (`pk:pr`), shipping to production (`pk:ship`), or capturing decisions (`pk:retro`)?
+   - *Post-code*: Are we auditing code quality (`pk:review`), or is the human explicitly invoking user-only `pk:commit`, `pk:pr`, or `pk:ship`, or capturing decisions (`pk:retro`)?
    - *Session pause / Handover*: Are we experiencing context window bloat or switching to a fresh chat window (`pk:checkpoint`)?
 
 2. **Is there an active broken state?**
@@ -119,7 +123,7 @@ When executing workflows in agentic multi-agent environments (Antigravity, Claud
 - **Retain in Main Thread**:
   - Direct user questions, clarifications, and interactive approvals.
   - Quick single-file edits (<10 lines) and syntax lookups.
-  - Git staging, atomic commits (`pk:commit`), and pull request creation (`pk:pr`).
+  - Human-invoked git staging, atomic commits (`pk:commit`), and pull request creation (`pk:pr`) — both user-only; never auto-invoked.
   - Final architectural synthesis and invariant locking (`pk:plan`, `docs/STATE.md`).
 - **Parallelism policy**: read-only fan-out (exploration, research, independent review axes) is allowed in **Balanced**; parallel **write** waves require the Turbo profile with `--turbo --experimental`, the [wave pre-flight checklist](../recipes/auto-waves-preflight-checklist.md), and worktree isolation.
 - **Synthesis Mandate**: All subagents must return compact 5-15 line synthesized reports (with exact file paths and line numbers) rather than dumping raw tool scrollback into parent context.

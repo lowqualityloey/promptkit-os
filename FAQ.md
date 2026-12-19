@@ -102,7 +102,7 @@ Think of it as: Linux is to commands what PromptKit OS is to AI coding assistant
 # macOS / Linux — Balanced profile (26 workflows, default)
 git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit && ./.promptkit/init.sh --balanced
 
-# Lite profile (6 utility workflows, 1,440 tokens static overhead)
+# Lite profile (6 utility workflows, 1,445 tokens static overhead)
 git submodule add https://github.com/lowqualityloey/promptkit-os.git .promptkit && ./.promptkit/init.sh --lite
 
 # Windows (PowerShell)
@@ -258,7 +258,7 @@ You: [Reviews, edits, commits]
 **Short Answer**: PromptKit OS measures static directive payloads and per-task payload savings mechanically in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md). Conversational scenario estimates and dollar examples are illustrative models based on workflow design assumptions, not production telemetry.
 
 **Mechanically Measured Benchmarks** (from `docs/BENCHMARKS.md`):
-- **Static Directives**: ~1,440 tokens (Lite) and ~2,383 tokens (Balanced) at bytes/4 convention, saving 93–96% vs inlining workflows statically.
+- **Static Directives**: ~1,445 tokens (Lite) and ~2,403 tokens (Balanced) at bytes/4 convention, saving 93–96% vs inlining workflows statically.
 - **Dynamic Per-Task Payloads**: the current per-task reductions for `pk:fix`, `pk:plan`, and `pk:ship`
   are published in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) under *Measured Per-Task Context Breakdown*.
   They are referenced there rather than restated here so the two cannot drift apart.
@@ -472,7 +472,7 @@ Remember: **AI assistants aren't perfect**. PromptKit structures their reasoning
 **How it works**:
 - **Baseline footprint**: Initialization scripts inject only a lean router directive into your configuration file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) — current measured footprints live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 - **On-demand loading**: The AI only reads specific workflow files (e.g. `workflows/debug.md`) from the local filesystem when that specific workflow is triggered or routed.
-- **Comparison to monolithic prompts**: Traditional prompt packs inline all rules, workflows, and templates directly into the prompt on every turn, consuming ~19,794 to ~75,505 tokens statically before work begins (historical core-6 lifecycle figures; current core-six baseline is 31,986 tokens / ~32.0k, full 26-workflow set is 134,928 tokens). PromptKit reduces static directive-size overhead by ~93% in Balanced (2,369 tokens) and ~96% in Lite (1,424 tokens) compared to the ~32.0k current core-subset baseline (static directive-size comparison, not measured runtime token consumption).
+- **Comparison to monolithic prompts**: Traditional prompt packs inline all rules, workflows, and templates directly into the prompt on every turn, consuming ~19,794 to ~75,505 tokens statically before work begins (historical core-6 lifecycle figures; current core-six baseline is 33,213 tokens / ~33.2k, full 26-workflow set is 136,596 tokens). PromptKit reduces static directive-size overhead by ~93% in Balanced (2,403 tokens) and ~96% in Lite (1,445 tokens) compared to the ~33.2k current core-subset baseline (static directive-size comparison, not measured runtime token consumption).
 - **Subagent context preservation**: Multi-file exploration is delegated to subagents whose results are synthesized into compact findings, reducing conversational bloat by up to 98%.
 - **Mechanical verification**: Measure your exact active directive token footprint anytime using `pwsh -File .promptkit/scripts/measure-tokens.ps1` (or `bash .promptkit/scripts/measure-tokens.sh`).
 

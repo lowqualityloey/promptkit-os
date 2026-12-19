@@ -10,6 +10,12 @@
 #   user-only        a human must invoke it; a model must not select it
 #   model-invocable  a model may select it when the request matches
 #
+# This manifest owns classification only. Invocation semantics (explicit human
+# requests, quoted/negated/explanatory exclusions, host-gate deferral, pk:auto
+# default review-bounded mode, literal bounded standing authorization, and
+# record-bound confirmation) live in workflows/route.md. Action authority lives
+# in protocols/code-quality-gate.md; host behavior lives in docs/ENFORCEMENT.md 5d.
+#
 # Blank lines and lines beginning with "#" are ignored. Ordering is LC_ALL=C
 # so the file diffs deterministically.
 

@@ -1,7 +1,7 @@
 # Autonomous SDLC Workflow (Unattended Pipeline Meta-Orchestrator)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:auto` (or via Smart Routing on phrases like *"handle this end-to-end"*, *"leave it in automation"*, *"hands-off"*)
+Invoke explicitly with `pk:auto` for default review-bounded mode (explicit human request only, where host policy permits; inferred intent never starts it), or with literal `pk:auto --until pr` / `pk:auto --full` for bounded standing authorization (see Invocation Boundary in `workflows/route.md`).
 
 ## Mission
 Serve as PromptKit OS's **Autonomous SDLC Meta-Orchestrator** — coordinating and chaining domain workflows (`pk:plan` → `pk:tasks` → code → `pk:test` → `pk:review` → `pk:commit`) sequentially without intermediate prompt friction, always stopping at the declared terminal boundary. The default `review ready` boundary halts before any git commit, PR, or push.
@@ -118,7 +118,7 @@ HUMAN
 ```
 
 ### Human Gates
-Review checkpoint after every wave; merge/deploy never enter the loop. Scope changes during refine use the normal Scope Change path, not silent mutation. Tick the [wave pre-flight checklist](../docs/recipes/auto-waves-preflight-checklist.md) before `--waves`; map plain-English intent with the [phrase→boundary sheet](../docs/recipes/auto-phrase-boundary-sheet.md).
+Review checkpoint after every wave; merge/deploy never enter the loop. Scope changes during refine use the normal Scope Change path, not silent mutation. Tick the [wave pre-flight checklist](../docs/recipes/auto-waves-preflight-checklist.md) before `--waves`; map intent to its required literal command and boundary with the [phrase→boundary sheet](../docs/recipes/auto-phrase-boundary-sheet.md).
 
 ### Pause, Checkpoint & Resume (Turbo-gated experiment)
 
@@ -145,7 +145,7 @@ halt:
 On Turn 1 of autonomous execution, announce the declared boundary rather than assuming the default. State the matching stop point from the boundary table above:
 
 ```text
-[PromptKit OS: Smart-routed to workflows/auto.md (Autonomous Loop) — boundary: <declared stop point>]
+[PromptKit OS: workflows/auto.md (Autonomous Loop, explicitly invoked) — boundary: <declared stop point>]
 ⚡ Mode: Autonomous SDLC Pipeline
 🛑 Safety Boundary: Halts at the declared boundary. Only `--until pr` / `--full` authorize in-run commits, branch push, and draft-PR creation; every run halts before merge or deployment, and only a human executes a merge. 3-strike test circuit breaker active.
 Press Stop / Ctrl+C anytime to switch to manual pairing.
@@ -153,7 +153,7 @@ Press Stop / Ctrl+C anytime to switch to manual pairing.
 
 ### Run Authorization & Scope (Authority Model Exception)
 
-Per the Action Authority Model in `protocols/code-quality-gate.md`, remote actions need explicit human authorization. For `pk:auto` the invocation itself is that authorization, scoped as follows:
+Per the Action Authority Model in `protocols/code-quality-gate.md`, remote actions need explicit human authorization. For `pk:auto`, only an explicitly invoked literal `pk:auto --until pr` or `pk:auto --full` command supplies standing authorization, scoped as follows; a default review-bounded invocation authorizes no commit, push, or PR:
 
 - **`--until pr` / `--full` = standing authorization** for local commits, branch push, and draft-PR creation within this run only. Create every PR as a draft (`gh pr create --draft` or the MCP equivalent with `draft: true`); a ready/non-draft PR requires separate explicit human authorization. The draft PR is the human review checkpoint. Merge is human-executed and never part of the exception; tag, publish, deploy, and rollback are never included.
 - **Scope frozen at invocation**: `--full` covers only the tasks uncompleted in `docs/STATE.md` when the run starts. Newly discovered tasks require a new run (new authorization).
@@ -218,6 +218,8 @@ The authorization checkpoint must remain resolvable after `docs/STATE.md` compac
                       pk:commit (Secret scan clean)
                        pk:pr (Verification evidence)
 ```
+
+Phase 6 runs only where authority covers it: an explicitly invoked literal `pk:auto --until pr` / `--full` run within its frozen boundary; an external-harness run whose direct human run-start instruction explicitly declares `pr` or `full` and is quoted and frozen in `docs/STATE.md`; or an applicable human-approved Batch Authorization whose declared boundary and milestone scope already cover those actions. Default review-bounded runs halt at `review ready` with no commit, push, or PR; external-harness continuation loops inherit no `--until pr` / `--full` authority; a Batch Authorization cannot widen a narrower run boundary, and conflicting boundary evidence halts for clarification. The `pk:commit` / `pk:pr` labels in Phase 6 denote in-run actions under this authority; they never start user-only workflows by inference.
 
 ---
 
