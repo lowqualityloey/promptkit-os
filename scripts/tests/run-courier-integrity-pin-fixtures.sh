@@ -94,8 +94,17 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const source = fs.readFileSync(process.argv[2], 'utf8');
 const version = '9.8.7';
+const expectedPlatform = process.env.PROMPTKIT_EXPECTED_PLATFORM;
+if (expectedPlatform) {
+  assert.equal(process.platform, expectedPlatform,
+    `expected platform ${expectedPlatform} from PROMPTKIT_EXPECTED_PLATFORM, got ${process.platform} (node ${process.version}, arch ${process.arch})`);
+}
+console.log(`PASS|runtime: node ${process.version}, platform ${process.platform}, arch ${process.arch}${expectedPlatform ? `, expected ${expectedPlatform}` : ''}`);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'promptkit-courier-exec-'));
 try {
+  // Keep production transaction-status temp dirs inside the disposable fixture root.
+  const childTemp = path.join(work, 'child temp');
+  fs.mkdirSync(childTemp, { recursive: true });
   const fixture = path.join(work, 'fixture', 'promptkit-os-v9.8.7');
   fs.mkdirSync(fixture, { recursive: true });
   fs.writeFileSync(
@@ -117,7 +126,7 @@ try {
       'if ($env:PROMPTKIT_STUB_EXIT) { exit ([int]$env:PROMPTKIT_STUB_EXIT) }\n'
   );
   const archive = path.join(work, 'fixture.tar.gz');
-  const packed = spawnSync('tar', ['-czf', archive, '-C', path.join(work, 'fixture'), 'promptkit-os-v9.8.7'], { stdio: 'inherit' });
+  const packed = spawnSync('tar', ['-czf', 'fixture.tar.gz', '-C', 'fixture', 'promptkit-os-v9.8.7'], { cwd: work, stdio: 'inherit' });
   assert.equal(packed.status, 0, `stub archive creation: ${packed.error || packed.status}`);
   const digest = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
   // Archive missing both init.sh and init.ps1 to exercise pre-execution launch failure recovery.
@@ -125,7 +134,7 @@ try {
   fs.mkdirSync(noInitFixture, { recursive: true });
   fs.writeFileSync(path.join(noInitFixture, 'README.md'), 'no installer\n');
   const noInitArchive = path.join(work, 'no-init.tar.gz');
-  const packedNoInit = spawnSync('tar', ['-czf', noInitArchive, '-C', path.join(work, 'no-init-fixture'), 'promptkit-os-v9.8.7'], { stdio: 'inherit' });
+  const packedNoInit = spawnSync('tar', ['-czf', 'no-init.tar.gz', '-C', 'no-init-fixture', 'promptkit-os-v9.8.7'], { cwd: work, stdio: 'inherit' });
   assert.equal(packedNoInit.status, 0, `no-init archive creation: ${packedNoInit.error || packedNoInit.status}`);
   const noInitDigest = crypto.createHash('sha256').update(fs.readFileSync(noInitArchive)).digest('hex');
   // Deliberately invalid archive bytes, pinned by their own digest so the integrity
@@ -196,6 +205,7 @@ try {
     return entries;
   }
   let cases = 0;
+  let win32WslUncAvailable = false;
   function run(name, bin, opts = {}) {
     const root = opts.root || path.join(work, 'projects', name);
     if (!opts.skipProjectSetup) {
@@ -230,7 +240,7 @@ try {
     const stderr = path.join(work, `${name}-stderr.txt`);
     const env = { ...process.env, NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
       PROMPTKIT_STUB_ARCHIVE: opts.archive || archive, PROMPTKIT_STUB_FETCH_MARKER: fetchMarker,
-      PROMPTKIT_STUB_MARKER: installerMarker };
+      PROMPTKIT_STUB_MARKER: installerMarker, TMPDIR: childTemp, TEMP: childTemp, TMP: childTemp };
     if (opts.installerExit !== undefined) env.PROMPTKIT_STUB_EXIT = String(opts.installerExit);
     if (opts.txStates !== undefined) env.PROMPTKIT_STUB_TX_STATES = opts.txStates;
     else delete env.PROMPTKIT_STUB_TX_STATES;
@@ -443,39 +453,101 @@ try {
 
   // Representative preflight probe fault injection (policy rejection, missing pwsh, pass,
   // non-bypass argv guard, and probe cleanup). Uses platform-native shims so the Node
-  // block remains portable on both POSIX and native Windows Node.
-  const preflightStage = path.join(work, 'preflight-stage');
+  // block remains portable on both POSIX and native Windows Node. On Windows the shims
+  // are temporary native PE executables compiled with the built-in Framework csc.exe.
+  const preflightStage = path.join(work, 'preflight stage');
   fs.mkdirSync(preflightStage, { recursive: true });
-  const fakeBin = path.join(work, 'fake-pwsh-bin');
+  const fakeBin = path.join(work, 'fake pwsh bin');
   fs.mkdirSync(fakeBin, { recursive: true });
-  const argvLog = path.join(work, 'preflight-argv.log');
+  const rejectArgvLog = path.join(fakeBin, 'pwsh-reject-argv.log');
+  const okArgvLog = path.join(fakeBin, 'pwsh-ok-argv.log');
   let pwshReject, pwshOk;
   if (process.platform === 'win32') {
-    pwshReject = path.join(fakeBin, 'pwsh-reject.cmd');
-    pwshOk = path.join(fakeBin, 'pwsh-ok.cmd');
-    fs.writeFileSync(pwshReject, `@echo off\r\necho %* > "${argvLog}"\r\necho SecurityError: File is not digitally signed. 1>&2\r\nexit /b 1\r\n`);
-    fs.writeFileSync(pwshOk, `@echo off\r\necho %* > "${argvLog}"\r\necho PROMPTKIT_PREFLIGHT_OK\r\nexit /b 0\r\n`);
+    const compilerCandidates = [];
+    const seenRoots = new Set();
+    for (const key of ['SystemRoot', 'WINDIR']) {
+      const root = process.env[key];
+      if (!root || seenRoots.has(root.toLowerCase())) continue;
+      seenRoots.add(root.toLowerCase());
+      compilerCandidates.push(
+        path.join(root, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+        path.join(root, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe')
+      );
+    }
+    assert.ok(compilerCandidates.length > 0,
+      'native Windows preflight stubs require SystemRoot or WINDIR; checked: (no root variable set)');
+    const cscPath = compilerCandidates.find((candidate) => fs.existsSync(candidate));
+    assert.ok(cscPath, `native Windows preflight stubs require csc.exe; checked: ${compilerCandidates.join(', ')}`);
+    const compileStub = (name, mode) => {
+      const sourcePath = path.join(fakeBin, `${name}.cs`);
+      const exePath = path.join(fakeBin, `${name}.exe`);
+      const logName = `${name}-argv.log`;
+      const csharp = [
+        'using System;',
+        'using System.IO;',
+        'using System.Text;',
+        '',
+        'internal static class PreflightStub',
+        '{',
+        '    private static int Main(string[] args)',
+        '    {',
+        '        string baseDir = AppDomain.CurrentDomain.BaseDirectory;',
+        `        string logPath = Path.Combine(baseDir, "${logName}");`,
+        '        File.WriteAllText(logPath, string.Join(" ", args) + Environment.NewLine, new UTF8Encoding(false));',
+        mode === 'reject'
+          ? '        Console.Error.WriteLine("SecurityError: File is not digitally signed.");'
+          : '        Console.Out.WriteLine("PROMPTKIT_PREFLIGHT_OK");',
+        `        return ${mode === 'reject' ? 1 : 0};`,
+        '    }',
+        '}',
+        '',
+      ].join('\n');
+      fs.writeFileSync(sourcePath, csharp, 'ascii');
+      const compiled = spawnSync(cscPath, ['/nologo', '/target:exe', `/out:${exePath}`, sourcePath], {
+        cwd: work,
+        encoding: 'utf8',
+      });
+      assert.equal(compiled.status, 0,
+        `compile ${name} stub failed: ${compiled.error || compiled.status}\n${compiled.stdout || ''}${compiled.stderr || ''}`);
+      assert.ok(fs.existsSync(exePath), `compile ${name} stub did not create ${exePath}`);
+      const binary = fs.readFileSync(exePath);
+      assert.ok(binary.length >= 2 && binary[0] === 0x4d && binary[1] === 0x5a,
+        `compiled ${name} stub is missing the MZ executable header`);
+      return exePath;
+    };
+    pwshReject = compileStub('pwsh-reject', 'reject');
+    pwshOk = compileStub('pwsh-ok', 'ok');
+    console.log(`PASS|windows-preflight-stubs: csc=${cscPath}; reject=${pwshReject}; ok=${pwshOk}`);
   } else {
     pwshReject = path.join(fakeBin, 'pwsh-reject.sh');
     pwshOk = path.join(fakeBin, 'pwsh-ok.sh');
-    fs.writeFileSync(pwshReject, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${argvLog}"\necho "SecurityError: File is not digitally signed." >&2\nexit 1\n`);
-    fs.writeFileSync(pwshOk, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${argvLog}"\necho "PROMPTKIT_PREFLIGHT_OK"\nexit 0\n`);
+    fs.writeFileSync(pwshReject, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${rejectArgvLog}"\necho "SecurityError: File is not digitally signed." >&2\nexit 1\n`);
+    fs.writeFileSync(pwshOk, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${okArgvLog}"\necho "PROMPTKIT_PREFLIGHT_OK"\nexit 0\n`);
     fs.chmodSync(pwshReject, 0o755);
     fs.chmodSync(pwshOk, 0o755);
   }
+  fs.rmSync(rejectArgvLog, { force: true });
+  fs.rmSync(okArgvLog, { force: true });
   const pfRej = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: pwshReject });
   assert.equal(pfRej.ok, false, 'preflight policy rejection must fail');
   assert.equal(pfRej.policyRejected, true, 'preflight must classify SecurityError as policyRejected');
-  const rejArgv = fs.readFileSync(argvLog, 'utf8');
-  assert.match(rejArgv, /-NoProfile -File /, 'preflight must invoke -NoProfile -File');
+  assert.ok(fs.existsSync(rejectArgvLog), 'preflight rejection must create a fresh argument log');
+  assert.ok(!fs.existsSync(okArgvLog), 'preflight rejection must not create the success argument log');
+  const rejArgv = fs.readFileSync(rejectArgvLog, 'utf8');
+  assert.match(rejArgv, /-NoProfile -File /, 'preflight rejection must invoke -NoProfile -File');
   assert.doesNotMatch(rejArgv, /ExecutionPolicy|Bypass/i, 'preflight must never pass -ExecutionPolicy Bypass');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after rejection');
   const pfOk = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: pwshOk });
   assert.equal(pfOk.ok, true, 'preflight pass');
-  assert.doesNotMatch(fs.readFileSync(argvLog, 'utf8'), /ExecutionPolicy|Bypass/i, 'preflight pass must never pass Bypass');
+  assert.ok(fs.existsSync(okArgvLog), 'preflight pass must create a fresh argument log');
+  const okArgv = fs.readFileSync(okArgvLog, 'utf8');
+  assert.match(okArgv, /-NoProfile -File /, 'preflight pass must invoke -NoProfile -File');
+  assert.doesNotMatch(okArgv, /ExecutionPolicy|Bypass/i, 'preflight pass must never pass Bypass');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after pass');
   const pfMissing = courierMod.preflightInstaller(preflightStage, { platform: 'win32', pwshBin: path.join(fakeBin, 'no-such-pwsh') });
   assert.equal(pfMissing.ok, false, 'preflight missing pwsh must fail');
+  assert.equal(pfMissing.spawnError && pfMissing.spawnError.code, 'ENOENT', 'preflight missing pwsh must report ENOENT');
+  assert.equal(pfMissing.policyRejected, false, 'preflight missing pwsh must not be classified as policy rejected');
   assert.deepEqual(fs.readdirSync(preflightStage), [], 'preflight must clean up probe after ENOENT');
 
   // Backup creation collision (both file AND directory) aborts --force before mutation
@@ -502,20 +574,205 @@ try {
   const outsideTargetDir = path.join(work, 'outside-symlink-target');
   fs.mkdirSync(outsideTargetDir, { recursive: true });
   fs.writeFileSync(path.join(outsideTargetDir, 'secret.txt'), 'do-not-traverse');
-  let symlinksTested = false;
-  try {
-    fs.symlinkSync(outsideTargetDir, path.join(nestedSrc, 'custom', 'ext-link'), process.platform === 'win32' ? 'junction' : 'dir');
-    symlinksTested = true;
-  } catch (_) {
-    // Symlinks may require elevated privileges on some Windows hosts; nested dirs/files/engine.json still verify.
+  // Directory-symlink coverage skips only for recognized Windows privilege errors.
+  const symlinkSkipPrivilegeCodes = new Set(['EPERM', 'EACCES']);
+  function tryDirectorySymlink(target, linkPath, options = {}) {
+    const platform = options.platform || process.platform;
+    const symlinkSync = options.symlinkSync || fs.symlinkSync;
+    const log = options.log || console.log;
+    const label = options.label || 'backup-symlink-unit-check';
+    try {
+      symlinkSync(target, linkPath, 'dir');
+      return true;
+    } catch (err) {
+      if (platform === 'win32' && err && symlinkSkipPrivilegeCodes.has(err.code)) {
+        log(`SKIP|${label}: 1 subcheck skipped (directory symlink creation requires Windows privilege: ${err.code})`);
+        return false;
+      }
+      throw err;
+    }
   }
+  function createRequiredJunction(target, linkPath, options = {}) {
+    const symlinkSync = options.symlinkSync || fs.symlinkSync;
+    symlinkSync(target, linkPath, 'junction');
+  }
+  // Permanent regression guard: only EPERM/EACCES on Windows directory symlinks may skip.
+  const unexpectedSymlinkCodes = ['EIO', 'ENOENT', 'EEXIST'];
+  const unexpectedSkipLines = [];
+  for (const type of ['dir', 'junction']) {
+    for (const code of unexpectedSymlinkCodes) {
+      const injected = Object.assign(new Error(`${code}: injected ${type} symlink setup failure`), { code });
+      const invoke = type === 'dir'
+        ? () => tryDirectorySymlink(outsideTargetDir, path.join(work, `injected-${type}-${code}`), {
+          platform: 'win32',
+          symlinkSync: () => { throw injected; },
+          log: (line) => unexpectedSkipLines.push(line),
+        })
+        : () => createRequiredJunction(outsideTargetDir, path.join(work, `injected-${type}-${code}`), {
+          symlinkSync: () => { throw injected; },
+        });
+      assert.throws(invoke, (err) => err === injected,
+        `unexpected ${code} during ${type} symlink setup must be rethrown, not skipped`);
+    }
+  }
+  assert.deepEqual(unexpectedSkipLines, [], 'unexpected symlink setup errors must not emit SKIP lines');
+  for (const code of ['EPERM', 'EACCES']) {
+    const skipLines = [];
+    const skipped = tryDirectorySymlink(outsideTargetDir, path.join(work, `injected-skip-${code}`), {
+      platform: 'win32',
+      symlinkSync: () => { throw Object.assign(new Error(`${code}: injected privilege failure`), { code }); },
+      log: (line) => skipLines.push(line),
+    });
+    assert.equal(skipped, false, `Windows directory symlink ${code} must be skipped`);
+    assert.equal(skipLines.length, 1, `Windows directory symlink ${code} skip must log once`);
+    assert.ok(skipLines[0].includes(code), `Windows directory symlink ${code} skip line must identify the code`);
+    const posixError = Object.assign(new Error(`${code}: injected non-Windows symlink failure`), { code });
+    assert.throws(() => tryDirectorySymlink(outsideTargetDir, path.join(work, `injected-posix-${code}`), {
+      platform: 'linux',
+      symlinkSync: () => { throw posixError; },
+      log: (line) => unexpectedSkipLines.push(line),
+    }), (err) => err === posixError,
+    `${code} outside Windows directory-symlink setup must be rethrown, not skipped`);
+  }
+  assert.deepEqual(unexpectedSkipLines, [], 'non-skippable symlink setup errors must not emit SKIP lines');
+  console.log('PASS|symlink-setup-error-classification: EIO/ENOENT/EEXIST rethrown; EPERM/EACCES skip only Windows directory symlinks');
+
   const nestedBkp = path.join(work, 'nested-force-bkp');
   courierMod.backupKitTree(nestedSrc, nestedBkp, 'force');
   assert.equal(fs.readFileSync(path.join(nestedBkp, 'engine.json'), 'utf8'), '{"version":"2.12.0"}\n');
   assert.equal(fs.readFileSync(path.join(nestedBkp, 'custom', 'deep', 'local.md'), 'utf8'), 'custom nested content\n');
-  if (symlinksTested) {
-    assert.ok(fs.lstatSync(path.join(nestedBkp, 'custom', 'ext-link')).isSymbolicLink(), 'force backup preserves symlink without dereferencing');
-    assert.equal(fs.readlinkSync(path.join(nestedBkp, 'custom', 'ext-link')), fs.readlinkSync(path.join(nestedSrc, 'custom', 'ext-link')));
+
+  // Directory-symlink coverage is separate from Windows junction coverage and runs where supported.
+  const nestedDirLinkSrc = path.join(work, 'nested-dir-symlink-src', '.promptkit');
+  fs.mkdirSync(path.join(nestedDirLinkSrc, 'custom', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(nestedDirLinkSrc, 'engine.json'), '{"version":"2.12.0"}\n');
+  fs.writeFileSync(path.join(nestedDirLinkSrc, 'custom', 'deep', 'local.md'), 'custom nested content\n');
+  if (tryDirectorySymlink(outsideTargetDir, path.join(nestedDirLinkSrc, 'custom', 'ext-link'))) {
+    const nestedDirLinkBkp = path.join(work, 'nested-dir-symlink-bkp');
+    courierMod.backupKitTree(nestedDirLinkSrc, nestedDirLinkBkp, 'force');
+    assert.equal(fs.readFileSync(path.join(nestedDirLinkBkp, 'engine.json'), 'utf8'), '{"version":"2.12.0"}\n');
+    assert.equal(fs.readFileSync(path.join(nestedDirLinkBkp, 'custom', 'deep', 'local.md'), 'utf8'), 'custom nested content\n');
+    assert.ok(fs.lstatSync(path.join(nestedDirLinkBkp, 'custom', 'ext-link')).isSymbolicLink(), 'force backup preserves symlink without dereferencing');
+    assert.equal(fs.readlinkSync(path.join(nestedDirLinkBkp, 'custom', 'ext-link')), fs.readlinkSync(path.join(nestedDirLinkSrc, 'custom', 'ext-link')));
+  }
+
+  if (process.platform === 'win32') {
+    // Windows junction coverage restores the baseline check. Node cpSync dereferences
+    // junctions on this platform, so production must fail closed without mutating source.
+    const productionCpSyncOptions = { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true };
+    function assertJunctionDereferenced(copyRoot, label) {
+      const copiedLink = path.join(copyRoot, 'custom', 'ext-link');
+      const copiedStat = fs.lstatSync(copiedLink);
+      assert.strictEqual(copiedStat.isSymbolicLink(), false, `${label}: dereferenced junction must not be a symbolic link`);
+      assert.strictEqual(copiedStat.isDirectory(), true, `${label}: dereferenced junction must be a directory`);
+      const copiedSentinel = path.join(copiedLink, 'secret.txt');
+      assert.strictEqual(fs.existsSync(copiedSentinel), true, `${label}: dereferenced junction must include secret.txt sentinel`);
+      assert.strictEqual(fs.readFileSync(copiedSentinel, 'utf8'), 'do-not-traverse', `${label}: dereferenced junction sentinel must contain exactly do-not-traverse`);
+    }
+    const guardMutationRoot = path.join(work, 'junction-dereference-guard-mutations');
+    const guardMutations = [
+      { name: 'regular-file', expected: /must be a directory/, setup: (extLink) => fs.writeFileSync(extLink, 'do-not-traverse') },
+      { name: 'empty-directory', expected: /must include secret\.txt sentinel/, setup: (extLink) => fs.mkdirSync(extLink) },
+      { name: 'missing-sentinel', expected: /must include secret\.txt sentinel/, setup: (extLink) => { fs.mkdirSync(extLink); fs.writeFileSync(path.join(extLink, 'other.txt'), 'do-not-traverse'); } },
+      { name: 'incorrect-sentinel', expected: /must contain exactly do-not-traverse/, setup: (extLink) => { fs.mkdirSync(extLink); fs.writeFileSync(path.join(extLink, 'secret.txt'), 'do-not-traverse!'); } },
+    ];
+    try {
+      for (const mutation of guardMutations) {
+        const guardCopyRoot = path.join(guardMutationRoot, mutation.name, 'copy');
+        fs.mkdirSync(path.join(guardCopyRoot, 'custom'), { recursive: true });
+        mutation.setup(path.join(guardCopyRoot, 'custom', 'ext-link'));
+        assert.throws(() => assertJunctionDereferenced(guardCopyRoot, `junction-dereference-guard-mutation:${mutation.name}`),
+          mutation.expected, `junction dereference guard must reject ${mutation.name}`);
+      }
+    } finally {
+      fs.rmSync(guardMutationRoot, { recursive: true, force: true });
+    }
+    assert.equal(fs.existsSync(guardMutationRoot), false, 'junction dereference guard mutation probes must clean up');
+    console.log('PASS|junction-dereference-guard-mutations: regular file, empty directory, missing sentinel, incorrect sentinel rejected');
+    const nestedJunctionSrc = path.join(work, 'nested-junction-src', '.promptkit');
+    fs.mkdirSync(path.join(nestedJunctionSrc, 'custom', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(nestedJunctionSrc, 'engine.json'), '{"version":"2.12.0"}\n');
+    fs.writeFileSync(path.join(nestedJunctionSrc, 'custom', 'deep', 'local.md'), 'custom nested content\n');
+    const junctionLink = path.join(nestedJunctionSrc, 'custom', 'ext-link');
+    createRequiredJunction(outsideTargetDir, junctionLink);
+    assert.ok(fs.lstatSync(junctionLink).isSymbolicLink(), 'Windows junction setup must create a symlink entry');
+    const junctionSourceBefore = snapshotTree(nestedJunctionSrc);
+    const junctionTargetBefore = snapshotTree(outsideTargetDir);
+    const junctionBackup = path.join(work, 'nested-junction-bkp');
+    let junctionBackupError = null;
+    let productionCpSyncObservation = null;
+    let productionCleanupObservation = null;
+    const originalCpSync = fs.cpSync;
+    const originalRmSync = fs.rmSync;
+    fs.cpSync = function observedProductionCpSync(source, target, options) {
+      const result = originalCpSync.apply(this, arguments);
+      if (path.resolve(target) === path.resolve(junctionBackup)) {
+        productionCpSyncObservation = {
+          source: path.resolve(source),
+          target: path.resolve(target),
+          options: { ...options },
+        };
+      }
+      return result;
+    };
+    fs.rmSync = function observedProductionRmSync(target, options) {
+      if (path.resolve(target) === path.resolve(junctionBackup)) {
+        let dereferenceError = null;
+        try {
+          assertJunctionDereferenced(junctionBackup, 'production backup before cleanup');
+        } catch (err) {
+          dereferenceError = err;
+        }
+        productionCleanupObservation = { dereferenceError };
+      }
+      return originalRmSync.apply(this, arguments);
+    };
+    try {
+      try {
+        courierMod.backupKitTree(nestedJunctionSrc, junctionBackup, 'force');
+      } catch (err) {
+        junctionBackupError = err;
+      }
+    } finally {
+      fs.cpSync = originalCpSync;
+      fs.rmSync = originalRmSync;
+    }
+    assert.ok(productionCpSyncObservation, 'production junction backup must invoke fs.cpSync');
+    assert.equal(productionCpSyncObservation.source, path.resolve(nestedJunctionSrc), 'production junction backup cpSync source must match test source');
+    assert.equal(productionCpSyncObservation.target, path.resolve(junctionBackup), 'production junction backup cpSync target must match backup path');
+    assert.deepEqual(productionCpSyncObservation.options, productionCpSyncOptions, 'production junction backup cpSync options must mirror production contract');
+    if (junctionBackupError === null) {
+      assert.equal(fs.readFileSync(path.join(junctionBackup, 'engine.json'), 'utf8'), '{"version":"2.12.0"}\n');
+      assert.equal(fs.readFileSync(path.join(junctionBackup, 'custom', 'deep', 'local.md'), 'utf8'), 'custom nested content\n');
+      assert.ok(fs.lstatSync(path.join(junctionBackup, 'custom', 'ext-link')).isSymbolicLink(), 'force backup preserves symlink without dereferencing');
+      assert.equal(fs.readlinkSync(path.join(junctionBackup, 'custom', 'ext-link')), fs.readlinkSync(junctionLink));
+      console.log('PASS|windows-junction-backup: preserved symlink and target');
+    } else {
+      assert.ok(junctionBackupError instanceof Error, 'Windows junction backup failure must be an Error');
+      assert.ok(junctionBackupError.message.startsWith('failed to create pre-overlay backup at '), 'Windows junction backup must fail closed with pre-overlay backup context');
+      assert.ok(junctionBackupError.message.includes('backup entry type mismatch at custom'), 'Windows junction backup must report the dereferenced entry mismatch');
+      assert.ok(junctionBackupError.message.includes('ext-link (expected symlink)'), 'Windows junction backup must expect a symlink');
+      assert.ok(junctionBackupError.message.endsWith('(no changes were made to .promptkit/)'), 'Windows junction backup refusal must state no changes were made');
+      assert.ok(productionCleanupObservation, 'fail-closed Windows junction backup must attempt partial backup cleanup');
+      assert.equal(productionCleanupObservation.dereferenceError, null,
+        `fail-closed junction backup requires positive directory dereference evidence from production backup before cleanup: ${productionCleanupObservation.dereferenceError ? productionCleanupObservation.dereferenceError.message : 'none'}`);
+      assert.equal(fs.existsSync(junctionBackup), false, 'failed Windows junction backup must remove the partial backup');
+      const nodeCopy = path.join(work, 'nested-junction-cp-probe');
+      let nodeCopyError = null;
+      try {
+        fs.cpSync(nestedJunctionSrc, nodeCopy, productionCpSyncOptions);
+        assertJunctionDereferenced(nodeCopy, 'independent cpSync probe');
+      } catch (err) {
+        nodeCopyError = err;
+      } finally {
+        fs.rmSync(nodeCopy, { recursive: true, force: true });
+      }
+      assert.equal(fs.existsSync(nodeCopy), false, 'junction cpSync probe must clean up');
+      if (nodeCopyError) throw nodeCopyError;
+      console.log('PASS|windows-junction-backup: fail-closed type-mismatch; partial backup cleaned');
+    }
+    assert.deepEqual(snapshotTree(nestedJunctionSrc), junctionSourceBefore, 'Windows junction check must not mutate the source tree');
+    assert.deepEqual(snapshotTree(outsideTargetDir), junctionTargetBefore, 'Windows junction check must not mutate the external target');
   }
   // Mutate backup nested size and verify structural check rejects it cleanly.
   fs.writeFileSync(path.join(nestedBkp, 'custom', 'deep', 'local.md'), 'short');
@@ -885,8 +1142,9 @@ try {
 
   // Live Windows host subprocess checks against real %SystemRoot% (zero mutation / zero fetch).
   if (process.platform === 'win32') {
-    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
-    if (fs.existsSync(sysRoot)) {
+    const sysRoot = process.env.SystemRoot || process.env.WINDIR;
+    assert.ok(sysRoot, 'win32 live checks require SystemRoot or WINDIR');
+    assert.ok(fs.existsSync(sysRoot), `win32 live checks require an existing system root: ${sysRoot}`);
       run('win32-systemroot-implicit-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: sysRoot, exit: 1, fetch: false, install: false, message: /refusing unsafe implicit installation\/update in Windows system directory/ });
       run('win32-systemroot-dot-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update'], positionalArg: '.', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path '\.' under Windows system directory/ });
       run('win32-systemroot-drive-relative-refusal', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--balanced'], positionalArg: 'C:project', initCwd: null, exit: 1, fetch: false, install: false, message: /relative or drive-relative path 'C:project'/ });
@@ -901,12 +1159,17 @@ try {
       let hasWslUnc = false;
       try { hasWslUnc = fs.statSync(existingUncProbeDir).isDirectory(); } catch (_) { hasWslUnc = false; }
       if (hasWslUnc) {
+        win32WslUncAvailable = true;
         run('win32-systemroot-unc-init-cwd-diagnostic', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--update', '--balanced'], omitRoot: true, initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /consistent with cmd\.exe's UNC working-directory fallback[\s\S]*never adopted automatically[\s\S]*distro 'Ubuntu'[\s\S]*npx promptkit-os@9\.8\.7 --update --balanced \/tmp/ });
         run('win32-systemroot-unc-init-cwd-ambiguous-positional', good, { root: sysRoot, existingRoot: true, skipProjectSetup: true, skipProjectChecks: true, cwd: sysRoot, args: ['--force'], positionalArg: 'my-project', initCwd: existingUncProbeDir, exit: 1, fetch: false, install: false, message: /npx promptkit-os@9\.8\.7 --force '<wsl-linux-project-path>'[\s\S]*npx promptkit-os@9\.8\.7 --force \\\\server\\share\\project[\s\S]*npx promptkit-os@9\.8\.7 --force C:\\path\\to\\project/ });
+      } else {
+        console.log(`SKIP|win32-wsl-unc-live-cases: 2 cases skipped (${existingUncProbeDir} is unavailable or not a directory)`);
       }
-    }
   }
 
+  const expectedCases = process.platform === 'win32' ? 53 + (win32WslUncAvailable ? 2 : 0) : 46;
+  assert.equal(cases, expectedCases,
+    `unexpected executable courier policy fixture count: ${cases} (expected ${expectedCases}; platform=${process.platform}${process.platform === 'win32' ? `, wslUnc=${win32WslUncAvailable}` : ''})`);
   console.log(`PASS|${cases} executable courier policy fixtures (stub archive, no real installer)`);
 } finally {
   if (!work.startsWith(path.resolve(os.tmpdir()) + path.sep)) throw new Error('refusing to remove unexpected fixture path');
