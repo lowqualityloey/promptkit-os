@@ -799,6 +799,14 @@ jobs:
             '.\scripts\tests\run-pk-entry-points-tests.ps1'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Run Courier Integrity Pin Fixture Harness (Native Windows)
+        shell: bash
+        env:
+          PROMPTKIT_EXPECTED_PLATFORM: win32
+        run: |
+          node -e 'const expected = process.env.PROMPTKIT_EXPECTED_PLATFORM; console.log(`runtime node=${process.version} platform=${process.platform} arch=${process.arch} expected=${expected}`); if (process.platform !== expected) { console.error(`Expected native ${expected} Node, got ${process.platform}`); process.exit(1); }'
+          bash scripts/tests/run-courier-integrity-pin-fixtures.sh
+
   windows-code-d:
     name: Windows Code Shard - Syntax, Gates & Init Safety
     if: needs.changes.outputs.lane == 'full' && github.event_name != 'push'
