@@ -46,6 +46,21 @@ function Invoke-Pk {
 # Scenario 5 parity lock: run-pk-entry-points-tests.sh asserts this identical literal.
 $expected = "[PromptKit OS: Level 2 (Controlled) — Deterministic offline policy classification. Task Record required.]`nRecommended Workflow: pk:route"
 
+# Exact user-only outputs through `pk route` (W1.3). The router recommends;
+# it never invokes or authorizes the workflow.
+$expectedUserOnlyLine = 'Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.'
+$expectedAutoUserOnly = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:auto`n$expectedUserOnlyLine"
+$expectedCommitUserOnly = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:commit`n$expectedUserOnlyLine"
+$expectedOnboardUserOnly = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:onboard`n$expectedUserOnlyLine"
+$expectedPrUserOnly = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:pr`n$expectedUserOnlyLine"
+$expectedShipUserOnly = "[PromptKit OS: Level 3 (Release-Critical) — Deterministic offline policy classification. Full evaluation required.]`nRecommended Workflow: pk:ship`n$expectedUserOnlyLine"
+function Test-UserOnlyExact {
+    param([string]$Prompt, [string]$Expected)
+    Invoke-Pk -ExtraArgs @('route', $Prompt)
+    Assert-Scenario ($script:STATUS -eq 0) "expected exit 0, got $($script:STATUS)"
+    Assert-Scenario ($script:OUT -eq $Expected) "output differs from the exact user-only literal:`n--- got ---`n$($script:OUT)`n--- expected ---`n$Expected"
+}
+
 $probe = Join-Path ([IO.Path]::GetTempPath()) ('pk-entry-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $probe -Force | Out-Null
 
@@ -98,6 +113,26 @@ try {
     Assert-Scenario ($script:STATUS -eq 0) "expected exit 0, got $($script:STATUS)"
     Assert-Scenario ($script:OUT.Contains('Usage:')) '-Help was not forwarded to the router'
     Report-Scenario 'E6 route -Help is forwarded to the router'
+
+    Begin-Scenario
+    Test-UserOnlyExact 'pk:auto --full' $expectedAutoUserOnly
+    Report-Scenario 'E7 pk route exact user-only output for pk:auto --full'
+
+    Begin-Scenario
+    Test-UserOnlyExact 'commit these changes' $expectedCommitUserOnly
+    Report-Scenario 'E8 pk route exact user-only output for commit'
+
+    Begin-Scenario
+    Test-UserOnlyExact 'onboard this repo' $expectedOnboardUserOnly
+    Report-Scenario 'E9 pk route exact user-only output for onboard'
+
+    Begin-Scenario
+    Test-UserOnlyExact 'open a PR for this fix' $expectedPrUserOnly
+    Report-Scenario 'E10 pk route exact user-only output for pr'
+
+    Begin-Scenario
+    Test-UserOnlyExact 'ship this release' $expectedShipUserOnly
+    Report-Scenario 'E11 pk route exact user-only output for ship'
 } finally {
     Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
 }

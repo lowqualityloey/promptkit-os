@@ -30,8 +30,8 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 
 ### What already exists (do not duplicate)
 
-* `scripts/pk-route.{sh,ps1}` are the only real executables. There is no `pk` binary, npm bin, shell shim, or `.claude/commands/` entry anywhere in the repository.
-* `scripts/pk-route.sh` (anchor: `echo "Recommended Workflow: ${JEV_WORKFLOW}"`) classifies free text to a ceremony level and prints `Recommended Workflow: pk:X`. It executes nothing. `docs/WORKFLOW-MAP.md` (anchor: `Solely classifies requests into the canonical 4-level task ceremony model`) codifies this: `pk:route` "**Solely classifies** requests into the canonical 4-level task ceremony model … and routes to existing workflows."
+* `scripts/pk-route.{sh,ps1}` are the only real classifier executables. `scripts/pk` and `scripts/pk.ps1` are thin entry-point shims for `route`; there is no `pk` binary, npm bin, or `.claude/commands/` entry anywhere in the repository. Every other `pk:*` trigger remains a file-level prompt contract.
+* `scripts/pk-route.sh` (anchor: `echo "Recommended Workflow: ${workflow}"`) classifies free text to a ceremony level and prints `Recommended Workflow: pk:X`. It executes nothing, invokes nothing, and authorizes nothing, including user-only workflows and literal `pk:auto --full`. `docs/WORKFLOW-MAP.md` (anchor: `Solely classifies requests into the canonical 4-level task ceremony model`) codifies this: `pk:route` "**Solely classifies** requests into the canonical 4-level task ceremony model … and routes to existing workflows."
 * Host → directive-file map: `init.sh` (anchor: `host_file() {`) and `protocols/setup.md` (anchor: `Gemini CLI / Antigravity`). `init.sh` (anchor: `KNOWN_HOSTS=`) and `init.ps1` list the same 9 ids plus `agents`; Cursor maps to `.cursorrules` / `.cursor/rules/promptkit.mdc`.
 * The directive block is emitted from `templates/agent-directive-template.md` by the installer, so content is already uniform; only *delivery* is at issue.
 
@@ -40,7 +40,7 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 * **[ ] Zero-runtime preserved:** policy text plus thin shims only. No daemon, no required API, no model lock-in. Consistent with `PROMPTKIT.md` §7.
 * **[ ] Zero-Lock-In ruling for the shim, recorded rather than paraphrased.** §7 states `PROMPTKIT.md` (anchor: `**Zero-Lock-In**: Pure markdown protocols; no CLI binary, npm dependency, or daemon.`). A hand-written `pk` shim is none of the three things that rule bans — it is not a binary, not an npm dependency, and not a daemon — and it ships as reviewed source, not as a committed generated artifact. That is the whole basis on which this is permitted, so it is recorded here in the rule's own terms instead of the looser phrase "policy text plus thin shims only". If the shim ever grows a dependency, a build step, a background process, or a committed artifact, it has crossed §7 and this issue's approach — not §7 — is what must change.
 * **[ ] Bounded trigger parity — state it honestly:** `pk:route` resolves in shell **and** every installed host file. The remaining triggers are **file-level prompt contracts**, not shell executables; shell behavior for them is explicitly out of scope. (The previous draft claimed "every documented `pk:*` trigger resolves in shell" while specifying exactly one shell implementation — an over-promise of roughly 26 triggers.)
-* **[ ] Wrapper is a router, never an executor:** the shim classifies and prints. It never loads a model, never writes files, and never runs a workflow.
+* **[ ] Wrapper is a router, never an executor or authorizer:** the shim classifies and prints. It never loads a model, never writes files, never runs a workflow, and never authorizes an action or grants standing authorization (including for literal `pk:auto --full`). Model-invocable recommendations remain two lines; user-only recommendations add the exact recommendation-only `Invocation Class` line emitted by both router twins and documented in `docs/MIGRATION.md`.
 * **[ ] Nonzero exit on unknown subcommand**, so a mistyped trigger fails loudly rather than silently doing nothing.
 * **[ ] Token budget:** directive additions measured; BALANCED ≤ 2,500, Lite ≤ its budget (`scripts/measure-tokens.sh` (anchor: `TOKEN_BUDGET_BALANCED=2500`)).
 * **[ ] Proof tier stated explicitly** per `docs/HOST-CONFORMANCE.md` (anchor: `Division of Labor`); this issue does not claim live runtime fidelity.
@@ -50,16 +50,16 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 * Changing trigger names or ceremony semantics (`workflows/route.md` Levels 0–3 unchanged).
 * Live host session verification — maintainer-owned per `docs/HOST-CONFORMANCE.md` (anchor: `Division of Labor`).
 * The `pk:doctor` health matrix — owned by #547.
-* Shell executables for triggers other than `pk:route`.
+* Shell executables for triggers other than `pk:route`; user-only workflows remain recommendation-only and require explicit human invocation where host policy permits.
 
 --------
 
 ## Implementation Tasks (The Build)
 
 * [ ] 1. Add a thin `pk` shell shim (+ `.ps1` twin). Contract:
-  * `pk route "<free text>"` invokes `scripts/pk-route.sh` verbatim and exits with its code, printing `[PromptKit OS: Level N] Recommended Workflow: pk:X`.
+  * `pk route "<free text>"` invokes `scripts/pk-route.sh` verbatim and exits with its code, printing the level banner and `Recommended Workflow: pk:X` (two lines for model-invocable recommendations; user-only recommendations add the exact third line `Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.`).
   * Any other subcommand exits `2` with a message naming `workflows/<cmd>.md` as the file-level contract.
-  * No daemon, no network beyond `pk-route.sh`'s existing optional probe.
+  * No daemon and no network transport; the router is fully offline and deterministic with no optional probe or credential gate.
 * [ ] 2. Bind Cursor explicitly in the installer-facing docs and tests: assert that a `--host=cursor` install writes `<!-- PROMPTKIT_START -->` into `.cursorrules` (or `.cursor/rules/promptkit.mdc` when that directory exists, per the existing `ensure_target` logic). Cite `init.sh` (anchor: `host_file() {`) and `protocols/setup.md` (anchor: `Gemini CLI / Antigravity`).
 * [ ] 3. Ship tracked host defaults separate from local overrides so a fresh clone receives working rules. Note that `.opencode/rules.md` and `.clinerules/promptkit.md` are commonly gitignored in consumer repos — that asymmetry is the delivery fragility this task addresses, and it must be handled with tracked defaults rather than by force-adding.
 * [ ] 4. Register the shim in `CONTRIBUTING.md` CI syntax lists if new scripts are added, and mirror both twins.
@@ -78,7 +78,7 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 
 * Given a fresh install,
 * When `pk route "the checkout endpoint returns 500"` is executed,
-* Then it exits `0` and prints a Level line plus a `Recommended Workflow: pk:X` line, and **executes nothing**.
+* Then it exits `0` and prints a Level line plus a `Recommended Workflow: pk:X` line, and **executes nothing**. Model-invocable output stays two lines; user-only output adds the exact recommendation-only `Invocation Class` line and never invokes or authorizes the workflow.
 
 ### Scenario 2: Unknown subcommand fails loudly
 
@@ -102,7 +102,7 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 
 * Given both twins available,
 * When the shim is exercised on Bash and PowerShell,
-* Then both produce identical classification output and identical exit codes.
+* Then both produce identical model-invocable two-line output, identical user-only three-line output (including the exact `Invocation Class` line), and identical exit codes. Both router test twins and both entry-point test twins check exact user-only output, and the router suites guard two-way parity with `scripts/workflow-invocation-classes.txt` while remaining dependency-free at runtime.
 
 --------
 
@@ -110,6 +110,10 @@ Nine of the 10 host configurations are registered Untested (`docs/HOST-CONFORMAN
 
 ```bash
 bash scripts/validate-references.sh .
+bash scripts/tests/run-pk-route-tests.sh
+bash scripts/tests/run-pk-entry-points-tests.sh
+pwsh -NoProfile -File scripts/tests/run-pk-route-tests.ps1
+pwsh -NoProfile -File scripts/tests/run-pk-entry-points-tests.ps1
 bash scripts/tests/run-playbook-contract-tests.sh
 bash scripts/tests/run-behavioral-contract-tests.sh
 pwsh -NoProfile -File scripts/tests/run-playbook-contract-tests.ps1

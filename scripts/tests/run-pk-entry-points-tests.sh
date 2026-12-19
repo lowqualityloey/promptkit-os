@@ -95,12 +95,32 @@ e6() {
     scenario_check "$([[ "$OUT" == *"Usage:"* ]] && printf 1 || printf 0)" "--help was not forwarded to the router"
 }
 
+# Exact user-only outputs through `pk route` (W1.3). The router recommends;
+# it never invokes or authorizes the workflow.
+EXPECTED_USER_ONLY_LINE='Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.'
+EXPECTED_AUTO_USER_ONLY=$(printf '%s\n%s\n%s' '[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]' 'Recommended Workflow: pk:auto' "$EXPECTED_USER_ONLY_LINE")
+EXPECTED_COMMIT_USER_ONLY=$(printf '%s\n%s\n%s' '[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]' 'Recommended Workflow: pk:commit' "$EXPECTED_USER_ONLY_LINE")
+EXPECTED_ONBOARD_USER_ONLY=$(printf '%s\n%s\n%s' '[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]' 'Recommended Workflow: pk:onboard' "$EXPECTED_USER_ONLY_LINE")
+EXPECTED_PR_USER_ONLY=$(printf '%s\n%s\n%s' '[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]' 'Recommended Workflow: pk:pr' "$EXPECTED_USER_ONLY_LINE")
+EXPECTED_SHIP_USER_ONLY=$(printf '%s\n%s\n%s' '[PromptKit OS: Level 3 (Release-Critical) — Deterministic offline policy classification. Full evaluation required.]' 'Recommended Workflow: pk:ship' "$EXPECTED_USER_ONLY_LINE")
+check_user_only_exact() {
+    local prompt="$1" expected="$2"
+    run_pk route "$prompt"
+    scenario_check "$([[ "$STATUS" -eq 0 ]] && printf 1 || printf 0)" "expected exit 0, got $STATUS"
+    scenario_check "$([[ "$OUT" == "$expected" ]] && printf 1 || printf 0)" "output differs from the exact user-only literal:\n--- got ---\n$OUT\n--- expected ---\n$expected"
+}
+
 begin; e1; report 'E1 pk route classifies and exits 0 without side effects'
 begin; e2; report 'E2 unknown subcommand exits 2 naming workflows/<cmd>.md'
 begin; e3; report 'E3 route output matches the shared Bash/PowerShell parity literal'
 begin; e4; report 'E4 --help exits 0; no arguments exits 2'
 begin; e5; report 'E5 route --offline is forwarded to the router'
 begin; e6; report 'E6 route --help is forwarded to the router'
+begin; check_user_only_exact "pk:auto --full" "$EXPECTED_AUTO_USER_ONLY"; report 'E7 pk route exact user-only output for pk:auto --full'
+begin; check_user_only_exact "commit these changes" "$EXPECTED_COMMIT_USER_ONLY"; report 'E8 pk route exact user-only output for commit'
+begin; check_user_only_exact "onboard this repo" "$EXPECTED_ONBOARD_USER_ONLY"; report 'E9 pk route exact user-only output for onboard'
+begin; check_user_only_exact "open a PR for this fix" "$EXPECTED_PR_USER_ONLY"; report 'E10 pk route exact user-only output for pr'
+begin; check_user_only_exact "ship this release" "$EXPECTED_SHIP_USER_ONLY"; report 'E11 pk route exact user-only output for ship'
 
 printf 'Passed: %s | Failed: %s\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
