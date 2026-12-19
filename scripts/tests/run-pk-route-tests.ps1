@@ -71,6 +71,33 @@ function Assert-ExitZero ([int]$code, [string]$testName) {
   }
 }
 
+function Assert-ExitCode ([int]$actual, [int]$expected, [string]$testName) {
+  if ($actual -eq $expected) {
+    Write-Host "  [PASS] $testName" -ForegroundColor Green
+    $script:passed++
+  } else {
+    Write-Host "  [FAIL] $testName" -ForegroundColor Red
+    Write-Host "         Expected exit code $expected, got: '$actual'"
+    $script:failed++
+  }
+}
+
+function Assert-ExactOutput ([string]$actual, [string]$expected, [string]$testName) {
+  $actualNorm = ("$actual").Replace("`r", '').TrimEnd("`n".ToCharArray())
+  $expectedNorm = ("$expected").Replace("`r", '').TrimEnd("`n".ToCharArray())
+  if ($actualNorm -ceq $expectedNorm) {
+    Write-Host "  [PASS] $testName" -ForegroundColor Green
+    $script:passed++
+  } else {
+    Write-Host "  [FAIL] $testName" -ForegroundColor Red
+    Write-Host "--- expected ---"
+    Write-Host $expectedNorm
+    Write-Host "--- actual ---"
+    Write-Host $actualNorm
+    $script:failed++
+  }
+}
+
 function Assert-FileExists ([string]$path, [string]$testName) {
   if (Test-Path -Path $path -PathType Leaf) {
     Write-Host "  [PASS] $testName" -ForegroundColor Green
@@ -78,6 +105,129 @@ function Assert-FileExists ([string]$path, [string]$testName) {
   } else {
     Write-Host "  [FAIL] $testName" -ForegroundColor Red
     Write-Host "         Expected file to exist: '$path'"
+    $script:failed++
+  }
+}
+
+# Independently parses the canonical manifest and the router's embedded
+# user-only list, then compares the sets. It does not rely on routing output,
+# so adding an unreachable workflow such as auth still fails closed.
+function Get-ManifestParityResult {
+  param([string]$RouterPath, [string]$ManifestPath)
+  $errors = New-Object System.Collections.Generic.List[string]
+  $manifestSeen = @{}
+  $manifestClass = @{}
+  $manifestOrder = New-Object System.Collections.Generic.List[string]
+  $lineNo = 0
+  foreach ($raw in @(Get-Content -LiteralPath $ManifestPath -Encoding UTF8)) {
+    $lineNo++
+    $line = ([string]$raw).TrimEnd("`r")
+    if ($line -match '^\s*$' -or $line -match '^\s*#') { continue }
+    if ($line -notmatch '^[a-z0-9][a-z0-9-]*\|(user-only|model-invocable)$') {
+      $errors.Add("MALFORMED manifest line ${lineNo}: $line")
+      continue
+    }
+    $parts = $line -split '\|', 2
+    $workflow = $parts[0]
+    $cls = $parts[1]
+    if ($manifestSeen.ContainsKey($workflow)) {
+      $errors.Add("DUPLICATE manifest workflow $workflow")
+      continue
+    }
+    $manifestSeen[$workflow] = $true
+    $manifestClass[$workflow] = $cls
+    $manifestOrder.Add($workflow)
+  }
+
+  $routerLines = @(Get-Content -LiteralPath $RouterPath -Encoding UTF8)
+  $declLines = New-Object System.Collections.Generic.List[string]
+  foreach ($routerLine in $routerLines) {
+    $lineText = [string]$routerLine
+    if ($lineText -match '^\s*#') { continue }
+    if ($lineText -match '(^|\s)\$((script|global|local|private):)?UserOnlyWorkflows\s*\+?=') {
+      $declLines.Add($lineText)
+    }
+  }
+  $embedded = New-Object System.Collections.Generic.List[string]
+  if ($declLines.Count -ne 1) {
+    $errors.Add('MALFORMED router: expected exactly one UserOnlyWorkflows declaration')
+  } else {
+    $declLine = $declLines[0].TrimEnd("`r")
+    $declMatch = [regex]::Match($declLine, '^\s*\$script:UserOnlyWorkflows\s*=\s*@\((.*)\)\s*$')
+    if (-not $declMatch.Success) {
+      $errors.Add('MALFORMED router declaration: expected @(...) list')
+    } else {
+      $inner = $declMatch.Groups[1].Value
+      if (-not [string]::IsNullOrWhiteSpace($inner)) {
+        $listMatch = [regex]::Match($inner, "^\s*'(?:[^']*)'(?:\s*,\s*'(?:[^']*)')*\s*\z")
+        if (-not $listMatch.Success) {
+          $errors.Add('MALFORMED router declaration: expected comma-separated single-quoted entries')
+        } else {
+          foreach ($item in [regex]::Matches($inner, "'([^']*)'")) {
+            $embedded.Add($item.Groups[1].Value)
+          }
+        }
+      }
+    }
+  }
+  $embeddedSeen = @{}
+  foreach ($workflow in $embedded) {
+    if ($workflow -notmatch '^[a-z0-9][a-z0-9-]*$') {
+      $errors.Add("MALFORMED router entry: $workflow")
+      continue
+    }
+    if ($embeddedSeen.ContainsKey($workflow)) {
+      $errors.Add("DUPLICATE router workflow $workflow")
+    } else {
+      $embeddedSeen[$workflow] = $true
+    }
+  }
+  foreach ($workflow in $embedded) {
+    if ($workflow -notmatch '^[a-z0-9][a-z0-9-]*$') { continue }
+    if (-not $manifestClass.ContainsKey($workflow)) {
+      $errors.Add("EXTRA router user-only workflow $workflow")
+    } elseif ($manifestClass[$workflow] -eq 'model-invocable') {
+      $errors.Add("RECLASSIFIED router user-only workflow $workflow")
+    }
+  }
+  foreach ($workflow in $manifestOrder) {
+    if (($manifestClass[$workflow] -eq 'user-only') -and (-not $embeddedSeen.ContainsKey($workflow))) {
+      $errors.Add("MISSING router user-only workflow $workflow")
+    }
+  }
+  if ($errors.Count -gt 0) {
+    return [pscustomobject]@{ Ok = $false; Report = ($errors -join "`n") }
+  }
+  $userCount = @($manifestOrder | Where-Object { $manifestClass[$_] -eq 'user-only' }).Count
+  $modelCount = @($manifestOrder | Where-Object { $manifestClass[$_] -eq 'model-invocable' }).Count
+  return [pscustomobject]@{ Ok = $true; Report = "PARITY_OK manifest=$($manifestOrder.Count) user-only=$userCount model-invocable=$modelCount" }
+}
+
+function Write-ParityMutation ([string]$Path, [string]$Text) {
+  [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
+}
+
+function Assert-ManifestGuardOk ([string]$RouterPath, [string]$ManifestPath, [string]$TestName) {
+  $result = Get-ManifestParityResult -RouterPath $RouterPath -ManifestPath $ManifestPath
+  if ($result.Ok -and $result.Report.Contains('PARITY_OK')) {
+    Write-Host "  [PASS] $TestName" -ForegroundColor Green
+    $script:passed++
+  } else {
+    Write-Host "  [FAIL] $TestName" -ForegroundColor Red
+    Write-Host "         Expected parity guard success; got: '$($result.Report)'"
+    $script:failed++
+  }
+}
+
+function Assert-ManifestGuardFails ([string]$RouterPath, [string]$ManifestPath, [string]$Expected, [string]$TestName) {
+  $result = Get-ManifestParityResult -RouterPath $RouterPath -ManifestPath $ManifestPath
+  if ((-not $result.Ok) -and $result.Report.Contains($Expected)) {
+    Write-Host "  [PASS] $TestName" -ForegroundColor Green
+    $script:passed++
+  } else {
+    Write-Host "  [FAIL] $TestName" -ForegroundColor Red
+    Write-Host "         Expected failure containing: '$Expected'"
+    Write-Host "         Actual output: '$($result.Report)'"
     $script:failed++
   }
 }
@@ -117,6 +267,20 @@ function Invoke-Route ([string]$prompt, [switch]$Offline) {
   }
 }
 
+function Invoke-RouteArgs ([string[]]$routeArgs) {
+  $savedGw = $env:AI_GATEWAY_API_KEY
+  $savedTs = $env:TYPESAFE_API_KEY
+  try {
+    $env:AI_GATEWAY_API_KEY = $null
+    $env:TYPESAFE_API_KEY = $null
+    $cmdArgs = @("-NoProfile", "-File", $pkRoute) + $routeArgs
+    return (& $pwshExe @cmdArgs | Out-String)
+  } finally {
+    $env:AI_GATEWAY_API_KEY = $savedGw
+    $env:TYPESAFE_API_KEY = $savedTs
+  }
+}
+
 # Extracts the ceremony level (0-3) from a router banner, or "?" if absent.
 function Get-ExtractedLevel ([string]$text) {
   $match = [regex]::Match($text, 'Level ([0-3])')
@@ -140,6 +304,8 @@ Assert-NotContains $helpOut "TYPESAFE_API_KEY" "Help text does not mention TYPES
 Assert-NotContains $helpOut "curl" "Help text does not mention curl"
 # F-4: deprecated compatibility flags must be labelled as such.
 Assert-Contains $helpOut "Deprecated" "Help text contains Deprecated (F-4)"
+Assert-Contains $helpOut "Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing." "Help text documents user-only recommendation-only output"
+Assert-Contains $helpOut "never starts a workflow" "Help text separates recommendation from invocation and authorization"
 
 # ------------------------------------------------------------------------------
 # Test 2: No credential gate (Group 2, rewritten from "missing key")
@@ -491,6 +657,280 @@ Assert-NotContains $bDocsExplainOut "Level 3" "'Explain the docs for ...' is not
 # A documentation clause attached to a real action must still escalate.
 $bActionWithDocsOut = Invoke-Route "Add the high-impact public API contract and update the documentation."
 Assert-Contains $bActionWithDocsOut "Level 3" "'Add ... and update the documentation.' -> Level 3"
+
+# ------------------------------------------------------------------------------
+# Test 16: W1.3 exact user-only output, model-output preservation, flags, exits
+# ------------------------------------------------------------------------------
+Write-Host "Test 16: W1.3 exact user-only output and preserved model/flag/error contracts"
+$userOnlyLine = 'Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.'
+
+$expectedAuto = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:auto`n$userOnlyLine"
+$autoExactOut = Invoke-Route "pk:auto --full"
+Assert-ExactOutput $autoExactOut $expectedAuto "Exact user-only output for literal pk:auto --full"
+
+$expectedCommit = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:commit`n$userOnlyLine"
+$commitExactOut = Invoke-Route "commit these changes"
+Assert-ExactOutput $commitExactOut $expectedCommit "Exact user-only output for commit request"
+
+$expectedOnboard = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:onboard`n$userOnlyLine"
+$onboardExactOut = Invoke-Route "onboard this repo"
+Assert-ExactOutput $onboardExactOut $expectedOnboard "Exact user-only output for onboard request"
+
+$expectedPr = "[PromptKit OS: Level 1 (Standard) — Deterministic offline policy classification. No Task Record required.]`nRecommended Workflow: pk:pr`n$userOnlyLine"
+$prExactOut = Invoke-Route "open a PR for this fix"
+Assert-ExactOutput $prExactOut $expectedPr "Exact user-only output for PR creation request"
+
+$expectedShip = "[PromptKit OS: Level 3 (Release-Critical) — Deterministic offline policy classification. Full evaluation required.]`nRecommended Workflow: pk:ship`n$userOnlyLine"
+$shipExactOut = Invoke-Route "ship this release"
+Assert-ExactOutput $shipExactOut $expectedShip "Exact user-only output for ship request"
+
+$expectedOfflineAuto = "[PromptKit OS: Level 1 (Standard) — Forced offline deterministic routing. No Task Record required.]`nRecommended Workflow: pk:auto`n$userOnlyLine"
+$offlineAutoOut = Invoke-RouteArgs @("-Offline", "-Prompt", "pk:auto --full")
+Assert-ExactOutput $offlineAutoOut $expectedOfflineAuto "Exact offline-mode user-only output keeps forced reason"
+
+$expectedModelFix = "[PromptKit OS: Level 0 (Direct) — Deterministic offline policy classification. Zero overhead.]`nRecommended Workflow: pk:fix"
+$modelFixOut = Invoke-Route "fix typo in README.md"
+Assert-ExactOutput $modelFixOut $expectedModelFix "Model-invocable fix output remains exactly two lines"
+
+$expectedModelRoute = "[PromptKit OS: Level 2 (Controlled) — Deterministic offline policy classification. Task Record required.]`nRecommended Workflow: pk:route"
+$modelRouteOut = Invoke-Route "the checkout endpoint returns 500"
+Assert-ExactOutput $modelRouteOut $expectedModelRoute "Model-invocable fallback output remains exactly two lines"
+
+$expectedCompat = "[PromptKit OS: Level 0 (Direct) — Forced offline deterministic routing. Zero overhead.]`nRecommended Workflow: pk:fix"
+$compatOut = Invoke-RouteArgs @("-Offline", "-TimeoutSec", "2", "-DryRun", "-Prompt", "fix typo in README.md")
+Assert-ExactOutput $compatOut $expectedCompat "Compatibility flags remain accepted and ignored"
+
+$expectedPromptFlag = "[PromptKit OS: Level 0 (Direct) — Deterministic offline policy classification. Zero overhead.]`nRecommended Workflow: pk:fix"
+$promptFlagOut = Invoke-RouteArgs @("-Prompt", "fix typo in README.md")
+Assert-ExactOutput $promptFlagOut $expectedPromptFlag "-Prompt compatibility input remains supported"
+
+$missingRaw = & $pwshExe -NoProfile -File $pkRoute 2>&1
+$missingCode = $LASTEXITCODE
+$missingText = ((@($missingRaw | ForEach-Object { $_.ToString() }) -join "`n")).Replace("`r", '')
+Assert-ExitCode $missingCode 1 "Missing prompt still exits 1"
+Assert-Contains $missingText "Error: missing prompt input." "Missing prompt still reports the error"
+
+# ------------------------------------------------------------------------------
+# Test 17: W1.3 workflow substring false positives and safety-floor preservation
+# ------------------------------------------------------------------------------
+Write-Host "Test 17: W1.3 workflow substring false positives preserve safety floors"
+$falsePositiveFixtures = @(
+  "1|pk:route|membership",
+  "1|pk:route|ownership",
+  "1|pk:route|shipping address",
+  "3|pk:route|What is a release?",
+  "3|pk:route|Explain the release process",
+  "3|pk:route|release notes",
+  "3|pk:route|Read the release notes",
+  "1|pk:route|preview the page",
+  "1|pk:route|contest results",
+  "1|pk:route|specific change",
+  "3|pk:route|do not run pk:ship",
+  "3|pk:route|explain how pk:ship works",
+  "3|pk:fix|fix typo; do not run pk:ship"
+)
+foreach ($fixtureRow in $falsePositiveFixtures) {
+  $fixtureParts = $fixtureRow -split '\|', 3
+  $expectedLevel = $fixtureParts[0]
+  $expectedWorkflow = $fixtureParts[1]
+  $fixturePrompt = $fixtureParts[2]
+  $fixtureOut = Invoke-Route $fixturePrompt
+  Assert-Contains $fixtureOut "Level ${expectedLevel} (" "$fixturePrompt -> Level $expectedLevel"
+  Assert-Contains $fixtureOut "Recommended Workflow: $expectedWorkflow" "$fixturePrompt -> $expectedWorkflow"
+  Assert-NotContains $fixtureOut $userOnlyLine "$fixturePrompt does not recommend a user-only workflow"
+}
+
+# ------------------------------------------------------------------------------
+# Test 18: W1.3 deterministic precedence, scope, quotes, information, parity
+# ------------------------------------------------------------------------------
+Write-Host "Test 18: W1.3 deterministic precedence, scoped negation, quotes, and informational references"
+$precedenceFixtures = @(
+  "1|pk:review|0|review this PR",
+  "1|pk:pr|1|review and open a PR",
+  "1|pk:pr|1|prepare a pull request",
+  "3|pk:ship|1|deploy after the tests pass",
+  "3|pk:ship|1|explain the release process, then deploy",
+  "3|pk:route|0|explain release notes and release history",
+  "3|pk:route|0|compare release notes and release history",
+  "3|pk:route|0|explain how to build and deploy",
+  "3|pk:fix|0|fix typo and release notes",
+  "3|pk:route|0|do not commit and deploy",
+  "1|pk:route|0|do not run pk:auto",
+  "0|pk:fix|0|do not run pk:auto; fix the typo",
+  "1|pk:review|0|do not run pk:auto but review the diff",
+  "3|pk:ship|1|do not run pk:auto, then deploy",
+  '1|pk:route|0|run "pk:auto --full"',
+  "1|pk:route|0|run 'pk:commit'",
+  '3|pk:route|0|run `pk:ship`',
+  "0|pk:route|0|What is pk:commit?",
+  "0|pk:route|0|What is end-to-end?",
+  "3|pk:route|0|draft release notes",
+  "3|pk:route|0|draft release note",
+  "3|pk:route|0|drafting release notes",
+  "3|pk:route|0|prepare release notes",
+  "3|pk:route|0|preparing release notes",
+  "3|pk:review|0|review the release process",
+  "3|pk:review|0|review the release notes",
+  "1|pk:commit|1|commit this fix",
+  "1|pk:auto|1|handle this end-to-end",
+  "1|pk:auto|1|leave it in automation",
+  "1|pk:onboard|1|onboard this repository",
+  "1|pk:pr|1|pk:pr",
+  "1|pk:commit|1|pk:commit",
+  "1|pk:onboard|1|pk:onboard",
+  "3|pk:ship|1|pk:ship",
+  "1|pk:auto|1|pk:auto --until pr",
+  "1|pk:debug|0|review the failing test",
+  "0|pk:route|0|What is pk:review?",
+  "0|pk:route|0|Explain how pk:test works",
+  "0|pk:route|0|What is pk:fix?",
+  "0|pk:route|0|Explain the plan",
+  "3|pk:route|0|explain the release process and test coverage",
+  "0|pk:fix|0|fix typo without running tests",
+  "1|pk:review|0|review this PR without opening a new PR",
+  "3|pk:ship|1|deploy without running tests",
+  "3|pk:fix|0|explain pk:ship and fix the typo",
+  "3|pk:fix|0|fix the typo; explain pk:ship",
+  "3|pk:review|0|review the diff; explain pk:ship",
+  "1|pk:route|0|compare pk:commit and pk:pr",
+  "1|pk:route|0|example: pk:auto --full",
+  "3|pk:review|0|explain the release process, then review the diff",
+  "3|pk:ship|1|fix typo without tests then deploy",
+  "3|pk:ship|1|review the diff without committing then deploy",
+  "0|pk:commit|1|fix typo without tests but commit",
+  "3|pk:review|0|run 'pk:ship', then review the diff",
+  "1|pk:review|0|don't commit; can't wait; review the diff",
+  "3|pk:route|0|update the release notes",
+  "3|pk:route|0|updating the release notes",
+  "3|pk:route|0|write release notes",
+  "3|pk:ship|1|prepare the release",
+  "3|pk:ship|1|deploy the release",
+  "3|pk:ship|1|publish the release",
+  "3|pk:ship|1|draft release notes and deploy"
+)
+foreach ($fixtureRow in $precedenceFixtures) {
+  $fixtureParts = $fixtureRow -split '\|', 4
+  $expectedLevel = $fixtureParts[0]
+  $expectedWorkflow = $fixtureParts[1]
+  $expectsUserOnly = $fixtureParts[2]
+  $fixturePrompt = $fixtureParts[3]
+  $fixtureOut = Invoke-Route $fixturePrompt
+  Assert-Contains $fixtureOut "Level ${expectedLevel} (" "$fixturePrompt -> Level $expectedLevel"
+  Assert-Contains $fixtureOut "Recommended Workflow: $expectedWorkflow" "$fixturePrompt -> $expectedWorkflow"
+  if ($expectsUserOnly -eq "1") {
+    Assert-Contains $fixtureOut $userOnlyLine "$fixturePrompt carries the user-only label"
+  } else {
+    Assert-NotContains $fixtureOut $userOnlyLine "$fixturePrompt does not carry the user-only label"
+  }
+}
+
+# Multiline clause separators are aligned across both router twins.
+$multilineInfoOut = Invoke-Route "fix the typo`nexplain pk:ship"
+Assert-Contains $multilineInfoOut "Level 3 (" "Multiline informational clause preserves Level 3"
+Assert-Contains $multilineInfoOut "Recommended Workflow: pk:fix" "Multiline informational clause keeps pk:fix"
+Assert-NotContains $multilineInfoOut $userOnlyLine "Multiline informational clause does not carry the user-only label"
+$multilineNegOut = Invoke-Route "do not run pk:ship`nfix the typo"
+Assert-Contains $multilineNegOut "Level 3 (" "Multiline negated clause preserves Level 3"
+Assert-Contains $multilineNegOut "Recommended Workflow: pk:fix" "Multiline negated clause keeps pk:fix"
+Assert-NotContains $multilineNegOut $userOnlyLine "Multiline negated clause does not carry the user-only label"
+
+# ------------------------------------------------------------------------------
+# Test 19: W1.3 manifest parity guard in PowerShell and standalone operation
+# ------------------------------------------------------------------------------
+Write-Host "Test 19: W1.3 manifest parity guard and standalone operation"
+$manifest = Join-Path (Join-Path $repoRoot "scripts") "workflow-invocation-classes.txt"
+Assert-FileExists $manifest "Canonical invocation manifest exists"
+foreach ($line in @(Get-Content -LiteralPath $manifest -Encoding UTF8)) {
+  if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith('#')) { continue }
+  $manifestParts = $line.Split('|', 2)
+  if ($manifestParts.Count -lt 2) { continue }
+  $manifestWorkflow = $manifestParts[0].Trim()
+  $manifestClass = $manifestParts[1].Trim()
+  $manifestOut = Invoke-Route "pk:$manifestWorkflow"
+  if ($manifestClass -eq "user-only") {
+    Assert-Contains $manifestOut "Recommended Workflow: pk:$manifestWorkflow" "Manifest user-only '$manifestWorkflow' routes to itself"
+    Assert-Contains $manifestOut $userOnlyLine "Manifest user-only '$manifestWorkflow' carries the user-only label"
+  } elseif ($manifestClass -eq "model-invocable") {
+    Assert-NotContains $manifestOut $userOnlyLine "Manifest model-invocable '$manifestWorkflow' is not user-only"
+  }
+}
+
+$standaloneDir = Join-Path ([IO.Path]::GetTempPath()) ("pk-route-standalone-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $standaloneDir -Force | Out-Null
+$standaloneRouter = Join-Path $standaloneDir "pk-route.ps1"
+Copy-Item -LiteralPath $pkRoute -Destination $standaloneRouter -Force
+Push-Location $standaloneDir
+try {
+  $standaloneOut = (& $pwshExe -NoProfile -File $standaloneRouter -Prompt "pk:auto --full" | Out-String)
+} finally {
+  Pop-Location
+  Remove-Item -LiteralPath $standaloneDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+Assert-Contains $standaloneOut $userOnlyLine "Standalone router copy needs no manifest or repo files"
+
+# ------------------------------------------------------------------------------
+# Test 20: W1.3 direct manifest parity guard and negative mutation tests
+# ------------------------------------------------------------------------------
+Write-Host "Test 20: W1.3 direct manifest parity guard and negative mutation tests"
+Assert-ManifestGuardOk $pkRoute $manifest "Embedded user-only set matches canonical manifest"
+$authRouteOut = Invoke-Route "pk:auth"
+Assert-Contains $authRouteOut "Recommended Workflow: pk:route" "pk:auth currently routes to pk:route"
+
+$parityDir = Join-Path ([IO.Path]::GetTempPath()) ("pk-route-parity-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $parityDir -Force | Out-Null
+$mutRouter = Join-Path $parityDir "router-mut.ps1"
+$mutManifest = Join-Path $parityDir "manifest-mut.txt"
+$routerText = [IO.File]::ReadAllText($pkRoute)
+$manifestText = [IO.File]::ReadAllText($manifest)
+$embeddedDecl = "@('auto', 'commit', 'onboard', 'pr', 'ship')"
+try {
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, "@('auto', 'commit', 'onboard', 'pr')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "MISSING router user-only workflow ship" "Missing embedded user-only ship fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, "@('auto', 'bogus', 'commit', 'onboard', 'pr', 'ship')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "EXTRA router user-only workflow bogus" "Extra embedded workflow fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, "@('auto', 'auth', 'commit', 'onboard', 'pr', 'ship')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "RECLASSIFIED router user-only workflow auth" "Adding auth to embedded user-only list fails guard"
+  $authMutRaw = & $pwshExe -NoProfile -File $mutRouter -Prompt "pk:auth" | Out-String
+  Assert-Contains $authMutRaw "Recommended Workflow: pk:route" "Mutated auth router still routes pk:auth to pk:route"
+  Assert-NotContains $authMutRaw $userOnlyLine "Mutated auth router still emits no user-only label for pk:auth"
+
+  Write-ParityMutation $mutRouter ($routerText + "`n`$script:UserOnlyWorkflows += 'auth'`n")
+  Assert-ManifestGuardFails $mutRouter $manifest "MALFORMED router: expected exactly one" "Appending auth to embedded user-only declaration fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText + "`n`$UserOnlyWorkflows = @('auto', 'auth', 'commit', 'onboard', 'pr', 'ship')`n")
+  Assert-ManifestGuardFails $mutRouter $manifest "MALFORMED router: expected exactly one" "Appending unscoped auth assignment fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace("`$script:UserOnlyWorkflows = @('auto', 'commit', 'onboard', 'pr', 'ship')", "`$UserOnlyWorkflows = @('auto', 'commit', 'onboard', 'pr', 'ship')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "MALFORMED router declaration" "Noncanonical unscoped declaration fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, "@('auto', 'auto', 'commit', 'onboard', 'pr', 'ship')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "DUPLICATE router workflow auto" "Duplicate embedded workflow fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, "@('auto', 'bad!', 'commit', 'onboard', 'pr', 'ship')"))
+  Assert-ManifestGuardFails $mutRouter $manifest "MALFORMED router entry: bad!" "Malformed embedded entry fails guard"
+
+  Write-ParityMutation $mutRouter ($routerText.Replace($embeddedDecl, '@("auto", "commit", "onboard", "pr", "ship")'))
+  Assert-ManifestGuardFails $mutRouter $manifest "MALFORMED router declaration" "Malformed embedded declaration fails guard"
+
+  Write-ParityMutation $mutManifest ($manifestText + "`nbroken manifest row`n")
+  Assert-ManifestGuardFails $pkRoute $mutManifest "MALFORMED manifest line" "Malformed manifest row fails guard"
+
+  Write-ParityMutation $mutManifest ($manifestText.Replace('auth|model-invocable', 'auth|bogus-class'))
+  Assert-ManifestGuardFails $pkRoute $mutManifest "MALFORMED manifest line" "Malformed manifest class fails guard"
+
+  Write-ParityMutation $mutManifest ($manifestText + "`nauto|user-only`n")
+  Assert-ManifestGuardFails $pkRoute $mutManifest "DUPLICATE manifest workflow auto" "Duplicate manifest row fails guard"
+
+  Write-ParityMutation $mutManifest ($manifestText.Replace('ship|user-only', 'ship|model-invocable'))
+  Assert-ManifestGuardFails $pkRoute $mutManifest "RECLASSIFIED router user-only workflow ship" "Reclassified manifest workflow fails guard"
+
+  Write-ParityMutation $mutManifest ([regex]::Replace($manifestText, '(?m)^pr\|user-only\r?\n?', ''))
+  Assert-ManifestGuardFails $pkRoute $mutManifest "EXTRA router user-only workflow pr" "Missing manifest user-only row fails guard"
+} finally {
+  Remove-Item -LiteralPath $parityDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # ------------------------------------------------------------------------------
 # #594 FP/FN Report

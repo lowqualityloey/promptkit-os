@@ -49,6 +49,12 @@ This router is fully offline and deterministic. It classifies the prompt with
 local pattern rules only: no network transport, no external service, and no
 credentials. The same prompt always yields the same level and workflow.
 
+The router only classifies and prints. It never starts a workflow, authorizes
+an action, or grants standing authorization (including for literal pk:auto
+commands). Model-invocable recommendations print the level banner and the
+Recommended Workflow line. User-only recommendations add:
+Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.
+
 Parameters:
   -Prompt <string>     Task or user prompt to classify
   -Offline             Force offline deterministic classification
@@ -70,6 +76,17 @@ $inputPrompt = if (-not [string]::IsNullOrWhiteSpace($Prompt)) {
 } else {
   Write-Error "Error: missing prompt input. Run 'scripts/pk-route.ps1 -Help' for usage."
   exit 1
+}
+
+# Invocation classes are embedded so the router stays standalone and dependency-
+# free. scripts/tests/run-pk-route-tests.ps1 and its Bash twin assert parity with
+# the canonical scripts/workflow-invocation-classes.txt manifest.
+$script:UserOnlyWorkflows = @('auto', 'commit', 'onboard', 'pr', 'ship')
+$script:UserOnlyInvocationLine = 'Invocation Class: user-only — recommendation only; explicit human invocation required; this router authorizes nothing.'
+
+function Test-UserOnlyWorkflow ([string]$workflow) {
+  $name = $workflow -replace '^pk:', ''
+  return ($script:UserOnlyWorkflows -contains $name)
 }
 
 # ------------------------------------------------------------------------------
@@ -186,20 +203,165 @@ function Test-ObviousL0 ([string]$text) {
   return $false
 }
 
+# Workflow recommendation is independent of risk classification and is always
+# advisory. This preprocessing only scopes recommendation signals; the L0-L3
+# safety classifiers above continue to read the raw prompt unchanged.
+function Remove-QuotedSpans ([string]$text) {
+  $t = $text
+  $t = [regex]::Replace($t, '"[^"]*"', ' ')
+  $t = [regex]::Replace($t, '`[^`]*`', ' ')
+  # Single-quoted spans may touch punctuation; apostrophes inside contractions
+  # such as don't are not opening quotes.
+  $t = [regex]::Replace($t, '(?<![a-z0-9_])''[^'']*''(?![a-z0-9_])', ' ')
+  return $t
+}
+
+# Clause separators: punctuation, clause coordinators, and coordinating
+# conjunctions followed by an action verb. Both router twins use this list.
+# The action verb stays in the following clause, not in the separator, so
+# negation and informational suppression apply to the action itself.
+$script:ClauseSepPattern = '([,;.!?]|\s+(?:then|but|however|instead|after\s+that|finally)\s+|\s+(?:and|plus|also)\s+(?=(?:apply|backport|deploy|tag\s+candidate|ship|release|publish|push|commit|onboard|open|create|prepare|draft|write|make|handle|run|execute|fix|patch|update|implement|add|change|modify|remove|delete|rename|refactor|review|verify)(?:[^a-z0-9_]|$)))'
+$script:WorkflowInfoPattern = '(^|[^a-z0-9_])(what\s+is|what\s+does|what\s+are|how\s+does|how\s+do|why\s+does|why\s+do|explain|explains|explained|explaining|describe|describes|described|describing|tell\s+me\s+about|definition|meaning|syntax|lookup|read|reads|reading|show\s+me|list|lists|listing|view|views|viewing|compare|compares|compared|comparing|example|examples)([^a-z0-9_]|$)'
+
+function Remove-WithoutPhrases ([string]$text) {
+  $parts = [regex]::Split($text, $script:ClauseSepPattern)
+  $result = ''
+  for ($i = 0; $i -lt $parts.Count; $i++) {
+    if (($i % 2) -eq 0) {
+      $clause = $parts[$i]
+      $m = [regex]::Match($clause, '(^|\s)without\s.*$')
+      if ($m.Success) { $clause = $clause.Substring(0, $m.Index) }
+      $result += $clause
+    } else {
+      $result += $parts[$i]
+    }
+  }
+  return $result
+}
+
+function Test-ClauseHasNegation ([string]$clause) {
+  return ($clause -match '(^|[^a-z0-9_])(do\s+not|don''t|doesn''t|didn''t|cannot|can''t|never|avoid|skip|not)([^a-z0-9_]|$)')
+}
+
+function Remove-NegatedClauses ([string]$text) {
+  $parts = [regex]::Split($text, $script:ClauseSepPattern)
+  $result = ''
+  $negScope = $false
+  for ($i = 0; $i -lt $parts.Count; $i++) {
+    if (($i % 2) -eq 0) {
+      $clause = $parts[$i]
+      $negated = Test-ClauseHasNegation $clause
+      $inScope = $negScope
+      $drop = $inScope -or $negated
+      if (-not $drop) { $result += $clause }
+      $nextSep = if (($i + 1) -lt $parts.Count) { $parts[$i + 1] } else { '' }
+      $coordAction = ($nextSep -match '^\s+(?:and|plus|also)\s+$')
+      $negScope = ($coordAction -and $drop)
+    } else {
+      $result += $parts[$i]
+    }
+  }
+  return $result
+}
+
+function Get-SuppressedClause ([string]$clause) {
+  $releaseRef = '(^|[^a-z0-9_])release\s+(notes?|process|history|documentation|docs|policy|references?|management|cycle|plan)([^a-z0-9_]|$)'
+  $releaseNotes = '(^|[^a-z0-9_])release\s+notes?([^a-z0-9_]|$)'
+  $releaseArtifact = '(^|[^a-z0-9_])(draft|drafts|drafted|drafting|write|writes|wrote|writing|prepare|prepares|prepared|preparing|update|updates|updated|updating|edit|edits|edited|editing|revise|revises|revised|revising|create|creates|created|creating|generate|generates|generated|generating|make|makes|made|making)([^a-z0-9_]|$)'
+  $releaseExplicit = '(^|[^a-z0-9_])(deploy|deploys|deployed|deploying|publish|publishes|published|publishing|ship|ships|shipped|shipping|cut|cuts|cutting|perform|performs|performed|performing)([^a-z0-9_]|$)'
+  $releaseAction = '(^|[^a-z0-9_])(draft|write|prepare|create|generate|update|make|cut|do|perform|ship|deploy|publish)([^a-z0-9_]|$)'
+  if ($clause -match $releaseRef) {
+    if (($clause -match $releaseNotes) -and ($clause -match $releaseArtifact) -and (-not ($clause -match $releaseExplicit))) { return '' }
+    if (-not ($clause -match $releaseAction)) {
+      # Preserve any action prefix before the informational release reference.
+      $releaseMatch = [regex]::Match($clause, $releaseRef)
+      if ($releaseMatch.Success) { return $clause.Substring(0, $releaseMatch.Index) }
+      return ''
+    }
+  }
+  $m = [regex]::Match($clause, $script:WorkflowInfoPattern)
+  if ($m.Success) { return $clause.Substring(0, $m.Index) }
+  return $clause
+}
+
+function Remove-InformationalReferences ([string]$text) {
+  $parts = [regex]::Split($text, $script:ClauseSepPattern)
+  $result = ''
+  $inHowtoScope = $false
+  for ($i = 0; $i -lt $parts.Count; $i++) {
+    if (($i % 2) -eq 0) {
+      $clause = $parts[$i]
+      $isHowtoInfo = (($clause -match $script:WorkflowInfoPattern) -and ($clause -match 'how\s+to'))
+      $inScope = $inHowtoScope
+      if (-not $inScope) {
+        $result += (Get-SuppressedClause $clause)
+      }
+      $nextSep = if (($i + 1) -lt $parts.Count) { $parts[$i + 1] } else { '' }
+      $coordAction = ($nextSep -match '^\s+(?:and|plus|also)\s+$')
+      $inHowtoScope = ($coordAction -and ($inScope -or $isHowtoInfo))
+    } else {
+      $result += $parts[$i]
+    }
+  }
+  return $result
+}
+
+function Get-WorkflowSignalText ([string]$text) {
+  $t = $text.ToLowerInvariant().Replace("`r", '').Replace("`n", ';')
+  $t = Remove-QuotedSpans $t
+  $t = Remove-WithoutPhrases $t
+  $t = Remove-NegatedClauses $t
+  $t = Remove-InformationalReferences $t
+  return $t
+}
+
+# Deterministic workflow recommendation precedence:
+#   ship > debug > test > pr-creation > review > plan > checkpoint > commit >
+#   onboard > auto > fix > route
+# Quoted spans, without modifiers, scoped negations, and informational
+# references are resolved per clause before recommendation precedence. These
+# rules are fixture-scoped pattern rules, not general natural-language understanding.
 function Get-DeterministicWorkflow ([string]$text) {
-  if ($text -match '(?i)\b(deploy|release|publish|tag\s+candidate|ship|make\s+this\s+live)') {
+  $signal = Get-WorkflowSignalText $text
+  if ([string]::IsNullOrWhiteSpace($signal)) {
+    return 'pk:route'
+  }
+
+  $shipPattern = '(^|[^a-z0-9_])(deploy|deploys|deploying|deployed|release|releases|publish|publishes|published|publishing|tag\s+candidate|ship|ships|shipped|make\s+this\s+live)([^a-z0-9_]|$)'
+  $debugPattern = '(^|[^a-z0-9_])(debug|debugs|debugging|debugged|error|errors|crash|crashes|crashed|stack\s+trace|traceback|failing|failure|failures|regression|regressions|exception|exceptions|investigate|investigates|investigating)([^a-z0-9_]|$)'
+  $testPattern = '(^|[^a-z0-9_])(test|tests|testing|tested|coverage|assert|asserts|assertion|assertions|fixture|fixtures|spec\s+test|spec\s+tests)([^a-z0-9_]|$)'
+  $prLiteralPattern = '(^|[^a-z0-9_])pk:pr([^a-z0-9_]|$)'
+  $prCreatePattern = '(^|[^a-z0-9_])(open|create|prepare|draft|write|make|raise|submit)\s+((a|an|the|this|that|my|our|new)\s+)?(draft\s+)?(pr|pull\s+request)([^a-z0-9_]|$)'
+  $reviewPattern = '(^|[^a-z0-9_])(review|reviews|reviewing|reviewed|diff|diffs|audit|audits|auditing|audited|code\s+smell|code\s+smells)([^a-z0-9_]|$)'
+  $planPattern = '(^|[^a-z0-9_])(plan|plans|planning|planned|rfc|rfcs|architect|architecture|architectural|spec|specs|proposal|proposals)([^a-z0-9_]|$)'
+  $checkpointPattern = '(^|[^a-z0-9_])(checkpoint|checkpoints|compact|compaction|sync\s+state)([^a-z0-9_]|$)'
+  $commitPattern = '(^|[^a-z0-9_])(pk:commit|commit|commits|committed|committing)([^a-z0-9_]|$)'
+  $onboardPattern = '(^|[^a-z0-9_])(pk:onboard|onboard|onboards|onboarded|onboarding|(repo|repository|project|brownfield|greenfield)\s+intake)([^a-z0-9_]|$)'
+  $autoLiteralPattern = '(^|[^a-z0-9_])pk:auto([^a-z0-9_]|$)'
+  $autoNaturalPattern = '(^|[^a-z0-9_])(end\s+to\s+end|end-to-end|hands-off|hands\s+off|unattended|autonomous|leave\s+it\s+in\s+automation|run\s+everything)([^a-z0-9_]|$)'
+  $fixPattern = '(^|[^a-z0-9_])(fix|fixes|fixed|fixing|patch|patches|patching|typo|typos|correct|corrects|correcting|repair|repairs|repairing)([^a-z0-9_]|$)'
+
+  if ($signal -match $shipPattern) {
     return 'pk:ship'
-  } elseif ($text -match '(?i)\b(debug|error|crash|stack\s+trace|failing|regression|exception|investigate)') {
+  } elseif ($signal -match $debugPattern) {
     return 'pk:debug'
-  } elseif ($text -match '(?i)\b(test|coverage|assert|fixture|spec\s+test)') {
+  } elseif ($signal -match $testPattern) {
     return 'pk:test'
-  } elseif ($text -match '(?i)\b(review|pr\s+|diff|audit|code\s+smell)') {
+  } elseif (($signal -match $prLiteralPattern) -or ($signal -match $prCreatePattern)) {
+    return 'pk:pr'
+  } elseif ($signal -match $reviewPattern) {
     return 'pk:review'
-  } elseif ($text -match '(?i)\b(plan|rfc|architect|spec|proposal)') {
+  } elseif ($signal -match $planPattern) {
     return 'pk:plan'
-  } elseif ($text -match '(?i)\b(checkpoint|sync\s+state|compact)') {
+  } elseif ($signal -match $checkpointPattern) {
     return 'pk:checkpoint'
-  } elseif ($text -match '(?i)\b(fix|patch|typo|correct|repair)') {
+  } elseif ($signal -match $commitPattern) {
+    return 'pk:commit'
+  } elseif ($signal -match $onboardPattern) {
+    return 'pk:onboard'
+  } elseif (($signal -match $autoLiteralPattern) -or ($signal -match $autoNaturalPattern)) {
+    return 'pk:auto'
+  } elseif ($signal -match $fixPattern) {
     return 'pk:fix'
   } else {
     return 'pk:route'
@@ -214,17 +376,19 @@ function Emit-DeterministicRoute ([string]$text, [string]$reason = "Deterministi
   $workflow = Get-DeterministicWorkflow $text
 
   if (Test-HardL3 $text) {
-    Write-Output "[PromptKit OS: Level 3 (Release-Critical) — $reason. Full evaluation required.]"
-    Write-Output "Recommended Workflow: $workflow"
+    $banner = "[PromptKit OS: Level 3 (Release-Critical) — $reason. Full evaluation required.]"
   } elseif (Test-HardL2 $text) {
-    Write-Output "[PromptKit OS: Level 2 (Controlled) — $reason. Task Record required.]"
-    Write-Output "Recommended Workflow: $workflow"
+    $banner = "[PromptKit OS: Level 2 (Controlled) — $reason. Task Record required.]"
   } elseif (Test-ObviousL0 $text) {
-    Write-Output "[PromptKit OS: Level 0 (Direct) — $reason. Zero overhead.]"
-    Write-Output "Recommended Workflow: $workflow"
+    $banner = "[PromptKit OS: Level 0 (Direct) — $reason. Zero overhead.]"
   } else {
-    Write-Output "[PromptKit OS: Level 1 (Standard) — $reason. No Task Record required.]"
-    Write-Output "Recommended Workflow: $workflow"
+    $banner = "[PromptKit OS: Level 1 (Standard) — $reason. No Task Record required.]"
+  }
+
+  Write-Output $banner
+  Write-Output "Recommended Workflow: $workflow"
+  if (Test-UserOnlyWorkflow $workflow) {
+    Write-Output $script:UserOnlyInvocationLine
   }
 }
 
