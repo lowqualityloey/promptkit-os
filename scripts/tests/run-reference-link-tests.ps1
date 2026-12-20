@@ -435,7 +435,7 @@ For example, `[CHECK-123](../tests/checks.md#CHECK-123)` and ``[bad](missing-inl
     Copy-Item -Path $anchorTarget -Destination $anchorBackup -Force
     Invoke-Case "Anchor mutation pre-state passes" "pass" ""
     $anchorOriginal = Get-Content -Path $anchorBackup -Raw
-    $anchorMutated = $anchorOriginal -replace '(?m)^## Duplicate Heading$', '## Duplicate Renamed'
+    $anchorMutated = $anchorOriginal -replace '(?m)^## Duplicate Heading\r?$', '## Duplicate Renamed'
     Set-Content -Path $anchorTarget -Value $anchorMutated -Encoding utf8 -NoNewline
     Invoke-Case "Anchor mutation (renamed heading) fails" "fail" "BROKEN ANCHOR"
     Move-Item -Path $anchorBackup -Destination $anchorTarget -Force
@@ -753,7 +753,10 @@ Legitimate comment: <!-- [bad](missing-in-comment.md) -->
     }
     Invoke-Case "Typo files under excluded path components are ignored" "pass" ""
     foreach ($excludedDir in @(".git", ".worktrees", "node_modules", "Node_Modules", "docs/node_modules")) {
-        Remove-Item -Path (Join-Path $FixtureRoot $excludedDir) -Recurse -Force
+        $excludedPath = Join-Path $FixtureRoot $excludedDir
+        if (Test-Path -LiteralPath $excludedPath) {
+            Remove-Item -LiteralPath $excludedPath -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 
     # Final cleanup of per-case fixture source.
