@@ -1,7 +1,7 @@
 # Structural Refactoring & Code Modernization Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:refactor` (or `/pk-refactor`)
+Trigger anytime with: `pk:refactor`
 
 ## Mission
 Guide the developer and AI assistant through systematic, safe structural code refactoring, technical debt elimination, and architectural modernization **without altering observable runtime behavior**.

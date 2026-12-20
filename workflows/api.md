@@ -3,7 +3,7 @@
 For long-lived bidirectional connections, load [`docs/recipes/websocket-realtime.md`](../docs/recipes/websocket-realtime.md) before designing the handshake, subscription, and disconnect lifecycle.
 
 ## Fast Shorthand
-Trigger anytime with: `pk:api` (or `/pk-api`)
+Trigger anytime with: `pk:api`
 
 ## Mission
 Guide the developer through designing clean, robust, type-safe API contracts across the frontend-backend seam.

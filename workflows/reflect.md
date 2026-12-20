@@ -1,7 +1,7 @@
 # Reflect Workflow (AI Senior Engineering Retrospective)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:retro` or `pk:reflect` (or `/pk-retro`)
+Trigger anytime with: `pk:retro` or `pk:reflect`
 
 ## Mission
 Facilitate a deep, high-impact Engineering Retrospective following a development or study block. Transform raw coding sessions into structured insights, Architectural Decision Records (ADRs), Root Cause Analyses (RCAs), and measurable skill matrix advancements.

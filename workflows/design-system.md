@@ -3,7 +3,7 @@
 For application state boundaries, load [`docs/recipes/state-management.md`](../docs/recipes/state-management.md) when choosing between URL, server cache, component, and shared client state.
 
 ## Fast Shorthand
-Trigger anytime with: `pk:design` (or `/pk-design`)
+Trigger anytime with: `pk:design`
 
 ## Mission
 Guide the developer in designing, engineering, and auditing production-grade, human-crafted UI/UX architectures. Standardize **Design Tokens**, accessible interaction contracts, anti-slop aesthetic discipline, responsive mobile reflow, compositor-friendly motion, and WCAG 2.2 Level AA compliance.

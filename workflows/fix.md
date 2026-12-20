@@ -1,7 +1,7 @@
 # Remediation & Surgical Fix Workflow (Known Root Cause Findings)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:fix` (or `/pk-fix`)
+Trigger anytime with: `pk:fix`
 
 ## Mission
 Guide the developer and AI assistant through surgical, disciplined remediation of **known defects, code review findings, security vulnerabilities, or performance bottlenecks** where the root cause has already been identified and classified.

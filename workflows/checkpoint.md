@@ -1,7 +1,7 @@
 # Session Checkpoint & Handover Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:checkpoint` (or `/pk-checkpoint`, `pk:handoff`)
+Trigger anytime with: `pk:checkpoint` (or `pk:handoff`)
 
 ## Mission
 Compress state to a snapshot, persist to `docs/STATE.md`, emit a **Handover Prompt** (identity, authority, stop/resume) for a fresh chat. Receiver regains only what records verify; missing/conflicting boundary = blocked, not approved.

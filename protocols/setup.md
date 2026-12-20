@@ -23,7 +23,7 @@ Three different things are easy to conflate, so they are listed separately here:
 | `opencode` | OpenCode | `.opencode/rules.md` |
 | `aider` | Aider | `CONVENTIONS.md` |
 
-**2. Universal fallback.** The `agents` target, which maps to `AGENTS.md`. Assistants that read `AGENTS.md` but have no dedicated installer id — Codex CLI, for example — are served through this fallback, and `AGENTS.md` is the file created when no known host configuration exists (see Preconditions below). The `gemini` target also maps to `AGENTS.md`: Antigravity discovers both `AGENTS.md` and `GEMINI.md` and dedupes by resolved path, so writing both would inject the same directive twice (`docs/HOST-CONFORMANCE.md` section 4, issue #764). An existing `GEMINI.md` from an earlier install is left in place and is no longer refreshed at all — it is not a host target and it is not in the installer's existing-config scan, so its managed block goes stale rather than being rewritten. Delete it to halve the static directive cost, or pass `--target=GEMINI.md` if you deliberately want that file maintained.
+**2. Universal fallback.** The `agents` target, which maps to `AGENTS.md`. Assistants that read `AGENTS.md` but have no dedicated installer id — Codex CLI, for example — are served through this fallback, and a fresh install always ensures `AGENTS.md`: with no host selected it also creates `CLAUDE.md`, an explicit `--host=claude` fresh install creates both `AGENTS.md` and `CLAUDE.md`, and `--host=gemini` creates only `AGENTS.md` (see Preconditions below). The `gemini` target also maps to `AGENTS.md`: Antigravity discovers both `AGENTS.md` and `GEMINI.md` and dedupes by resolved path, so writing both would inject the same directive twice (`docs/HOST-CONFORMANCE.md` section 4, issue #764). An existing `GEMINI.md` from an earlier install is left in place and is no longer refreshed at all — it is not a host target and it is not in the installer's existing-config scan, so its managed block goes stale rather than being rewritten. Delete it to halve the static directive cost, or pass `--target=GEMINI.md` if you deliberately want that file maintained.
 
 **3. Runtime-validated hosts.** A separate question from installer support. Per-host live fidelity is tracked in `docs/HOST-CONFORMANCE.md`; as of that matrix three of its eleven rows carry recorded live captures — Antigravity / Gemini CLI, OpenCode, and Command Code CLI, each `PARTIAL` with 5 of 5 probes under single-host capture — and the other eight remain `Untested`. This section documents install targets only — it is not evidence of validated runtime behavior.
 
@@ -33,7 +33,7 @@ Three different things are easy to conflate, so they are listed separately here:
 1. PromptKit OS is located in `.promptkit/` (recommended) or `promptkit/` relative to the workspace root.
 2. Standard shell utilities or file tools are available.
 
-If no known agent configuration file exists in the repository root, create `AGENTS.md` as the universal standard fallback.
+If no known agent configuration file exists in the repository root, fresh install ensures `AGENTS.md` as the universal standard fallback and also creates `CLAUDE.md` when no host is selected. With an explicit host, fresh install creates `AGENTS.md` plus the selected host file (for example, `--host=claude` creates `AGENTS.md` and `CLAUDE.md`; `--host=gemini` creates only `AGENTS.md`).
 
 ### Kit-Root & Storage-Mode Convention
 All workflows, protocols, templates, and activities use these definitions — never assume one install layout:
@@ -60,7 +60,7 @@ Inspect the repository root for existing agent configuration files:
 - Check for: `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.cursor/rules/`, `.windsurfrules`, `.github/copilot-instructions.md`, `.clinerules`, `.opencode/rules.md`, `CONVENTIONS.md`. A legacy `GEMINI.md` may also be present from an install predating issue #764; it is no longer a host target.
 - Inspect for installed host skill packs: `.claude/skills/`, `.agents/skills/`, `.agents/`, and host-global skill configurations.
 - When skill packs are detected, confirm governance primacy with the developer: *"Detected external skill packs. PromptKit OS workflows govern ceremony levels and verification gates, while your skills provide specialized domain knowledge."* Record confirmation in living project state (`docs/STATE.md`).
-- If none exist, default to creating `./AGENTS.md`.
+- If none exist, default to creating `./AGENTS.md` and `./CLAUDE.md`; when a host is selected, create `./AGENTS.md` plus the selected host target (for example, `--host=claude` creates both; `--host=gemini` creates only `./AGENTS.md`).
 - **Update & Re-run**: When re-running setup or updating an existing installation, scripts inspect the repository root for existing configured host files and refresh them automatically without prompting for host selection, unless explicitly forced with `--reconfigure` (`-Reconfigure`).
 
 ### 2. Verify Existing Integration

@@ -170,7 +170,7 @@ Copy-Item -LiteralPath '.promptkit\scripts\validate-release-manifest.ps1' -Desti
     git add .promptkit/ PROMPTKIT.md
     # Also stage whichever agent config file init created or updated (AGENTS.md is always the
     # universal fallback; host-specific files are probed or passed with --host / --add-host / --target):
-    # AGENTS.md (fallback), CLAUDE.md, GEMINI.md, .cursorrules,
+    # AGENTS.md (fallback), CLAUDE.md, .cursorrules,
     # .cursor/rules/promptkit.mdc, .windsurfrules, .clinerules,
     # .traerules, .opencode/rules.md, .github/copilot-instructions.md, or CONVENTIONS.md (Aider)
    git commit -m "chore: add promptkit-os for engineering standards"
@@ -332,10 +332,9 @@ These are recommendations for adopting PromptKit OS in **your** repository. Prom
 ### Scenario 1: You Already Have Linter/Formatter Standards
 **Problem**: PromptKit's code quality gate might conflict with ESLint/Prettier
 
-**Solution**: Customize `<kit>/protocols/code-quality-gate.md`
-1. Copy to your project root (with `<kit>` = your kit directory — `.promptkit/` or `promptkit/`): `cp <kit>/protocols/code-quality-gate.md .kiro/steering/code-quality-gate.md`
-2. Edit to reference **your** linter commands
-3. Keep PromptKit's high-level principles (type safety, security, accessibility)
+**Solution**: Customize `<kit>/protocols/code-quality-gate.md` in your own kit checkout or fork
+1. Edit the protocol copy you maintain (with `<kit>` = your kit directory — `.promptkit/` or `promptkit/`) to reference **your** linter commands; do not edit a managed kit in place if updates overwrite it
+2. Keep PromptKit's high-level principles (type safety, security, accessibility)
 
 **Or**: Just document in `PROMPTKIT.md` and ignore the protocol:
 ```markdown
@@ -678,7 +677,7 @@ git commit -m "chore: remove promptkit-os"
 
 - **"Can I adopt partially?"** Yes. Use only the workflows you find valuable.
 - **"Do I need all the files?"** No. At minimum, just reference workflows in your AI prompts.
-- **"Can I customize workflows?"** Yes. Copy to `.kiro/steering/` and edit.
+- **"Can I customize workflows?"** Yes. Edit a local checkout or fork of the kit under `<kit>/workflows/` (or reference your own workflow files from `PROMPTKIT.md`).
 - **"What if my team uses VS Code Live Share / Cursor?"** Each dev can configure PromptKit in their own assistant.
 
 ---

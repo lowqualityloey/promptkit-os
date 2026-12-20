@@ -1,7 +1,7 @@
 # Data Workflow (Database Modeling, Indexing Strategy & Multi-Tenant Isolation)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:data` (or `/pk-data`)
+Trigger anytime with: `pk:data`
 
 ## Mission
 Guide the developer through production-grade relational database design, schema modeling, indexing strategies, multi-tenant isolation (Row-Level Security where the engine supports it), transaction boundaries, and audit logging.

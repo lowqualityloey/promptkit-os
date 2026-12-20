@@ -1,7 +1,7 @@
 # Debug Workflow (Hypothesis-Driven Root Cause Analysis & Empirical Feedback Loops)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:debug` (or `/pk-debug`)
+Trigger anytime with: `pk:debug`
 
 ## Mission
 Guide the developer through **Scientific, Hypothesis-Driven Debugging**, empirical feedback loop engineering, and systematic Root Cause Analysis (RCA). 

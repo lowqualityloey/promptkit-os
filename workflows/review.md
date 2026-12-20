@@ -5,7 +5,7 @@
 > **Acronym guide:** `PR` means Pull Request; `OWASP` means the Open Worldwide Application Security Project; `a11y` means accessibility; and `YAGNI` means You Aren't Gonna Need It. These terms explain the existing review language and do not create approval, merge, release, deployment, or rollback authority.
 
 ## Fast Shorthand
-Trigger anytime with: `pk:review` (or `/pk-review`)
+Trigger anytime with: `pk:review`
 
 ## Mission
 Conduct a thorough, multi-dimensional Senior/Staff Software Engineer review on uncommitted changes, branches, or PR diffs.

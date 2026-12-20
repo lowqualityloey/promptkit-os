@@ -177,6 +177,7 @@ All triggers use the `pk:` prefix to avoid collisions with native slash commands
 | `pk:tutor` | [`workflows/tutor.md`](../workflows/tutor.md) | Core 🧪 | Conversation | Socratic mentorship using 3-tier hints; guides without dumping code. |
 | `pk:grill` | [`workflows/tutor.md`](../workflows/tutor.md) (alias) | Core 🧪 | Conversation | Architecture defense drill implemented via `tutor.md`. |
 | `pk:plan` | [`workflows/plan.md`](../workflows/plan.md) | Core 🧪 | `docs/specs/` | Spec-driven architecture with MVP floor (every part traces to a stated requirement, rest to the Later ledger), module depth, and zero-downtime migrations. |
+| `pk:brainstorm` | [`workflows/plan.md`](../workflows/plan.md) (alias) | Core 🧪 | `docs/specs/` | Divergent pre-intake ideation implemented via `plan.md`. |
 | `pk:onboard` | [`workflows/onboard.md`](../workflows/onboard.md) | Core | `PROMPTKIT.md`, `docs/STATE.md` | Project intake: greenfield discovery interview (bounded, size-classed) or brownfield stack scan; scaffolds guardrails. |
 | `pk:tasks` | [`workflows/tasks.md`](../workflows/tasks.md) | Core 🧪 | `docs/tasks/` or `gh` | Decomposes specs into atomic 1-4h tasks with Gherkin AC. |
 | `pk:data` | [`workflows/data.md`](../workflows/data.md) | Core 🧪 | `docs/data/` | Schema design, composite indexing, tenant isolation, and migrations. |
@@ -201,7 +202,7 @@ All triggers use the `pk:` prefix to avoid collisions with native slash commands
 | `pk:auto` | [`workflows/auto.md`](../workflows/auto.md) | New 🧪 | Verified diff / PR | Unattended SDLC meta-orchestration (plan→tasks→code→test→review) with circuit breakers and test immobility. |
 | `pk:retro` | [`workflows/reflect.md`](../workflows/reflect.md) | Core | `docs/adrs/` & journal | Post-feature retrospective: extracts decisions into standard MADRs. |
 
-*Status Legend: All 26 workflows pass CI structural link validation (`validate-references.sh`). Workflows marked with 🧪 also undergo automated documentation-contract testing (`run-behavioral-contract-tests.sh` — string-level prompt-contract assertions); sampled runtime compliance is measured separately by `scripts/run-behavioral-eval.sh` (see `docs/BEHAVIORAL-EVAL.md`).*
+*Status Legend: All 26 workflows pass CI structural link validation (`validate-references.sh`). The table lists 26 workflow commands plus two convenience aliases (`pk:grill` and `pk:brainstorm`). Workflows marked with 🧪 also undergo automated documentation-contract testing (`run-behavioral-contract-tests.sh` — string-level prompt-contract assertions); sampled runtime compliance is measured separately by `scripts/run-behavioral-eval.sh` (see `docs/BEHAVIORAL-EVAL.md`).*
 
 ---
 

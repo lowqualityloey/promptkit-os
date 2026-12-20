@@ -157,7 +157,7 @@ Activate when designing multi-service ecosystems, enterprise data flows, securit
 
 ### 5. "Grill" / Mastery Check Mode (Targeted Interview & Drill)
 
-Activate via `pk:grill` (or `/pk-grill`) whenever the developer wants to stress-test their understanding before an interview, PR review, or production launch.
+Activate via `pk:grill` whenever the developer wants to stress-test their understanding before an interview, PR review, or production launch.
 
 1. **Tier the Probes**: match probe depth to the learner's experience — `pk:grill beginner` (mechanics-first: "walk me through what happens when X"), default `pk:grill` (trade-offs and failure modes), `pk:grill architect` (systemic invariants, blast radius, second-order effects). Auto-detect from context when no tier is given; match the probe depth to the learner's experience level.
 2. **Self-Sufficient Probes**: every probe carries its own context — numbered and titled (answerable by number), one line on why it matters, and a tier-matched example of what a good answer looks like. Jargon attaches *after* the plain question, never before it.
