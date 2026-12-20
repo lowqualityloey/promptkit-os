@@ -1,7 +1,7 @@
 # Project Intake & Onboarding Workflow (Greenfield & Brownfield)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:onboard` (or `/pk-onboard`, `pk:scan`, `pk:init-repo`)
+Trigger anytime with: `pk:onboard` (or `pk:scan`, `pk:init-repo`)
 
 ## Mission
 Bring any project into the PromptKit OS engineering operating system: interview a greenfield repository that has no code yet, or rapidly ingest an existing repository through bounded discovery. For brownfield work, inspect package manifests, active developer scripts, database schemas, and architectural boundaries. For greenfield work, run the bounded Project Discovery Intake to establish MVP intent, surfaces, deployment target, constraints, and design inputs before any architecture is proposed. Auto-populate `./PROMPTKIT.md` (and `./DESIGN.md` if frontend surfaces exist), establish a concrete baseline for code quality gates, and index existing technical debt into `docs/tasks/`.

@@ -1,7 +1,7 @@
 # Protocol Synchronization & Hot-Reload Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:sync` (or `/pk-sync`, `pk:update`, `pk:refresh`)
+Trigger anytime with: `pk:sync` (or `pk:update`, `pk:refresh`)
 
 ## Mission
 Eliminate instruction decay, stale working assumptions, and formatting divergence after updating PromptKit OS. Re-read root configuration files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`), inspect newly added or updated workflows, and immediately reload the agent's operational rules from disk — then announce any rule that differs from what the session has been doing.

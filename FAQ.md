@@ -472,7 +472,7 @@ Remember: **AI assistants aren't perfect**. PromptKit structures their reasoning
 **How it works**:
 - **Baseline footprint**: Initialization scripts inject only a lean router directive into your configuration file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) — current measured footprints live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 - **On-demand loading**: The AI only reads specific workflow files (e.g. `workflows/debug.md`) from the local filesystem when that specific workflow is triggered or routed.
-- **Comparison to monolithic prompts**: Traditional prompt packs inline all rules, workflows, and templates directly into the prompt on every turn, consuming ~19,794 to ~75,505 tokens statically before work begins (historical core-6 lifecycle figures; current core-six baseline is 33,213 tokens / ~33.2k, full 26-workflow set is 136,596 tokens). PromptKit reduces static directive-size overhead by ~93% in Balanced (2,403 tokens) and ~96% in Lite (1,445 tokens) compared to the ~33.2k current core-subset baseline (static directive-size comparison, not measured runtime token consumption).
+- **Comparison to monolithic prompts**: Traditional prompt packs inline all rules, workflows, and templates directly into the prompt on every turn, consuming ~19,794 to ~75,505 tokens statically before work begins (historical core-6 lifecycle figures; current core-six baseline is 33,188 tokens / ~33.2k, full 26-workflow set is 136,503 tokens). PromptKit reduces static directive-size overhead by ~93% in Balanced (2,403 tokens) and ~96% in Lite (1,445 tokens) compared to the ~33.2k current core-subset baseline (static directive-size comparison, not measured runtime token consumption).
 - **Subagent context preservation**: Multi-file exploration is delegated to subagents whose results are synthesized into compact findings, reducing conversational bloat by up to 98%.
 - **Mechanical verification**: Measure your exact active directive token footprint anytime using `pwsh -File .promptkit/scripts/measure-tokens.ps1` (or `bash .promptkit/scripts/measure-tokens.sh`).
 
@@ -612,6 +612,6 @@ For full playbook details, see [docs/stacks/](docs/stacks/) and [docs/recipes/](
 
 ---
 
-**Last Updated**: 2026-10-25  
-**Version**: 2.0.1
+**Last Updated**: 2026-12-20
+**Version**: 2.12.2
 **Maintainer**: [@lowqualityloey](https://github.com/lowqualityloey)

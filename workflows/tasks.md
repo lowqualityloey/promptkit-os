@@ -1,7 +1,7 @@
 # Task Breakdown & Acceptance Criteria Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:tasks` (or `/pk-tasks`, `pk:issue`, `pk:kanban`, `pk:task`)
+Trigger anytime with: `pk:tasks` (or `pk:issue`, `pk:kanban`, `pk:task`)
 
 ## Mission
 Transform architectural specifications (`pk:plan`), technical RFCs (`docs/specs/`), or user feature requests into atomic, single-responsibility tasks with strict Acceptance Criteria (Gherkin format + checklists), technical invariant locking, priority tagging (`#priority/p0-p3`), and traceability to the configured tracking system — GitHub Issues (proposal-only `gh issue create` commands, Projects v2 Kanban) or manual import for Linear, Jira, or Local Markdown.

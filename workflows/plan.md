@@ -1,7 +1,7 @@
 # Plan Workflow (Spec-Driven Architecture & Feature Planning)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:plan` (or `/pk-plan`)
+Trigger anytime with: `pk:plan`
 
 ## Mission
 Guide the developer through **Spec-Driven Development (SDD)**, robust architectural planning, and zero-downtime system design before writing production code.

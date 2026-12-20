@@ -1,7 +1,7 @@
 # Research Workflow (Technical Spikes & Trade-Off Evaluation)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:spike` or `pk:research` (or `/pk-spike`)
+Trigger anytime with: `pk:spike` or `pk:research`
 
 ## Mission
 Guide the developer through evidence-based **Technical Spikes**, empirical library evaluations, and trade-off analyses.

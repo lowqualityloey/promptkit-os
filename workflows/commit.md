@@ -1,7 +1,7 @@
 # Atomic Conventional Commit Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:commit` (or `/pk-commit`)
+Trigger anytime with: `pk:commit`
 
 ## Mission
 Transform uncommitted workspace diffs into clean, atomic, high-signal Conventional Commits. Prevent accidental secret leaks, purge temporary debug probes, and enforce single-concern commit boundaries.

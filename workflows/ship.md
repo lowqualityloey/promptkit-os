@@ -1,7 +1,7 @@
 # Ship Workflow (Release Engineering, Migration Sequencing & Rollback Protocols)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:ship` (or `/pk-ship`)
+Trigger anytime with: `pk:ship`
 
 ## Mission
 Guide the developer through safe, reliable production releases, deployment sequencing, and verification.

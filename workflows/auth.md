@@ -1,7 +1,7 @@
 # Auth Workflow (Authentication Architecture & Access Control Matrices)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:auth` (or `/pk-auth`)
+Trigger anytime with: `pk:auth`
 
 ## Mission
 Guide the developer through designing robust, production-grade Authentication (AuthN) and Authorization (AuthZ) architectures.

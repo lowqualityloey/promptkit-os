@@ -1,7 +1,7 @@
 # Performance Profiling & Latency Protocol
 
 ## Fast Shorthand
-Trigger anytime with: `pk:perf` (or `/pk-perf`, `pk:latency`)
+Trigger anytime with: `pk:perf` (or `pk:latency`)
 
 > [!NOTE]
 > **Alias retirement**: `pk:profile` was historically listed here as an alias. It is now owned exclusively by the runtime profile switcher (`workflows/profile.md`). Use `pk:latency` or `pk:perf` for profiling.

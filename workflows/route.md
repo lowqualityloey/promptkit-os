@@ -1,7 +1,7 @@
 # Workflow Router (Lifecycle Decision Matrix)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:route` (or `/pk-route`)
+Trigger anytime with: `pk:route`
 
 ### Fast Companion Scripts (Optional Sub-150ms Routing)
 - **Bash**: `bash scripts/pk-route.sh "YOUR PROMPT"`

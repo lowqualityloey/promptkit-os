@@ -1,7 +1,7 @@
 # Pull Request Preparation Workflow
 
 ## Fast Shorthand
-Trigger anytime with: `pk:pr` (or `/pk-pr`)
+Trigger anytime with: `pk:pr`
 
 ## Mission
 Transform a series of local commits into a high-signal, staff-level Pull Request description. Compile testing evidence, evaluate database migration safety, document rollback procedures, and optionally automate PR creation via the GitHub CLI (`gh pr create`).

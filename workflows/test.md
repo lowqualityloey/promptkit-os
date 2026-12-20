@@ -1,7 +1,7 @@
 # Test Workflow (Testing Strategy, Seam Allocation & Flake Prevention)
 
 ## Fast Shorthand
-Trigger anytime with: `pk:test` (or `/pk-test`)
+Trigger anytime with: `pk:test`
 
 ## Mission
 Guide the developer through designing a comprehensive, cost-effective testing strategy before or during feature development.
