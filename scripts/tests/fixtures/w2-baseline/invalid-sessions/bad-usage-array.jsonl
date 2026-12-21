@@ -1,0 +1,2 @@
+{"event":"init","init":{"model":"m"}}
+{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","usage":[]}}

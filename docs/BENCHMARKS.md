@@ -519,8 +519,78 @@ The chain also carried restatement entries for #646, #642, #644, #664, #667, #66
 
 **W1.5 validator performance, coverage, and reconciliation evidence (commit `7508b3c`, 2026-12-20).** The PowerShell validator lazily parses and caches each resolved Markdown target on its first fragment lookup (no hardcoded target list); a full-repo strict run measured 76 anchor lookups, 18 target builds, 58 cache hits, and 18 distinct target files. Bash keeps its eager cached anchor index and equivalent behavior. Both strict validators pass; the Bash 76-case and PowerShell 74-case fixture harnesses pass 76/0 and 74/0 (the shared original 35 cases including mutation checks, 9 lazy-index regression cases, a root-typo probe under a `.worktrees` ancestor, inline-code concrete reference failure/regression cases, inline-code versus HTML-comment precedence cases, locale-specific `C`/`C.UTF-8` Café and Greek final-sigma cases, heading-collision/underscore-emphasis/HTML-entity slug cases, paired-underscore literal cases for `_private`, `_foo_bar`, and `__bold__`, inline-code heading literal preservation for `__bold__` and `&amp;` text, and unreferenced unsupported-Unicode-heading tolerance; PowerShell adds an excluded-component typo probe, while Bash adds referenced unsupported-heading and invalid-UTF-8-heading fail-closed cases plus unreferenced invalid-UTF-8-heading tolerance that check target file and heading line in the diagnostic). The Bash validator is Bash 3.2-safe (no associative arrays or `${var,,}`) and decodes UTF-8 bytes itself under `LC_ALL=C` with bounded Latin/Greek/Cyrillic/kana/CJK/Hangul ranges, explicit case folding, and a fixed punctuation/symbol/emoji removal set; unsupported codepoints or invalid UTF-8 in headings are deferred per target and fail validation only when a required fragment lookup cannot resolve, with a diagnostic naming the target file and heading line (unreferenced headings do not abort validation), instead of varying by locale or diverging silently from PowerShell's full .NET Unicode handling; missing native byte support still exits 2. It preserves concrete `.promptkit/{workflows,templates,protocols}/...md` and relative `templates/...md` reference checks inside inline code while ignoring generic illustrative Markdown links there, and comment delimiters inside complete inline code spans no longer start or end comment state; paired underscore emphasis strips only matched 1-3 marker runs, preserves literal identifiers such as `_private` and `foo_bar`, and protects inline-code heading contents throughout cleanup so literal `__bold__` and entity text stay literal; Greek final sigma is preserved (`κόσμος`, not `κόσμοσ`). The PowerShell twin mirrors the same inline-code/comment, cleanup and slug rules and reported environment is PowerShell 7.7.1 Linux `pwsh` in WSL (not native Windows PowerShell). The typo scan computes root-relative paths inline before applying the case-insensitive exact component regex `(^|/)(\.git|\.worktrees|node_modules)(/|$)` (preserving prior PowerShell `-notmatch` semantics): probes confirm a repository-root typo under a `.worktrees` ancestor is detected, excluded path components (including a case-variant `node_modules`) are ignored, and plain/non-component typos are detected. Coverage reconciliation: 91 raw `.md#` source links include 2 active `docs/reviews/` links (the earlier 89 count excluded those 2); removing 59 exempt-dir links (51 `docs/releases/`, 8 `docs/internal/`) leaves 32 active raw `.md#` links; 9 are placeholder/inline-code links skipped by the parser, leaving 23 cross-file checks; 62 active anchor-only links yield 53 checked + 9 skipped placeholder/inline-code links; 6 `<relative-path>#<stable-id>` placeholders are also skipped. Total validator checks = 76 (53 same-file + 23 cross-file) across 18 distinct target files, with no genuine missed references. Five alternating full-repository strict PowerShell runs on clean comparable copies outside `.worktrees` after one warm-up pass per copy: baseline `12.327, 6.627, 6.456, 6.027, 6.401` s (median `6.456` s, range `6.027–12.327` s); final optimized `6.875, 7.420, 10.727, 6.785, 6.818` s (median `6.875` s, range `6.785–10.727` s). The final median is 0.419 s (+6.5%) above the baseline median while adding anchor validation; it is 52.3% below the pre-optimization post-change median (14.398 s, baseline 6.630 s, +117.2%). All runs exited 0; host load produced the recorded spread (baseline first run 12.327 s; an earlier un-warmed set had a 23.928 s cold-start baseline outlier), no arbitrary performance ceiling is claimed, and both trees passed strict validation (baseline 3,358 files / 963 Markdown / 685 source Markdown / 0 anchor checks; final 3,359 / 964 / 686 source Markdown / 76 anchor checks). Bash preserves the existing validation semantics while adding the corrections recorded above; its historical timing is baseline median 24.58 s -> post-change median 4.03 s. Narrow correction-pass regression timings on clean comparable copies of the previous corrected tree and the final tree outside `.worktrees` (one warm-up per copy, five alternating full-repo strict runs, all exit 0, with host-load variation recorded): previous corrected Bash `3.725, 6.878, 4.292, 4.365, 5.256` s (median `4.365` s, range `3.725–6.878` s) -> final Bash `3.986, 4.876, 3.950, 4.222, 5.562` s (median `4.222` s, range `3.950–5.562` s); previous corrected PowerShell `8.924, 9.722, 11.613, 12.084, 13.275` s (median `11.613` s, range `8.924–13.275` s) -> final PowerShell `9.119, 8.551, 9.897, 10.329, 9.975` s (median `9.897` s, range `8.551–10.329` s). The corrected validators keep the lazy PowerShell cache, add the concrete inline-code/comment/Unicode/slug corrections, and pass both expanded harnesses (Bash 76/0, PowerShell 74/0) plus strict full-repo validation in both shells.
 
+## 12. W2.1a Offline Real-World Baseline Measurement (Pinned `c474950`)
+
+W2.1a adds an offline Task Record corpus, reconciliation, progressive read-chain, and
+recorded-session baseline at pinned revision `c4749502dbe13b672dffc64b52b6b4fd30e34435`,
+without live sessions or credentials. The shared engine is
+[`../scripts/measure-w2-baseline.mjs`](../scripts/measure-w2-baseline.mjs), with Bash and
+PowerShell forwarders. The existing token/ceremony gates and the `7508b3c` provenance anchor
+are unchanged; this section does not replace them and does not freeze current-main totals.
+
+**Pinned corpus (`corpus`):** 133 Task Records (1,843,860 raw bytes = normalized bytes at
+this LF-only revision; 460,978 summed per-item proxy tokens; median 2,947, p75 4,069, p95
+7,530, max 18,534) and 7 separate scope-change records (32,412 bytes; 8,103 proxy tokens).
+Groups: L2 n=57 median 4,290 tok total 282,735; L3 n=7 median 3,402 total 28,131; Lite n=41
+median 4,453 total 217,187; Full n=7 same as L3; current schema n=48 median 4,024 total
+245,318; historical n=85 median 2,215 total 215,660; completed n=62 median 3,714 total
+272,748; incomplete n=71 median 2,506 total 188,230. Required fields: 4,621 substantive,
+830 policy-null, 2 empty, 0 missing; null classification is bounded and field-aware (only
+exact null tokens with at most a short delimited continuation count as null; boundary
+fields never do, so substantive negative statements such as "No live work." stay
+substantive); policy-null fields are not waste. Aggregate proxy
+tokens are the sum of per-item `floor((normalized_bytes+2)/4)` values, not one rounded total.
+
+**Pinned reconciliation (`lifecycle`):** the W1.2-W1.5 sample reproduces 8 PRs (#947, #948,
+#950, #951, #953, #954, #956, #957), 13 branch commits, 4 initial creations, 4 bundled
+updates, 5 dedicated reconciliation updates, 4 implementation PRs, 4 dedicated PRs, and 13
+recorded AUTHZ checkpoints; unrelated edits and ambiguous associations are 0 in the sample.
+Calendar merge gaps (2,010-4,232 s) are labelled not active labor; human messages and
+approval interruptions are UNMEASURED. Landed PR identity and file scope are computed
+first-parent-to-merge (`p1..merge`) independently of merge-base availability, so a missing
+or shallow-cut branch history never skips a PR; it only degrades the disclosed per-commit
+branch measurement (`branch_history=complete|shallow-cut|unavailable`). Merge-base-to-
+branch-head applies only to proposed (unlanded) branches. The local clone is shallow
+(available history 213 first-parent commits); full-history aggregates cover available
+shallow history only, shallow boundary roots are reported as shallow cut points (never
+genuine nested merges), PRs with a missing or shallow-cut merge base keep their landed
+file scope while disclosing `branch_measurements_incomplete`, synced-branch ancestry is
+never falsely marked incomplete, and unsupported merge topologies, direct record commits,
+and ambiguous associations are reported explicitly.
+
+**Illustrative read chains (`read-chain`):** L2 PR balanced default is 64,041 cumulative
+bytes (64,041 unique, 0 repeated; 7 events; 16,011 proxy tok) and extended is 132,812
+cumulative / 129,016 unique / 3,796 repeated bytes (11 events; 33,204 proxy tok); L3 release
+balanced default is 86,217 bytes and extended is 147,762 / 140,398 / 7,364 bytes. Minimal
+views start at the directive (9,611 B balanced, 5,780 B lite). These are static illustrative
+models, not executed traces; observed host telemetry is UNMEASURED and the optional
+tokenizer category (`tiktoken 0.14.0`, `cl100k_base`/`o200k_base`) is separate from the proxy.
+
+**Recorded session analyzer (`session`):** 12 existing Antigravity captures (historical
+fixture evidence, not W2.1b) have aggregate usage coverage **partial** (0 complete, 12
+partial, 0 absent sessions; a session is absent only when zero usage-bearing responses
+were observed, regardless of eligible-response count): 1,649 eligible agent responses of which 383 are
+usage-bearing (the observed usage rows are a measured subtotal, never a complete total) and
+101 read events; one session has an
+unmeasured read byte count, so aggregate read bytes are UNMEASURED while 11 fully measured
+sessions give 1,414,226 cumulative / 1,413,289 unique / 937 repeated bytes. Unique session
+bytes count distinct path+access+start+end units (exact read-unit uniqueness, not a
+line-level union or content union). Missing usage
+fields are UNMEASURED; non-object/unknown-event JSONL shapes, empty session files, and
+malformed usage values (arrays, negative, fractional, unsafe, unknown-field) fail closed
+explicitly, and
+the optional tokenizer uses blocked sockets with pre-cached encodings only.
+
+Details, tables, conventions, validation, runtime, and CI overhead implications are in
+[`internal/2026-12-20-w2-1-real-world-baseline.md`](./internal/2026-12-20-w2-1-real-world-baseline.md),
+[`BENCHMARK-METHODOLOGY.md`](./BENCHMARK-METHODOLOGY.md) §7, and the proposed
+[`roadmaps/engineering-effectiveness-maintainability-roadmap.md`](./roadmaps/engineering-effectiveness-maintainability-roadmap.md).
+The Level 2 Task Record is [`tasks/TASK-2026-12-20-w2-1a-offline-real-world-baseline.md`](./tasks/TASK-2026-12-20-w2-1a-offline-real-world-baseline.md).
+
 ## Related References
 - [`BENCHMARK-METHODOLOGY.md`](./BENCHMARK-METHODOLOGY.md) — Cost Per Accepted Change (CPAC) empirical evaluation protocol
+- [`internal/2026-12-20-w2-1-real-world-baseline.md`](./internal/2026-12-20-w2-1-real-world-baseline.md) — W2.1a offline real-world baseline report
+- [`roadmaps/engineering-effectiveness-maintainability-roadmap.md`](./roadmaps/engineering-effectiveness-maintainability-roadmap.md) — proposed engineering-effectiveness and maintainability roadmap
 - [`protocols/context-economy.md`](../protocols/context-economy.md) — Context Economy, Z0–Z4 progressive zoom, & provider capability contract
 - [`protocols/subagent-delegation.md`](../protocols/subagent-delegation.md) — Subagent delegation & context preservation rules
 - [`protocols/context-sync.md`](../protocols/context-sync.md) — 30-turn reset threshold & MCP discovery

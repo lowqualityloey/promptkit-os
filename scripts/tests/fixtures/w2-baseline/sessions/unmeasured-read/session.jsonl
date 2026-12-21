@@ -1,0 +1,2 @@
+{"event":"init","init":{"model":"fixture-model","cwd":"/work/repo"}}
+{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"read_file","tool_info":{"parameters":{"Path":"/work/repo/.env"}}}}

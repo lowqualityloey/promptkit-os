@@ -496,6 +496,9 @@ jobs:
       - name: Run Token Budget Gate Regression Tests (Bash)
         run: bash scripts/tests/run-token-budget-tests.sh
 
+      - name: Run W2.1a Baseline Fixture & Parity Tests (Bash)
+        run: bash scripts/tests/run-w2-baseline-tests.sh
+
       - name: Run CPAC Ingestion Fixture Harness (Bash)
         run: bash scripts/tests/run-cpac-ingestion-tests.sh
 
@@ -516,6 +519,46 @@ jobs:
 
       - name: Run Agent Execution Control Fixture Harness (Bash)
         run: bash scripts/tests/run-execution-control-fixtures.sh
+
+  w2-baseline-pinned:
+    name: W2.1a Pinned Offline Baseline (${{ matrix.shell }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+          - os: windows-latest
+            shell: pwsh
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run Pinned Offline Baseline (Bash)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/measure-w2-baseline.sh corpus --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict
+          bash scripts/measure-w2-baseline.sh lifecycle --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict
+          bash scripts/measure-w2-baseline.sh read-chain --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict --tokenizer auto
+
+      - name: Run Pinned Offline Baseline (PowerShell)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\scripts\measure-w2-baseline.ps1 corpus --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File .\scripts\measure-w2-baseline.ps1 lifecycle --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File .\scripts\measure-w2-baseline.ps1 read-chain --rev c4749502dbe13b672dffc64b52b6b4fd30e34435 --strict --tokenizer auto
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-docs:
     name: Windows Docs & Contracts
@@ -862,6 +905,7 @@ jobs:
           pwsh -NoProfile -File .\scripts\tests\invoke-ps-batch.ps1 `
             '.\scripts\tests\run-render-capture-transcript-tests.ps1' `
             '.\scripts\tests\run-capture-host-session-tests.ps1' `
+            '.\scripts\tests\run-w2-baseline-tests.ps1' `
             '.\scripts\tests\run-worktree-isolation-tests.ps1' `
             '.\scripts\tests\run-terminal-picker-tests.ps1' `
             '.\scripts\tests\run-cpac-ingestion-tests.ps1' `
