@@ -311,11 +311,11 @@ substantive negative statements stay substantive.
 The existing `7508b3c872698bb698e98bbad95566cc7840aff1` provenance anchor and existing
 strict gates are unchanged.
 
-Historical full-corpus analysis runs through
-[`../scripts/tests/run-w2-baseline-tests.sh`](../scripts/tests/run-w2-baseline-tests.sh) and
-its PowerShell twin on shared fixtures in ordinary code lanes (both harnesses live in the
-maintainer-only `scripts/tests/` tree, which the release archive excludes; the paths are
-stated here as repository locations, not shipped links), while the pinned real-corpus
+Historical full-corpus analysis runs through the W2.1a baseline fixture harnesses
+(`scripts/tests/run-w2-baseline-tests.sh` and its PowerShell twin, maintainer-only
+locations in the `scripts/tests/` tree that the release archive excludes, stated here as
+repository paths rather than shipped links) on shared fixtures in ordinary code lanes,
+while the pinned real-corpus
 strict check is a scheduled/manual CI job (`w2-baseline-pinned`). Local clone history may
 be shallow; lifecycle output reports the available-history scope explicitly.
 
