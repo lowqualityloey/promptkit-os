@@ -210,3 +210,118 @@ conventions, which any empirical claim must state alongside its numbers:
 - [`../scripts/extract-commandcode-telemetry.sh`](../scripts/extract-commandcode-telemetry.sh) —
   Command Code session transcript → §5 telemetry record extractor (dependency-free, with a `.ps1`
   twin; see §5.A for the v1 mapping conventions).
+
+---
+
+## 7. W2.1a Offline Real-World Baseline Measurement
+
+W2.1a adds an offline baseline for the W2.1 Actual Ceremony & Workflow Context Telemetry
+Audit (issue #607) without live sessions, paid model calls, or credentials. The shared
+engine is [`../scripts/measure-w2-baseline.mjs`](../scripts/measure-w2-baseline.mjs), with
+Bash and PowerShell forwarders. It reads Git blobs and supplied JSONL files only; it never
+calls a network service or a model.
+
+### 7.1 Modes
+
+- **corpus**: regular Task Records and separate scope-change records; raw committed blob
+  bytes vs CR-stripped normalized text bytes; proxy tokens
+  `floor((normalized_bytes + 2) / 4)`; median (average middle for even n), p75/p95
+  nearest-rank, max, and totals; groups for level, form, current vs historical schema
+  (`Record Form` present or absent), completion, level/form and schema/completion crosses,
+  scope-change records; field presence/substantive/policy-null/placeholder/empty/missing
+  counts; engineering-effectiveness indicators. Task Record detection is restricted to the
+  canonical `docs/tasks/TASK-YYYY-MM-DD-slug.md` pattern, so synthetic fixtures, nested
+  example repositories, unrelated `TASK-*.md` filenames, and auxiliary scope/checkpoint/
+  handoff records are never counted as regular records. Null classification is bounded and
+  field-aware: only exact null tokens (optionally with a short delimited continuation)
+  classify as policy-null, boundary fields (`Objective`, `In Scope`, `Explicit Non-Goals`,
+  `Dependencies`, `Risk`, `Verification Condition`) never do, and substantive negative
+  statements ("No live work.", "No production deployment is authorized.") stay substantive.
+  Aggregate tokens are the sum of per-item
+  proxy tokens, not `floor(total_bytes / 4)`.
+- **lifecycle**: first-parent PR/merge topology, PRs vs branch commits, record events split
+  into initial creation, bundled update, dedicated reconciliation, unrelated record edit,
+  and ambiguous association; recorded AUTHZ checkpoint markers and unique IDs; explicit
+  unsupported merge/direct-commit/nested-branch-merge reporting; shallow-history disclosure;
+  calendar merge-gap labels that are never treated as active labor. Landed PR identity and
+  file scope are the first-parent-to-merge change (`p1..merge`), computed independently of
+  merge-base or branch-history availability: a missing or genuinely truncated branch history
+  never skips an identifiable PR (when both landed trees exist), it only degrades the
+  per-commit branch measurement, which is disclosed per PR as `branch_history=complete`,
+  `shallow-cut`, or `unavailable` with a `TOPOLOGY|branch_measurement_incomplete` row.
+  Repository-level shallowness alone is not evidence of a cut, and neither is an
+  unrelated main-side boundary: the engine reads the target repository's shallow
+  file (resolved absolutely against the target, never the process working
+  directory) and classifies a cut only when an actual boundary commit is a member
+  of the measured p1..p2 history: reachable from the branch head but not from the
+  first parent. Boundaries outside p1..p2 are unrelated main-side or shared older
+  ancestry and never truncate the PR. Unreadable boundary metadata fails
+  explicitly and is never silently treated as complete history.
+  Merge-base-to-branch-head is the correct scope only for proposed (unlanded) branches,
+  which this mode does not measure. Shallow boundary roots are reported as shallow cut
+  points, never genuine nested merges, and parentless boundary-root branch commits are
+  reported as unattributable rather than misclassified. It reproduces the
+  W1.2-W1.5 sample (8 PRs, 13 commits). Human messages and approval interruptions are
+  UNMEASURED.
+- **read-chain**: illustrative static policy-derived L0/L1/L2/L3 chains under balanced and
+  lite profiles and minimal/default/extended apertures; cumulative, unique, and repeated
+  read bytes (unique bytes are a content-coverage measure: for each path the largest read
+  extent is summed, which is not distinct line content); full-file vs targeted excerpt
+  events; excerpt edges report their actual normalized excerpt bytes while `raw_bytes`
+  stays the source blob size; mandatory vs conditional bytes;
+  illustrative task-payload vs remaining context bytes; optional tokenizer category
+  (`cl100k_base`, `o200k_base` via Python tiktoken; the helper blocks Python sockets before
+  loading encodings, so only pre-cached tiktoken data is used and a cold cache yields
+  `TOKENIZER_UNMEASURED` instead of a download) kept separate from the proxy; observed
+  host telemetry explicitly UNMEASURED. These chains were not executed by an agent.
+- **session**: offline analysis of supplied Antigravity stream-json JSONL captures
+  (`init`, `step_update`, `result` events): host-reported token usage, read event counts,
+  full-file vs excerpt bytes, unique/cumulative/repeated bytes, path classes without raw
+  host paths, user-input event counts (not approval interruptions), and explicit
+  UNMEASURED markers for missing fields or unparseable reads. Coverage is reported in
+  distinct categories so an observed subtotal is never presented as a complete total:
+  eligible agent responses, the usage-bearing subset, responses missing a usage object,
+  and measured usage rows. Aggregate coverage is likewise categorized per session: a
+  session is absent only when zero usage-bearing responses were observed (regardless of
+  eligible-response count), partial when some usage exists but coverage is incomplete,
+  and complete when every eligible response carried full usage; an incomplete session is
+  never reported as fully measured, and measured subtotals are preserved without
+  fabricating missing token values.
+  Non-object JSON lines fail
+  with `MALFORMED_JSONL`; missing/unknown events and non-object `init`/`step_update`
+  payloads fail with `UNSUPPORTED_SESSION_SCHEMA`; empty or blank-lines-only session files
+  fail with `EMPTY_SESSION_FILE`; usage token values that are negative, fractional, beyond
+  `Number.MAX_SAFE_INTEGER`, arrays, or carry unknown fields fail with
+  `INVALID_USAGE_VALUE`; all invalid inputs exit 2. Unique session
+  bytes are exact read-unit uniqueness keyed by path + access + StartLine + EndLine
+  (not a content union); overlapping
+  different ranges are not byte-unioned, and repeated bytes are cumulative minus distinct
+  units. Existing historical captures under `docs/internal/host-conformance/antigravity/`
+  are fixture evidence, not W2.1b evidence.
+
+### 7.2 Pinning, aggregation, and scope
+
+`--strict` compares pinned constants only when `--rev` resolves to the fixed W2.1a baseline
+`c4749502dbe13b672dffc64b52b6b4fd30e34435`; other revisions emit a structural PASS and do not
+freeze current-main corpus totals. Raw bytes stay separate from normalized bytes; the
+proxy, tokenizer counts, and observed host telemetry are distinct categories. Policy-null
+fields and repeated content are reported as neutral findings, not automatically as waste.
+Null classification is bounded and field-aware: boundary fields never classify as null and
+substantive negative statements stay substantive.
+The existing `7508b3c872698bb698e98bbad95566cc7840aff1` provenance anchor and existing
+strict gates are unchanged.
+
+Historical full-corpus analysis runs through the W2.1a baseline fixture harnesses
+(`scripts/tests/run-w2-baseline-tests.sh` and its PowerShell twin, maintainer-only
+locations in the `scripts/tests/` tree that the release archive excludes, stated here as
+repository paths rather than shipped links) on shared fixtures in ordinary code lanes,
+while the pinned real-corpus
+strict check is a scheduled/manual CI job (`w2-baseline-pinned`). Local clone history may
+be shallow; lifecycle output reports the available-history scope explicitly.
+
+See the internal W2.1a baseline report
+(`docs/internal/2026-12-20-w2-1-real-world-baseline.md`) for measured results and the
+proposed engineering-effectiveness and maintainability roadmap
+(`docs/roadmaps/engineering-effectiveness-maintainability-roadmap.md`) for the distinction
+between recovered commitments, approved refinements, and proposed future work; both are
+maintainer-repository locations outside the shipped consumer archive.
