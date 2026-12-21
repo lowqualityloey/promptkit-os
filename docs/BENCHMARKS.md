@@ -582,14 +582,15 @@ explicitly, and
 the optional tokenizer uses blocked sockets with pre-cached encodings only.
 
 Details, tables, conventions, validation, runtime, and CI overhead implications are in
-[`internal/2026-12-20-w2-1-real-world-baseline.md`](./internal/2026-12-20-w2-1-real-world-baseline.md),
-[`BENCHMARK-METHODOLOGY.md`](./BENCHMARK-METHODOLOGY.md) §7, and the proposed
+[`BENCHMARK-METHODOLOGY.md`](./BENCHMARK-METHODOLOGY.md) §7 and the proposed
 [`roadmaps/engineering-effectiveness-maintainability-roadmap.md`](./roadmaps/engineering-effectiveness-maintainability-roadmap.md).
-The Level 2 Task Record is [`tasks/TASK-2026-12-20-w2-1a-offline-real-world-baseline.md`](./tasks/TASK-2026-12-20-w2-1a-offline-real-world-baseline.md).
+The internal W2.1a baseline report
+(`docs/internal/2026-12-20-w2-1-real-world-baseline.md`) and the Level 2 Task Record
+(`docs/tasks/TASK-2026-12-20-w2-1a-offline-real-world-baseline.md`) are maintainer-repository
+locations outside the shipped consumer archive; their paths are stated here, not linked.
 
 ## Related References
 - [`BENCHMARK-METHODOLOGY.md`](./BENCHMARK-METHODOLOGY.md) — Cost Per Accepted Change (CPAC) empirical evaluation protocol
-- [`internal/2026-12-20-w2-1-real-world-baseline.md`](./internal/2026-12-20-w2-1-real-world-baseline.md) — W2.1a offline real-world baseline report
 - [`roadmaps/engineering-effectiveness-maintainability-roadmap.md`](./roadmaps/engineering-effectiveness-maintainability-roadmap.md) — proposed engineering-effectiveness and maintainability roadmap
 - [`protocols/context-economy.md`](../protocols/context-economy.md) — Context Economy, Z0–Z4 progressive zoom, & provider capability contract
 - [`protocols/subagent-delegation.md`](../protocols/subagent-delegation.md) — Subagent delegation & context preservation rules

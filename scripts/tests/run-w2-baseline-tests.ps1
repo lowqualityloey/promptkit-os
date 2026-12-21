@@ -130,6 +130,10 @@ Check-Contains "corpus strict non-pinned is structural" $r.Text "STRICT|scope=co
 $Crlf = Join-Path $TmpDir "crlf"
 New-Item -ItemType Directory -Path (Join-Path $Crlf "docs/tasks") -Force | Out-Null
 GitFixture $Crlf
+# Store the CRLF fixture without conversion: a Windows checkout with
+# core.autocrlf would otherwise normalize the CR bytes away before the
+# engine reads them.
+Invoke-Git $Crlf @("config", "core.autocrlf", "false")
 $crlfBytes = [System.Text.Encoding]::UTF8.GetBytes("# CRLF fixture`r`n`r`n- **Record Form**: Lite`r`n- **Completion State**: Completed`r`n")
 [System.IO.File]::WriteAllBytes((Join-Path $Crlf "docs/tasks/TASK-2026-01-01-crlf.md"), $crlfBytes)
 CommitAll $Crlf "fixture: crlf record"
@@ -451,21 +455,28 @@ if (Test-Path $WtLink) {
 
 # Unreadable boundary metadata fails explicitly: a shallow repository whose
 # shallow file cannot be read must never be silently treated as complete
-# history. Git reads the shallow file for traversal, so the failure surfaces
-# as an explicit exit-2 W2_ERROR rather than silent success.
+# history. On POSIX hosts the fixture makes the shallow file unreadable with
+# chmod 000 and requires the explicit exit-2 failure. POSIX permission bits
+# do not exist on Windows, where the same condition cannot be reproduced;
+# the fixture is skipped there with a notice instead of asserting a failure
+# that the platform cannot produce.
 $Unread = Join-Path $TmpDir "unreadable-meta"
-$unreadUrl = if ($deepSrc -match '^[A-Za-z]:') { "file:///" + ($deepSrc -replace '\\', '/') } else { "file://" + $deepSrc }
-Invoke-Git $TmpDir @("clone", "-q", "--depth", "5", $unreadUrl, $Unread)
-$shallowPathOut = & git -C $Unread rev-parse --path-format=absolute --git-path shallow 2>$null
-$shallowPath = if ($null -ne $shallowPathOut) { ([string]($shallowPathOut | Select-Object -First 1)).Trim() } else { "" }
-if ($shallowPath -and (Test-Path $shallowPath -PathType Leaf)) {
-    chmod 000 $shallowPath
-    $r = Invoke-Engine @("lifecycle", "--repo", $Unread, "--rev", "HEAD")
-    Check ($r.Rc -eq 2) "unreadable shallow metadata fails explicitly (exit 2)"
-    Check ($r.Text.Contains("W2_ERROR|SHALLOW_METADATA_UNREADABLE|") -or $r.Text.Contains("W2_ERROR|GIT_FAILED|")) "unreadable shallow metadata names an explicit error"
-    chmod 644 $shallowPath
+if ($IsWindows) {
+    Write-Output "  SKIP: unreadable shallow metadata fixtures (POSIX permissions are unavailable on Windows)"
 } else {
-    NotOk "unreadable-meta fixture: no shallow file to disturb"
+    $unreadUrl = if ($deepSrc -match '^[A-Za-z]:') { "file:///" + ($deepSrc -replace '\\', '/') } else { "file://" + $deepSrc }
+    Invoke-Git $TmpDir @("clone", "-q", "--depth", "5", $unreadUrl, $Unread)
+    $shallowPathOut = & git -C $Unread rev-parse --path-format=absolute --git-path shallow 2>$null
+    $shallowPath = if ($null -ne $shallowPathOut) { ([string]($shallowPathOut | Select-Object -First 1)).Trim() } else { "" }
+    if ($shallowPath -and (Test-Path $shallowPath -PathType Leaf)) {
+        chmod 000 $shallowPath
+        $r = Invoke-Engine @("lifecycle", "--repo", $Unread, "--rev", "HEAD")
+        Check ($r.Rc -eq 2) "unreadable shallow metadata fails explicitly (exit 2)"
+        Check ($r.Text.Contains("W2_ERROR|SHALLOW_METADATA_UNREADABLE|") -or $r.Text.Contains("W2_ERROR|GIT_FAILED|")) "unreadable shallow metadata names an explicit error"
+        chmod 644 $shallowPath
+    } else {
+        NotOk "unreadable-meta fixture: no shallow file to disturb"
+    }
 }
 
 # ---------------------------------------------------------------------------

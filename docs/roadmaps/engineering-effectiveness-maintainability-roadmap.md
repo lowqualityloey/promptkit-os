@@ -82,10 +82,11 @@ Delivered for review:
 - methodology, benchmark summary, detailed baseline report, Task Record, CHANGELOG entry,
   and CI scheduling for pinned full-corpus checks outside ordinary PR CI.
 
-Detailed results are in
-[`../internal/2026-12-20-w2-1-real-world-baseline.md`](../internal/2026-12-20-w2-1-real-world-baseline.md),
-with methodology in [`../BENCHMARK-METHODOLOGY.md`](../BENCHMARK-METHODOLOGY.md) and
-benchmark summary in [`../BENCHMARKS.md`](../BENCHMARKS.md).
+Detailed results are in the internal W2.1a baseline report
+(`docs/internal/2026-12-20-w2-1-real-world-baseline.md`, a maintainer-repository location
+outside the shipped consumer archive, stated here rather than linked), with methodology in
+[`../BENCHMARK-METHODOLOGY.md`](../BENCHMARK-METHODOLOGY.md) and benchmark summary in
+[`../BENCHMARKS.md`](../BENCHMARKS.md).
 
 ## 4. Open Acceptance Questions for W2.1 / #607
 

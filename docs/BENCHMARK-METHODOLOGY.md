@@ -313,11 +313,15 @@ strict gates are unchanged.
 
 Historical full-corpus analysis runs through
 [`../scripts/tests/run-w2-baseline-tests.sh`](../scripts/tests/run-w2-baseline-tests.sh) and
-its PowerShell twin on shared fixtures in ordinary code lanes, while the pinned real-corpus
+its PowerShell twin on shared fixtures in ordinary code lanes (both harnesses live in the
+maintainer-only `scripts/tests/` tree, which the release archive excludes; the paths are
+stated here as repository locations, not shipped links), while the pinned real-corpus
 strict check is a scheduled/manual CI job (`w2-baseline-pinned`). Local clone history may
 be shallow; lifecycle output reports the available-history scope explicitly.
 
-See [`internal/2026-12-20-w2-1-real-world-baseline.md`](./internal/2026-12-20-w2-1-real-world-baseline.md)
-for measured results and [`roadmaps/engineering-effectiveness-maintainability-roadmap.md`](./roadmaps/engineering-effectiveness-maintainability-roadmap.md)
-for the proposed roadmap and its distinction between recovered commitments, approved
-refinements, and proposed future work.
+See the internal W2.1a baseline report
+(`docs/internal/2026-12-20-w2-1-real-world-baseline.md`) for measured results and the
+proposed engineering-effectiveness and maintainability roadmap
+(`docs/roadmaps/engineering-effectiveness-maintainability-roadmap.md`) for the distinction
+between recovered commitments, approved refinements, and proposed future work; both are
+maintainer-repository locations outside the shipped consumer archive.
