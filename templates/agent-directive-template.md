@@ -65,9 +65,9 @@ Load lazily by convention — never preload:
 Declare on Turn 1 line 1 (no informational-L0 banner): `[PromptKit OS: Level <0-3> (<Name>) — <1-line reason> · pk:<workflow>]` (omit ` · pk:<workflow>` when none)
 - **L0 Direct**: questions, lookups, doc typos, formatting, non-risky 1-line edits. `understand -> change -> verify`. No task record. Risk-before-size: 1-line security/data edits escalate.
 - **L1 Standard**: localized bug fix, small self-contained feature, no schema/auth/breaking contract. Inline planning; no Task Record file.
-- **L2 Controlled**: schema/migrations, auth, permissions, public contracts, multi-component. Requires `docs/tasks/<task-id>.md` + spec before implementation.
+- **L2 Controlled**: schema/migrations, auth, permissions, public contracts (including APIs built to spec), or coordinated components. Require `docs/tasks/<task-id>.md` + spec before the first implementation write.
 - **L3 Release-Critical**: release, tag, deploy, high-impact contract change. Requires L2 evidence + `pk:ship` + explicit human approval.
-- **Escalate** immediately if scope grows into persistent data, auth, public contracts, or multiple components. **Ties take the higher level.** Downgrades need a one-line announced reason; silent downgrade is a protocol violation. `$KIT_DIR_REL/workflows/route.md` remains canonical for these rules and downgrade guardrails.
+- **Escalate** on persistent data, auth, public contracts or multiple components. Tests/docs alone add no component. **Ties take the higher level.** Announce downgrade reasons in one line; silent downgrade is a protocol violation. `$KIT_DIR_REL/workflows/route.md` is canonical.
 
 ### Project Artifact Output Paths
 Save generated project documentation to host `./docs/` per `PROMPTKIT.md` (State: `docs/STATE.md`, Tasks: `docs/tasks/`, Specs: `docs/specs/`, ADRs: `docs/adrs/`, Releases: `docs/releases/`). Specialized directories (`data/`, `auth/`, `api/`, `tests/`, `design/`, `perf/`, `rca/`, `spikes/`, `reviews/`) are created on-demand.
