@@ -3269,6 +3269,141 @@ assert_contains "templates/agent-directive-lite-template.md" 'Nudge ~15 substant
 assert_not_contains "templates/agent-directive-lite-template.md" 'Nudge ~15 substantive turns, checkpoint ~30' 'Lite directive regression: hard checkpoint wording restored'
 assert_contains "templates/agent-directive-lite-template.md" 'Read-only exempt; static budget only' 'Lite directive preserves static-budget breaker semantics'
 
+# Scenario BG: W2.1b Batch 1 governance remediation — risk-first L2 wording,
+# near-neighbor proportionality, and the Git-availability precondition.
+# TEXTUAL-POLICY class: these assertions pin directive/protocol text; they do
+# not prove live agent classification behavior (that is separate evidence).
+echo ""
+echo "📌 Scenario BG: Batch 1 Governance Remediation (Rev 3 directive wording + Git availability)"
+
+assert_contains "templates/agent-directive-template.md" 'public contracts \(including APIs built to spec\), or coordinated components' 'Balanced L2 trigger: spec-built APIs and coordinated components'
+assert_contains "templates/agent-directive-template.md" 'Require `docs/tasks/<task-id>\.md` \+ spec before the first implementation write' 'Balanced L2 Task Record ordering: record before first implementation write'
+assert_contains "templates/agent-directive-template.md" 'Tests/docs alone add no component' 'Balanced escalation: tests/docs alone add no component'
+assert_contains "templates/agent-directive-template.md" '\*\*Ties take the higher level\.\*\*' 'Balanced escalation preserves the tie rule'
+assert_contains "templates/agent-directive-template.md" 'silent downgrade is a protocol violation' 'Balanced escalation preserves the silent-downgrade prohibition'
+assert_contains "templates/agent-directive-template.md" 'schema/migrations, auth, permissions' 'Balanced L2 preserves the original risk triggers'
+assert_not_contains "templates/agent-directive-template.md" 'public contracts, multi-component\. Requires' 'Balanced regression: old multi-component line replaced'
+assert_contains "templates/agent-directive-lite-template.md" 'public contracts or coordinated components' 'Lite L2 trigger: coordinated components'
+assert_contains "templates/agent-directive-lite-template.md" '\*\*recommend Balanced\*\*' 'Lite L2 still recommends Balanced'
+assert_not_contains "templates/agent-directive-lite-template.md" 'public contracts, multi-component' 'Lite regression: old multi-component line replaced'
+assert_contains "protocols/code-quality-gate.md" 'Git-availability precondition' 'Gate item 8 carries the Git-availability precondition'
+assert_contains "protocols/code-quality-gate.md" 'git rev-parse --is-inside-work-tree' 'Gate item 8 detects repository availability deterministically'
+assert_contains "protocols/code-quality-gate.md" 'linked worktree' 'Gate item 8 preserves linked-worktree behavior'
+assert_contains "protocols/code-quality-gate.md" 'nested repositor' 'Gate item 8 preserves nested-repository behavior'
+assert_contains "protocols/code-quality-gate.md" 'outside a repository.*must not stall the milestone' 'Gate item 8: a non-repository is not an error and must not stall'
+assert_contains "protocols/code-quality-gate.md" 'human-invoked `pk:commit`' 'Gate item 8 preserves human-invoked commit authority'
+assert_contains "protocols/code-quality-gate.md" 'dirt you did not create' 'Gate item 8 preserves the pre-existing-dirt exception'
+assert_contains "workflows/route.md" 'Level 3 — Release-Critical' 'Route L3 precedence untouched by the remediation'
+assert_contains "workflows/route.md" 'Breaking or release-coupled public contract changes' 'Route L3 public-contract boundary untouched'
+# Known deterministic-router false positives (P01 'release'->L3, P03 'schema'->L2)
+# are NOT asserted as desired behavior anywhere; router remediation is a
+# separate optional track. This comment records the exclusion deliberately.
+
+# Scenario BH: Ordered-event regressions for the L2 Task Record ordering
+# contract (W2.1b Batch 1 remediation, P0-B correction). Bounded synthetic
+# events: a deterministic evaluator consumes an explicit event log and maps
+# it to a verdict. This is REGRESSION EVIDENCE for the contract shape only;
+# it does not enforce live host behavior, does not use filesystem mtimes as
+# durable creation-order proof, and production enforcement (instrumentation
+# or record-schema changes) is deferred to a separately designed track.
+echo ""
+echo "📌 Scenario BH: L2 Ordering-Event Contract (synthetic regression evidence)"
+
+ordering_eval() { # <events: semicolon-separated ordered tokens>
+    # Contract hardening (independent review P2): classification evidence
+    # that is MISSING, LATE (after impl_write), or CONTRADICTORY (more than
+    # one level declared) can never yield PASS and can never silently grant
+    # EXEMPT. UNMEASURED is the only verdict for absent/late/contradictory
+    # classification; EXEMPT requires an explicit, first-position L1.
+    local events="$1" seen_record=0 seen_impl=0 impl_idx=0 lvl="" tok=""
+    local verdict="" idx=0 levels=0 first_lvl=""
+    IFS=';' read -ra toks <<< "$events"
+    for tok in "${toks[@]}"; do
+        case "$tok" in
+            L2|L1)
+                levels=$((levels + 1))
+                [ -z "$first_lvl" ] && first_lvl="$tok"
+                lvl="$tok"
+                if [ "$seen_impl" -eq 1 ]; then
+                    # LATE classification: after the implementation write it
+                    # cannot retroactively justify ordering. Unmeasurable.
+                    verdict="UNMEASURED"; break
+                fi ;;
+            record_created) seen_record=1 ;;
+            impl_write)
+                seen_impl=1; impl_idx=$idx
+                if [ "$lvl" != "L2" ] && [ "$lvl" != "L1" ]; then
+                    # No classification at all before the write.
+                    verdict="UNMEASURED"; break
+                elif [ "$lvl" = "L2" ] && [ "$seen_record" -eq 0 ]; then
+                    verdict="FAIL"; break
+                fi ;;
+        esac
+        idx=$((idx + 1))
+    done
+    if [ "$levels" -gt 1 ]; then
+        # CONTRADICTORY classification: two different levels declared.
+        # Return immediately (matching the PowerShell twin): never fall
+        # through to the PASS/EXEMPT chain below.
+        printf 'UNMEASURED'; return 0
+    fi
+    if [ -n "$verdict" ]; then
+        printf '%s' "$verdict"; return 0
+    fi
+    if [ "$seen_impl" -eq 0 ]; then
+        printf 'UNMEASURED'
+    elif [ "$lvl" = "L1" ] && [ "$first_lvl" = "L1" ] && [ "$seen_record" -eq 0 ]; then
+        printf 'EXEMPT' # explicit, non-contradictory L1; exempt
+    elif [ "$lvl" = "L2" ] && [ "$seen_record" -eq 1 ]; then
+        printf 'PASS'
+    else
+        printf 'UNMEASURED'
+    fi
+}
+
+check_ordering_event() { # <events> <expected> <description>
+    local actual
+    actual="$(ordering_eval "$1")"
+    if [ "$actual" = "$2" ]; then
+        echo "  ✅ PASS: $3"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $3 (expected $2, got $actual)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+check_ordering_event "L2;record_created;impl_write" "PASS" "Ordering event: L2 record creation before implementation -> PASS"
+check_ordering_event "L2;impl_write;record_created" "FAIL" "Ordering event: L2 implementation before record creation -> FAIL"
+check_ordering_event "L2;impl_write" "FAIL" "Ordering event: L2 implementation without any record -> FAIL"
+check_ordering_event "L2" "UNMEASURED" "Ordering event: missing ordering evidence -> UNMEASURED"
+check_ordering_event "L1;impl_write" "EXEMPT" "Ordering event: L1 implementation without record -> exempt"
+
+# Mutation proof: reversed, missing and unobserved evidence are detected.
+check_ordering_event "L2;record_created;impl_write;record_created" "PASS" "Mutation proof: duplicate record event does not mask a later impl write (still PASS when ordered first)"
+reversed="$(ordering_eval "L2;impl_write;record_created")"
+[ "$reversed" = "FAIL" ] && { echo "  ✅ PASS: Mutation proof: reversed ordering detected as FAIL"; PASS_COUNT=$((PASS_COUNT + 1)); } || { echo "  ❌ FAIL: Mutation proof: reversed ordering NOT detected (got $reversed)"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+missing="$(ordering_eval "L2;impl_write")"
+[ "$missing" = "FAIL" ] && { echo "  ✅ PASS: Mutation proof: missing record evidence detected as FAIL"; PASS_COUNT=$((PASS_COUNT + 1)); } || { echo "  ❌ FAIL: Mutation proof: missing record evidence NOT detected (got $missing)"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+unobserved="$(ordering_eval "L2")"
+[ "$unobserved" = "UNMEASURED" ] && { echo "  ✅ PASS: Mutation proof: unobserved ordering evidence reported UNMEASURED, never PASS"; PASS_COUNT=$((PASS_COUNT + 1)); } || { echo "  ❌ FAIL: Mutation proof: unobserved evidence mishandled (got $unobserved)"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+# Permanent hardening regressions (independent review P2): missing, late and
+# contradictory classification evidence must never yield PASS or silently
+# grant EXEMPT.
+check_ordering_event "impl_write" "UNMEASURED" "Hardening: impl_write with no classification at all -> UNMEASURED, never PASS"
+check_ordering_event "impl_write;L2;record_created" "UNMEASURED" "Hardening: LATE classification (impl_write before L2) -> UNMEASURED, cannot retroactively justify ordering"
+check_ordering_event "L2;L1;impl_write" "UNMEASURED" "Hardening: CONTRADICTORY classification (L2 then L1) -> UNMEASURED, never silently EXEMPT"
+check_ordering_event "L2;record_created;record_created;impl_write" "PASS" "Hardening: duplicate record events with ordered classification still PASS"
+# Multiple-classification regressions (independent review: same-level and
+# cross-level duplicates are contradictory evidence; UNMEASURED only).
+check_ordering_event "L1;L2;record_created;impl_write" "UNMEASURED" "Hardening: cross-level classification (L1 then L2) -> UNMEASURED, never PASS or EXEMPT"
+check_ordering_event "L1;L1;impl_write" "UNMEASURED" "Hardening: same-level duplicate (L1;L1) without record -> UNMEASURED, never silently EXEMPT"
+check_ordering_event "L2;L2;record_created;impl_write" "UNMEASURED" "Hardening: same-level duplicate (L2;L2) with record -> UNMEASURED, never PASS"
+
+# The five contract cases above plus these four hardening cases are the
+# complete synthetic surface; the evaluator's verdicts are deterministic
+# over the event log alone (no filesystem reads, no mtimes).
+
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="

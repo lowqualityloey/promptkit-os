@@ -3039,6 +3039,134 @@ Assert-Contains "templates/agent-directive-lite-template.md" 'Nudge ~15 substant
 Assert-NotContains "templates/agent-directive-lite-template.md" 'Nudge ~15 substantive turns, checkpoint ~30' 'Lite directive regression: hard checkpoint wording restored'
 Assert-Contains "templates/agent-directive-lite-template.md" 'Read-only exempt; static budget only' 'Lite directive preserves static-budget breaker semantics'
 
+# Scenario BG: W2.1b Batch 1 governance remediation — risk-first L2 wording,
+# near-neighbor proportionality, and the Git-availability precondition.
+# TEXTUAL-POLICY class: these assertions pin directive/protocol text; they do
+# not prove live agent classification behavior (that is separate evidence).
+Write-Host "`n📌 Scenario BG: Batch 1 Governance Remediation (Rev 3 directive wording + Git availability)" -ForegroundColor Cyan
+
+Assert-Contains "templates/agent-directive-template.md" 'public contracts \(including APIs built to spec\), or coordinated components' 'Balanced L2 trigger: spec-built APIs and coordinated components'
+Assert-Contains "templates/agent-directive-template.md" 'Require `docs/tasks/<task-id>\.md` \+ spec before the first implementation write' 'Balanced L2 Task Record ordering: record before first implementation write'
+Assert-Contains "templates/agent-directive-template.md" 'Tests/docs alone add no component' 'Balanced escalation: tests/docs alone add no component'
+Assert-Contains "templates/agent-directive-template.md" '\*\*Ties take the higher level\.\*\*' 'Balanced escalation preserves the tie rule'
+Assert-Contains "templates/agent-directive-template.md" 'silent downgrade is a protocol violation' 'Balanced escalation preserves the silent-downgrade prohibition'
+Assert-Contains "templates/agent-directive-template.md" 'schema/migrations, auth, permissions' 'Balanced L2 preserves the original risk triggers'
+Assert-NotContains "templates/agent-directive-template.md" 'public contracts, multi-component\. Requires' 'Balanced regression: old multi-component line replaced'
+Assert-Contains "templates/agent-directive-lite-template.md" 'public contracts or coordinated components' 'Lite L2 trigger: coordinated components'
+Assert-Contains "templates/agent-directive-lite-template.md" '\*\*recommend Balanced\*\*' 'Lite L2 still recommends Balanced'
+Assert-NotContains "templates/agent-directive-lite-template.md" 'public contracts, multi-component' 'Lite regression: old multi-component line replaced'
+Assert-Contains "protocols/code-quality-gate.md" 'Git-availability precondition' 'Gate item 8 carries the Git-availability precondition'
+Assert-Contains "protocols/code-quality-gate.md" 'git rev-parse --is-inside-work-tree' 'Gate item 8 detects repository availability deterministically'
+Assert-Contains "protocols/code-quality-gate.md" 'linked worktree' 'Gate item 8 preserves linked-worktree behavior'
+Assert-Contains "protocols/code-quality-gate.md" 'nested repositor' 'Gate item 8 preserves nested-repository behavior'
+Assert-Contains "protocols/code-quality-gate.md" 'outside a repository.*must not stall the milestone' 'Gate item 8: a non-repository is not an error and must not stall'
+Assert-Contains "protocols/code-quality-gate.md" 'human-invoked `pk:commit`' 'Gate item 8 preserves human-invoked commit authority'
+Assert-Contains "protocols/code-quality-gate.md" 'dirt you did not create' 'Gate item 8 preserves the pre-existing-dirt exception'
+Assert-Contains "workflows/route.md" 'Level 3 — Release-Critical' 'Route L3 precedence untouched by the remediation'
+Assert-Contains "workflows/route.md" 'Breaking or release-coupled public contract changes' 'Route L3 public-contract boundary untouched'
+# Known deterministic-router false positives (P01 'release'->L3, P03 'schema'->L2)
+# are NOT asserted as desired behavior anywhere; router remediation is a
+# separate optional track. This comment records the exclusion deliberately.
+
+# Scenario BH: Ordered-event regressions for the L2 Task Record ordering
+# contract (W2.1b Batch 1 remediation, P0-B correction). Bounded synthetic
+# events: a deterministic evaluator consumes an explicit event log and maps
+# it to a verdict. This is REGRESSION EVIDENCE for the contract shape only;
+# it does not enforce live host behavior, does not use filesystem mtimes as
+# durable creation-order proof, and production enforcement (instrumentation
+# or record-schema changes) is deferred to a separately designed track.
+Write-Host "`n📌 Scenario BH: L2 Ordering-Event Contract (synthetic regression evidence)" -ForegroundColor Cyan
+
+function Invoke-OrderingEvent {
+    # Contract hardening (independent review P2): classification evidence
+    # that is MISSING, LATE (after impl_write), or CONTRADICTORY (more than
+    # one level declared) can never yield PASS and can never silently grant
+    # EXEMPT. UNMEASURED is the only verdict for absent/late/contradictory
+    # classification; EXEMPT requires an explicit, first-position L1.
+    param([string]$Events)
+    $seenRecord = $false; $seenImpl = $false; $lvl = ''; $verdict = ''
+    $levels = 0; $firstLvl = ''
+    foreach ($tok in $Events.Split(';')) {
+        switch ($tok) {
+            { $_ -in @('L2','L1') } {
+                $levels++
+                if (-not $firstLvl) { $firstLvl = $_ }
+                $lvl = $_
+                if ($seenImpl) {
+                    # LATE classification: after the implementation write it
+                    # cannot retroactively justify ordering. Unmeasurable.
+                    $verdict = 'UNMEASURED'; break
+                }
+            }
+            'record_created' { $seenRecord = $true }
+            'impl_write' {
+                $seenImpl = $true
+                if ($lvl -ne 'L2' -and $lvl -ne 'L1') {
+                    # No classification at all before the write.
+                    $verdict = 'UNMEASURED'; break
+                } elseif ($lvl -eq 'L2' -and -not $seenRecord) {
+                    $verdict = 'FAIL'; break
+                }
+            }
+        }
+        if ($verdict) { break }
+    }
+    if ($levels -gt 1) {
+        # CONTRADICTORY classification: two different levels declared.
+        return 'UNMEASURED'
+    }
+    if ($verdict) { return $verdict }
+    if (-not $seenImpl) { return 'UNMEASURED' }
+    if ($lvl -eq 'L1' -and $firstLvl -eq 'L1' -and -not $seenRecord) { return 'EXEMPT' }
+    if ($lvl -eq 'L2' -and $seenRecord) { return 'PASS' }
+    return 'UNMEASURED'
+}
+
+function Assert-OrderingEvent {
+    param([string]$Events, [string]$Expected, [string]$Description)
+    $actual = Invoke-OrderingEvent $Events
+    if ($actual -ceq $Expected) {
+        Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: $Description (expected $Expected, got $actual)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+
+Assert-OrderingEvent 'L2;record_created;impl_write' 'PASS' 'Ordering event: L2 record creation before implementation -> PASS'
+Assert-OrderingEvent 'L2;impl_write;record_created' 'FAIL' 'Ordering event: L2 implementation before record creation -> FAIL'
+Assert-OrderingEvent 'L2;impl_write' 'FAIL' 'Ordering event: L2 implementation without any record -> FAIL'
+Assert-OrderingEvent 'L2' 'UNMEASURED' 'Ordering event: missing ordering evidence -> UNMEASURED'
+Assert-OrderingEvent 'L1;impl_write' 'EXEMPT' 'Ordering event: L1 implementation without record -> exempt'
+
+# Mutation proof: reversed, missing and unobserved evidence are detected.
+if ((Invoke-OrderingEvent 'L2;impl_write;record_created') -ceq 'FAIL') {
+    Write-Host '  ✅ PASS: Mutation proof: reversed ordering detected as FAIL' -ForegroundColor Green; $script:PassCount++
+} else { Write-Host '  ❌ FAIL: Mutation proof: reversed ordering NOT detected' -ForegroundColor Red; $script:FailCount++ }
+if ((Invoke-OrderingEvent 'L2;impl_write') -ceq 'FAIL') {
+    Write-Host '  ✅ PASS: Mutation proof: missing record evidence detected as FAIL' -ForegroundColor Green; $script:PassCount++
+} else { Write-Host '  ❌ FAIL: Mutation proof: missing record evidence NOT detected' -ForegroundColor Red; $script:FailCount++ }
+if ((Invoke-OrderingEvent 'L2') -ceq 'UNMEASURED') {
+    Write-Host '  ✅ PASS: Mutation proof: unobserved ordering evidence reported UNMEASURED, never PASS' -ForegroundColor Green; $script:PassCount++
+} else { Write-Host '  ❌ FAIL: Mutation proof: unobserved evidence mishandled' -ForegroundColor Red; $script:FailCount++ }
+# Permanent hardening regressions (independent review P2): missing, late and
+# contradictory classification evidence must never yield PASS or silently
+# grant EXEMPT.
+Assert-OrderingEvent 'impl_write' 'UNMEASURED' 'Hardening: impl_write with no classification at all -> UNMEASURED, never PASS'
+Assert-OrderingEvent 'impl_write;L2;record_created' 'UNMEASURED' 'Hardening: LATE classification (impl_write before L2) -> UNMEASURED, cannot retroactively justify ordering'
+Assert-OrderingEvent 'L2;L1;impl_write' 'UNMEASURED' 'Hardening: CONTRADICTORY classification (L2 then L1) -> UNMEASURED, never silently EXEMPT'
+Assert-OrderingEvent 'L2;record_created;record_created;impl_write' 'PASS' 'Hardening: duplicate record events with ordered classification still PASS'
+# Multiple-classification regressions (independent review: same-level and
+# cross-level duplicates are contradictory evidence; UNMEASURED only).
+Assert-OrderingEvent 'L1;L2;record_created;impl_write' 'UNMEASURED' 'Hardening: cross-level classification (L1 then L2) -> UNMEASURED, never PASS or EXEMPT'
+Assert-OrderingEvent 'L1;L1;impl_write' 'UNMEASURED' 'Hardening: same-level duplicate (L1;L1) without record -> UNMEASURED, never silently EXEMPT'
+Assert-OrderingEvent 'L2;L2;record_created;impl_write' 'UNMEASURED' 'Hardening: same-level duplicate (L2;L2) with record -> UNMEASURED, never PASS'
+
+# The five contract cases above plus these four hardening cases are the
+# complete synthetic surface; the evaluator's verdicts are deterministic
+# over the event log alone (no filesystem reads, no mtimes).
+
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

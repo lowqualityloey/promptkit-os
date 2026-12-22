@@ -40,7 +40,7 @@ Load lazily; never preload:
 Declare line 1 (no informational-L0 banner): `[PromptKit OS Lite: Level <0-3> — reason · pk:<workflow>]` (omit when none)
 - **L0 Direct**: questions, lookups, typos, formatting, non-risky 1-line edits. `understand → change → verify`. No task record.
 - **L1 Standard**: localized bug fix, small feature, no schema/auth/breaking contract. Inline planning, no Task Record. Mixed levels take higher level; downgrade needs announced reason.
-- **L2 Controlled**: schema/migrations, auth, permissions, public contracts, multi-component. Requires `docs/tasks/<task-id>.md` + spec; **recommend Balanced**.
+- **L2 Controlled**: schema/migrations, auth, permissions, public contracts or coordinated components. Requires `docs/tasks/<task-id>.md` + spec; **recommend Balanced**.
 - **L3 Release-Critical**: release, tag, deploy, high-impact contract change. Requires L2 evidence + `pk:ship` + human approval. **Requires Balanced or Turbo**. Canonical: route.md.
 
 ### Project Artifact Output Paths (Lite)

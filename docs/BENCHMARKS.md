@@ -597,3 +597,49 @@ locations outside the shipped consumer archive; their paths are stated here, not
 - [`protocols/context-sync.md`](../protocols/context-sync.md) — 30-turn reset threshold & MCP discovery
 - [`workflows/route.md`](../workflows/route.md) — Canonical task ceremony levels & model tiering
 - [`FAQ.md`](../FAQ.md) — Common adoption questions & setup details
+
+
+---
+
+## Remediation measurement entry — W2.1b Batch 1 governance remediation (PENDING implementation SHA)
+
+**Status: pre-commit measurement, NOT yet anchored.** These figures are
+measured live from the uncommitted remediation working tree
+(baseline `e86744f0d9cdc469ad11259ac8b2df2239dc38d7`, directive templates
+and `protocols/code-quality-gate.md` edited). They are deliberately NOT
+associated with any older committed implementation anchor: the historical
+banner anchor `7508b3c872698bb698e98bbad95566cc7840aff1` and every
+historical row above (including the `553cd4b` W1.2 historical directive
+measurements and the `7508b3c` historical measurement disclosures) remain
+byte-for-byte unchanged.
+
+Measured (uncommitted remediation tree, 2026-12-22):
+
+| Quantity | Baseline (e86744f) | Remediation tree | Strict cap | Gate |
+|---|---|---|---|---|
+| Balanced directive | 2,403 tok / 9,611 B | **2,405 tok / 9,621 B** | 2,425 | PASS |
+| Lite directive | 1,445 tok / 5,780 B | **1,447 tok / 5,789 B** | 1,450 | PASS |
+| Tokenizer delta Balanced cl100k / o200k | — | 2,450 / 2,443 | 2,500 | PASS |
+| Tokenizer delta Lite cl100k / o200k | — | 1,498 / 1,497 | 1,500 | PASS |
+| pk:fix payload Balanced / Lite | 12,036 / 11,078 | 12,153 / 11,195 | — | re-derived |
+| pk:plan payload Balanced / Lite | 22,261 / 21,303 | 22,378 / 21,420 | — | re-derived |
+| pk:ship payload Balanced / Lite | 21,860 / 20,902 | 21,977 / 21,019 | — | re-derived |
+
+Two-commit provenance strategy retained (W1.5 pattern): Commit 1 carries
+the reviewed implementation patch; a documentation-only Commit 2 then
+anchors a NEW banner/row set to the Commit 1 implementation SHA and
+restates the current published figures (including `protocols/setup.md`
+2403 -> 2405). The provenance timeline, stated precisely:
+BEFORE Commit 1, the measured-input anchor guard PASSES — the published
+figures in this file still describe the committed anchor state, and the
+uncommitted tree's edits are not yet commits. BETWEEN Commit 1 and
+Commit 2, committed-anchor drift EXISTS: Commit 1 changes measured
+inputs, so the guard reports drift against `7508b3c` until the
+documentation-only Commit 2 restates the anchor. IN THE UNCOMMITTED
+IMPLEMENTATION TREE (now), published-figure mismatches exist: the
+behavioral suite compares this file's published figures (2403/1445 and
+the per-task payloads) against live measurements of the edited tree
+(2405/1447 and re-derived payloads) — the 17 current suite failures,
+all of this class, are resolved only by the Commit 2 restatement (dry-run
+demonstrated: 1347/0). The Commit 1 SHA does not exist yet and is not
+fabricated anywhere.
