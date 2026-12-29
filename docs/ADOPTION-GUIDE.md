@@ -563,6 +563,18 @@ pk:debug - [Describe the bug]
 - Sprint predictability (planned vs. completed tasks)
 - Technical debt reduction (tracked via STATE.md)
 
+### Worked example — An export request with uncertain demand
+
+A customer asks for scheduled CSV exports. Suppose this project's maintainer has approved a preference for extending existing features before adding automation, and the project's goal is to reduce recurring manual reporting effort.
+
+In [planning](../workflows/plan.md#step-1-define-problem-statement-metrics--explicit-non-goals), compare the request with the manual export already available. Ask who needs recurring delivery and what the manual step costs them. The supplied request shows interest, but gives no recurrence or effort evidence. Recommend deferring scheduled delivery until the owner can confirm a recurring need.
+
+If a supported use case later depends on generating large exports within a time limit, [run a technical spike](../workflows/research.md#workflow-steps) when authorized. Test that limit in a minimal sandbox and use the spike's existing completion criteria. The result answers a feasibility question. Demand still depends on user evidence.
+
+If an in-progress plan assumes weekly delivery and the owner confirms monthly delivery, update the existing assumption and identify the affected acceptance criteria. Pause work that depends on the old cadence and use the existing scope-change and approval process before resuming.
+
+If the approved export passes its acceptance checks, record that result. If the expected reduction in manual work is still pending and field measurement is outside the approved acceptance criteria, record the pending observation in the existing evidence and link it when closing the task.
+
 ---
 
 ## Model Context Protocol (MCP) Acceleration (Optional)
