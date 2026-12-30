@@ -2600,6 +2600,86 @@ try {
         }
     }
 
+    # v2.14 Batch 1: fresh profiles include the optional goal projection section,
+    # while legacy profiles without §8 remain byte-identical and existing approved
+    # or externally authoritative entries are preserved by installer updates.
+    $goalFreshRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-fresh") -Force).FullName
+    $goalFreshOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalFreshRoot, "--balanced", "--host=agents")
+    if ($goalFreshOut.ExitCode -ne 0) { throw "Failed Test 43: fresh init failed: $($goalFreshOut.Output)" }
+    $goalFreshProfilePath = Join-Path $goalFreshRoot "PROMPTKIT.md"
+    $goalFreshProfile = [System.IO.File]::ReadAllText($goalFreshProfilePath, [System.Text.Encoding]::UTF8)
+    if ($goalFreshProfile -notmatch "(?m)^## 8\. Project Goals & Subsystem Objectives \(Optional\)\r?$") { throw "Failed Test 43: fresh profile missing optional goal section" }
+    if (-not $goalFreshProfile.Contains("Non-authoritative projection — compact empty placeholder.")) { throw "Failed Test 43: fresh profile goal placeholder is not compact and non-authoritative" }
+    if (-not $goalFreshProfile.Contains("Leave this section empty unless a human-approved goal exists.")) { throw "Failed Test 43: fresh profile goal placeholder is not empty by default" }
+    if (-not $goalFreshProfile.Contains("Project only: Goal ID | Scope | Source | Observable Success Signal (optional).")) { throw "Failed Test 43: fresh profile goal placeholder missing compact projection fields" }
+    if (-not $goalFreshProfile.Contains("Never add an agent-proposed or unapproved candidate goal.")) { throw "Failed Test 43: fresh profile does not reject unapproved candidates" }
+    if ($goalFreshProfile -match '(?m)^- (\*\*)?Goal ID:|GOAL-[a-z0-9]') { throw "Failed Test 43: fresh profile seeded a populated or unapproved goal entry" }
+
+    $goalFreshLines = [System.IO.File]::ReadAllLines($goalFreshProfilePath)
+    $goalLegacyLines = [System.Collections.Generic.List[string]]::new()
+    $skipGoalSection = $false
+    foreach ($goalLine in $goalFreshLines) {
+        if ($goalLine -match '^## 8\. Project Goals') { $skipGoalSection = $true; continue }
+        if ($skipGoalSection -and $goalLine -match '^profile:') {
+            $skipGoalSection = $false
+            $goalLegacyLines.Add("")
+            $goalLegacyLines.Add("<!-- B1_LEGACY_MARKER -->")
+            $goalLegacyLines.Add("")
+        }
+        if (-not $skipGoalSection) { $goalLegacyLines.Add($goalLine) }
+    }
+    $goalLegacyRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-legacy") -Force).FullName
+    $goalLegacyProfilePath = Join-Path $goalLegacyRoot "PROMPTKIT.md"
+    [System.IO.File]::WriteAllLines($goalLegacyProfilePath, $goalLegacyLines, $utf8NoBom)
+    $goalLegacyBeforeBytes = [System.IO.File]::ReadAllBytes($goalLegacyProfilePath)
+    $goalLegacyBefore = [System.IO.File]::ReadAllText($goalLegacyProfilePath, [System.Text.Encoding]::UTF8)
+    if ($goalLegacyBefore -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: legacy fixture still contains goal section before installer run" }
+    $goalLegacyOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalLegacyRoot, "--balanced", "--host=agents")
+    if ($goalLegacyOut.ExitCode -ne 0) { throw "Failed Test 43: legacy init failed: $($goalLegacyOut.Output)" }
+    $goalLegacyAfterBytes = [System.IO.File]::ReadAllBytes($goalLegacyProfilePath)
+    $goalLegacyAfter = [System.IO.File]::ReadAllText($goalLegacyProfilePath, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($goalLegacyBeforeBytes) -cne [Convert]::ToBase64String($goalLegacyAfterBytes)) { throw "Failed Test 43: legacy profile bytes changed during installer update" }
+    if ($goalLegacyAfter -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: installer added goal section to legacy profile" }
+    if (-not $goalLegacyAfter.Contains("<!-- B1_LEGACY_MARKER -->")) { throw "Failed Test 43: legacy profile marker not preserved" }
+    if (-not $goalLegacyAfter.Contains("## 7. Non-Negotiable Architecture Rules & Guardrails")) { throw "Failed Test 43: legacy profile was overwritten" }
+
+    $goalApprovedRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-approved") -Force).FullName
+    $goalApprovedProfilePath = Join-Path $goalApprovedRoot "PROMPTKIT.md"
+    $goalApprovedLines = [System.Collections.Generic.List[string]]::new()
+    $goalInserted = $false
+    $goalInSection = $false
+    foreach ($goalLine in $goalFreshLines) {
+        if ($goalLine -match '^## 8\. Project Goals') { $goalInSection = $true }
+        if ($goalInSection -and -not $goalInserted -and $goalLine -match '^profile:') {
+            $goalApprovedLines.Add('- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports')
+            $goalApprovedLines.Add('- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed')
+            $goalApprovedLines.Add("")
+            $goalInserted = $true
+            $goalInSection = $false
+        }
+        $goalApprovedLines.Add($goalLine)
+    }
+    if (-not $goalInserted) { throw "Failed Test 43: approved/external fixture could not locate section 8 projection area" }
+    [System.IO.File]::WriteAllLines($goalApprovedProfilePath, $goalApprovedLines, $utf8NoBom)
+    $goalApprovedBeforeBytes = [System.IO.File]::ReadAllBytes($goalApprovedProfilePath)
+    $goalApprovedBefore = [System.IO.File]::ReadAllText($goalApprovedProfilePath, [System.Text.Encoding]::UTF8)
+    $goalApprovedOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalApprovedRoot, "--balanced", "--host=agents")
+    if ($goalApprovedOut.ExitCode -ne 0) { throw "Failed Test 43: approved/external init failed: $($goalApprovedOut.Output)" }
+    $goalApprovedAfterBytes = [System.IO.File]::ReadAllBytes($goalApprovedProfilePath)
+    $goalApprovedAfter = [System.IO.File]::ReadAllText($goalApprovedProfilePath, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($goalApprovedBeforeBytes) -cne [Convert]::ToBase64String($goalApprovedAfterBytes)) { throw "Failed Test 43: approved/external goal entry bytes changed during installer update" }
+    $goalApprovedInSection = 0
+    $goalInSection = $false
+    foreach ($goalLine in ($goalApprovedAfter -split '\r?\n')) {
+        if ($goalLine -match '^## 8\. Project Goals') { $goalInSection = $true; continue }
+        if ($goalInSection -and $goalLine -match '^profile:') { $goalInSection = $false; continue }
+        if ($goalInSection -and $goalLine -match '^- GOAL-demo-00[12] \|') { $goalApprovedInSection += 1 }
+    }
+    if ($goalApprovedInSection -ne 2) { throw "Failed Test 43: approved/external entries are not inside section 8" }
+    if (([regex]::Matches($goalApprovedAfter, [regex]::Escape('- GOAL-demo-001 |'))).Count -ne 1) { throw "Failed Test 43: approved goal projection duplicated or lost" }
+    if (([regex]::Matches($goalApprovedAfter, [regex]::Escape('- GOAL-demo-002 |'))).Count -ne 1) { throw "Failed Test 43: external authoritative reference duplicated or lost" }
+    Write-Host "Goal-section compatibility guard: init.ps1 fresh/empty/legacy/approved/external-authority profiles ok"
+
     Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
     }
 } finally {

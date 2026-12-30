@@ -153,6 +153,7 @@ Before any planning interrogation, read the machine-readable signals at the top 
    - Prevent scope creep by writing down what we are explicitly *not* building.
 3. **Measurable Success Metrics / SLAs**:
    - Define concrete targets (e.g., p99 latency < 150ms, zero data loss, 99.9% uptime, Lighthouse score > 95, bundle size delta < 5kB).
+   - **Approved goal reference (optional)**: If the request serves a human-approved project or subsystem goal, cite its `GOAL-*` ID from `PROMPTKIT.md` §8 (which projects only Goal ID, scope, stable source reference, and an optional concise observable success signal) or the owning Goal Record instead of restating an authoritative roadmap, strategy, specification, or policy. A new or changed goal requires explicit human approval and is recorded in the existing Intake Record Goal Record (`protocols/discovery-intake.md` §G) or an existing authoritative policy reference, then only its compact projection is updated in `PROMPTKIT.md` §8. Never copy authoritative source content into §8. Unknown baselines, targets, and measurements stay `unknown` in the Goal Record; agents never invent or approve them, and an unapproved candidate stays an assumption or Later-ledger item. Slot 2 remains the only prompted goal discovery opportunity; this adds no goal question to Minimal Planning or Level 0–1 work and never widens scope or authorizes action.
 4. **Interactive Decision & Trade-Off Clarification**:
    - When resolving architectural choices or ambiguous requirements, prioritize native interactive selection tools (e.g. OpenCode question prompt, `ask_question`) with option 1 prefixed `(Recommended)`.
    - This enables the developer to navigate with arrow keys and confirm with `Enter` in one keystroke rather than typing prose.
@@ -253,6 +254,7 @@ A Level 2 (Controlled) or Level 3 (Release-Critical) plan approval records a dur
 ---
 
 ## Completion Criteria
+- Approved goal references, if used, cite their owning Goal Record or authoritative document; the §8 projection carries only Goal ID, scope, source, and optional observable success signal, and unknown measures remain explicit in the canonical source.
 - Technical specification documented and approved in `./docs/specs/`.
 - Full Planning: pre-implementation grilling (`pk:grill`) completed with all material design gaps assigned an explicit disposition in the specification.
 - Deep module boundaries and test surfaces clearly mapped.

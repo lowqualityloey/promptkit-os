@@ -2503,4 +2503,69 @@ for manifest_entry in "${MANIFEST_EXEMPTIONS[@]}"; do
         exit 1
     fi
 done
+
+# v2.14 Batch 1: fresh profiles include the optional goal projection section,
+# while legacy profiles without §8 remain byte-identical and existing approved
+# or externally authoritative entries are preserved by installer updates.
+goal_fresh_root="$TEST_ROOT/goal_fresh_root"
+goal_legacy_root="$TEST_ROOT/goal_legacy_root"
+goal_approved_root="$TEST_ROOT/goal_approved_root"
+mkdir -p "$goal_fresh_root" "$goal_legacy_root" "$goal_approved_root"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_fresh_root" >/dev/null
+goal_fresh_profile="$goal_fresh_root/PROMPTKIT.md"
+grep -qF '## 8. Project Goals & Subsystem Objectives (Optional)' "$goal_fresh_profile" || { echo "Test 43: fresh profile missing optional goal section" >&2; exit 1; }
+grep -qF 'Non-authoritative projection — compact empty placeholder.' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder is not compact and non-authoritative" >&2; exit 1; }
+grep -qF 'Leave this section empty unless a human-approved goal exists.' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder is not empty by default" >&2; exit 1; }
+grep -qF 'Project only: Goal ID | Scope | Source | Observable Success Signal (optional).' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder missing compact projection fields" >&2; exit 1; }
+grep -qF 'Never add an agent-proposed or unapproved candidate goal.' "$goal_fresh_profile" || { echo "Test 43: fresh profile does not reject unapproved candidates" >&2; exit 1; }
+if grep -qE '^- (\*\*)?Goal ID:|GOAL-[a-z0-9]' "$goal_fresh_profile"; then
+    echo "Test 43: fresh profile seeded a populated or unapproved goal entry" >&2
+    exit 1
+fi
+
+# Legacy fixture: remove only the optional §8 block and keep machine lines.
+awk '
+  /^## 8\. Project Goals/ { skip = 1; next }
+  skip && /^profile:/ { skip = 0; print ""; print "<!-- B1_LEGACY_MARKER -->"; print "" }
+  !skip { print }
+' "$goal_fresh_profile" > "$goal_legacy_root/PROMPTKIT.md"
+if grep -qF '## 8. Project Goals' "$goal_legacy_root/PROMPTKIT.md"; then
+    echo "Test 43: legacy fixture still contains goal section before installer run" >&2
+    exit 1
+fi
+cp "$goal_legacy_root/PROMPTKIT.md" "$TEST_ROOT/goal_legacy_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_legacy_root" >/dev/null
+cmp -s "$TEST_ROOT/goal_legacy_before.md" "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile content changed during installer update" >&2; exit 1; }
+grep -qF '<!-- B1_LEGACY_MARKER -->' "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile marker not preserved" >&2; exit 1; }
+grep -qF '## 7. Non-Negotiable Architecture Rules & Guardrails' "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile was overwritten" >&2; exit 1; }
+
+# Approved and externally authoritative entries already present stay byte-identical.
+awk '
+  /^## 8\. Project Goals/ { in_goals = 1 }
+  in_goals && /^profile:/ && !inserted {
+    print "- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports"
+    print "- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed"
+    print ""
+    inserted = 1
+  }
+  { print }
+  in_goals && /^profile:/ { in_goals = 0 }
+' "$goal_fresh_profile" > "$goal_approved_root/PROMPTKIT.md"
+if ! grep -qF -- '- GOAL-demo-001 |' "$goal_approved_root/PROMPTKIT.md"; then
+    echo "Test 43: approved fixture entry could not be placed inside section 8" >&2
+    exit 1
+fi
+cp "$goal_approved_root/PROMPTKIT.md" "$TEST_ROOT/goal_approved_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_approved_root" >/dev/null
+cmp -s "$TEST_ROOT/goal_approved_before.md" "$goal_approved_root/PROMPTKIT.md" || { echo "Test 43: approved/external goal entries changed during installer update" >&2; exit 1; }
+awk '
+  /^## 8\. Project Goals/ { in_goals = 1; next }
+  in_goals && /^profile:/ { in_goals = 0 }
+  in_goals && /^- GOAL-demo-00[12] \|/ { found++ }
+  END { exit (found == 2 ? 0 : 1) }
+' "$goal_approved_root/PROMPTKIT.md" || { echo "Test 43: approved/external entries are not inside section 8" >&2; exit 1; }
+[ "$(grep -cF -- '- GOAL-demo-001 |' "$goal_approved_root/PROMPTKIT.md")" -eq 1 ] || { echo "Test 43: approved goal projection duplicated or lost" >&2; exit 1; }
+[ "$(grep -cF -- '- GOAL-demo-002 |' "$goal_approved_root/PROMPTKIT.md")" -eq 1 ] || { echo "Test 43: external authoritative reference duplicated or lost" >&2; exit 1; }
+echo "Goal-section compatibility guard: init.sh fresh/empty/legacy/approved/external-authority profiles ok"
+
 echo "init.sh non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical --help/-h with the full option list and option-token parity against init.ps1's Show-InitHelp, CRLF/LF compatibility, duplicate/malformed/reversed markers, literal $, awk failure, UTF-8, directory targets, file permissions, byte-idempotency, kit-reference path-bounding (sibling prefix, root equality), GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert (courier, partial-copy, direct-clone, submodule, standalone, opt-out, incomplete), manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, the PowerShell twin pinned by shape), directive-block strip mode (complete-block removal preserving custom prose, CRLF and no-final-newline EOF state, whitespace-only host files deleted, --dry-run writing nothing, malformed and reversed markers refused before any write, door-matched .promptkit/ removal hints, user-owned PROMPTKIT.md and docs/STATE.md untouched, canonical protected-path aliases (./PROMPTKIT.md, docs/./STATE.md, docs//STATE.md, and an in-repo symlink to PROMPTKIT.md) refused without mutation, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, one inode reachable under two candidate names planned and stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= while an explicit value still overrides it, and the init.ps1 twin compared byte for byte whenever pwsh is available) tests passed."

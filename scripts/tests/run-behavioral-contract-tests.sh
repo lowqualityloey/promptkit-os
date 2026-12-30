@@ -3404,6 +3404,139 @@ check_ordering_event "L2;L2;record_created;impl_write" "UNMEASURED" "Hardening: 
 # complete synthetic surface; the evaluator's verdicts are deterministic
 # over the event log alone (no filesystem reads, no mtimes).
 
+# ==============================================================================
+# v2.14 Batch 1: Persistent project and subsystem goals
+# ==============================================================================
+
+echo ""
+echo "v2.14 Batch 1: Persistent project and subsystem goals"
+echo "---"
+
+goal_projection_subset_verdict() {
+    local section
+    section="$(awk '/^## 8\. Project Goals/ { in_sec = 1 } in_sec { print }' "$REPO_ROOT/templates/project-profile-template.md")"
+    if [ -z "$section" ]; then printf 'FAIL:missing-section'; return 0; fi
+    for needle in \
+        'Non-authoritative projection' \
+        'compact empty placeholder' \
+        'Leave this section empty unless a human-approved goal exists' \
+        'Project only: Goal ID | Scope | Source | Observable Success Signal (optional)' \
+        'Never copy authoritative content' \
+        'Legacy profiles without this section remain valid' \
+        'Never add an agent-proposed or unapproved candidate goal'; do
+        if ! printf '%s\n' "$section" | grep -qF -- "$needle"; then
+            printf 'FAIL:missing-field'
+            return 0
+        fi
+    done
+    if printf '%s\n' "$section" | grep -qE '^- (\*\*)?Goal ID|GOAL-|Intended Outcome:|Baseline:|Target / Direction:|Measurement / Evidence:'; then
+        printf 'FAIL:populated-or-duplicated-schema'
+        return 0
+    fi
+    printf 'PASS'
+}
+
+assert_contains "templates/project-profile-template.md" "## 8\. Project Goals & Subsystem Objectives \(Optional\)" "Goal projection section is optional in the project profile"
+assert_contains "templates/project-profile-template.md" "Legacy profiles without this section remain valid" "Legacy profiles without a goal section remain valid"
+assert_contains "templates/project-profile-template.md" "never authorize actions" "Goals cannot authorize actions or widen authority"
+assert_contains "templates/project-profile-template.md" "Never add an agent-proposed or unapproved candidate goal" "Unapproved candidate goals are never seeded into the profile"
+assert_not_contains "templates/project-profile-template.md" "Illustrative format only" "Fresh profile carries an empty placeholder, not a populated illustrative goal entry"
+assert_contains "protocols/discovery-intake.md" "#### Goal Records \(Optional\)" "Intake Record has an optional Goal Records section"
+assert_contains "protocols/discovery-intake.md" "complete canonical schema above" "Complete Goal Record schema stays in the canonical protocol"
+assert_contains "protocols/discovery-intake.md" "Slot 2 is the only prompted goal discovery opportunity" "Slot 2 is the only prompted goal discovery opportunity"
+assert_contains "protocols/discovery-intake.md" "explicit subsequent human approval within existing workflows remains permissible" "Explicit later human approval remains permissible"
+assert_contains "protocols/discovery-intake.md" "captured through the existing slot 2 answer \(the only prompted goal discovery opportunity\) or explicit subsequent human approval within existing workflows" "Abbreviated Goal Records description keeps slot 2 only prompted discovery with explicit later approval"
+assert_contains "protocols/discovery-intake.md" "Do not add another goal question, a goal slot, a goal-only round, a goals interview, or a new artifact" "Goal capture adds no question, slot, round, interview, or artifact"
+assert_contains "protocols/discovery-intake.md" "No automatic goal promotion occurs" "Goal capture adds no automatic goal promotion"
+assert_contains "protocols/discovery-intake.md" "A Goal Record requires explicit human approval" "Goal Records require explicit human approval"
+assert_contains "protocols/discovery-intake.md" "Never promote a goal automatically" "Agents never promote goals automatically"
+assert_contains "protocols/discovery-intake.md" "agent-proposed, inferred, or unapproved candidate goal is non-authoritative" "Unapproved candidate goals remain non-authoritative"
+assert_contains "protocols/discovery-intake.md" "keep it in the Later ledger or as an open" "Unapproved candidate goals stay in the Later ledger or an assumption"
+assert_contains "protocols/discovery-intake.md" "Never enter it as a Goal Record or project it into" "Unapproved candidate goals are never recorded or projected"
+assert_contains "protocols/discovery-intake.md" "Never invent, estimate, or silently approve" "Agent cannot invent or approve baselines, targets, or measurements"
+assert_contains "protocols/discovery-intake.md" "Leave unknown values as the literal" "Unknown goal values stay explicitly unknown"
+assert_contains "protocols/discovery-intake.md" "compact non-authoritative projection and entry point only" "Profile goal section is a compact non-authoritative projection only"
+assert_contains "protocols/discovery-intake.md" "carries only Goal ID, Scope, a stable Source reference, and an optional concise Observable Success Signal" "Profile projection carries only the compact field subset"
+assert_contains "protocols/discovery-intake.md" "Do not copy or duplicate Intended Outcome, Baseline, Target / Direction, or Measurement / Evidence into" "Profile projection does not duplicate canonical record fields"
+assert_contains "protocols/discovery-intake.md" "the source wins and the projection is corrected" "Authoritative source wins over a differing profile projection"
+assert_contains "protocols/discovery-intake.md" "reference that document instead of copying its content" "Existing authoritative goal documents are referenced without duplication"
+assert_contains "protocols/discovery-intake.md" "A qualitative signal is valid when its success condition is observable" "Qualitative goals are valid when success is observable"
+assert_contains "protocols/discovery-intake.md" "known qualitative or quantitative observation" "Goal baseline rule allows qualitative or quantitative observations"
+assert_contains "protocols/discovery-intake.md" "<known qualitative or quantitative observation \+ evidence \| unknown>" "Illustrative baseline matches qualitative-or-quantitative observation rule"
+assert_contains "protocols/discovery-intake.md" "Goals are guidance, not authority" "Goals never authorize actions or bypass evidence"
+assert_contains "protocols/discovery-intake.md" "Fresh profiles retain optional §8 with a compact, clearly non-authoritative empty placeholder when no human-approved goal exists; no populated goal entry is added" "Empty goal case keeps fresh profile placeholder empty with no populated entry"
+assert_contains "protocols/discovery-intake.md" "Legacy profiles without §8 remain valid and unchanged during installer updates" "Legacy profiles without goal section remain unchanged during installer updates"
+assert_contains "protocols/discovery-intake.md" "externally authoritative goal is referenced by stable source path and section, never copied" "Externally authoritative goals use a stable source reference without copying"
+assert_contains "workflows/onboard.md" "Slot 2 is the only prompted goal discovery opportunity" "Onboarding keeps slot 2 as the only prompted goal discovery opportunity"
+assert_contains "workflows/onboard.md" "explicit subsequent human approval within existing workflows remains permissible" "Onboarding permits explicit later human approval"
+assert_contains "workflows/onboard.md" "Do not add or migrate §8 merely because the template has it" "Brownfield onboarding does not migrate legacy profiles to add goals"
+assert_contains "workflows/onboard.md" "leave existing goal entries and legacy profiles without §8 valid and unchanged" "Brownfield onboarding preserves existing entries and legacy profiles"
+assert_contains "workflows/onboard.md" "project each human-approved goal into §8 using only its Goal ID, Scope, stable Source reference, and optional concise Observable Success Signal" "Onboarding projects only the compact approved goal subset"
+assert_contains "workflows/onboard.md" "compact empty non-authoritative placeholder untouched" "Fresh onboarding keeps the empty non-authoritative placeholder when no approved goal exists"
+assert_contains "workflows/onboard.md" "never add a populated goal entry" "Empty goal case adds no populated profile entry"
+assert_contains "workflows/onboard.md" "Do not copy the Intended Outcome, Baseline, Target / Direction, or Measurement / Evidence" "Onboarding does not copy canonical record content into §8"
+assert_contains "workflows/onboard.md" "stay .unknown. in the canonical Goal Record or authoritative source" "Onboarding keeps unknown goal values in the canonical source"
+assert_contains "workflows/onboard.md" "Existing authoritative goal documents stay authoritative and read-only" "Externally authoritative goal documents remain read-only"
+assert_contains "workflows/onboard.md" "record only a stable path/section reference \(never copy its content or edit it\)" "Externally authoritative goals use a stable path and section reference"
+assert_contains "workflows/plan.md" "Approved goal reference \(optional\)" "Planning can reference an approved project or subsystem goal"
+assert_contains "workflows/plan.md" "which projects only Goal ID, scope, stable source reference, and an optional concise observable success signal" "Planning reads only the compact §8 projection fields"
+assert_contains "workflows/plan.md" "Never copy authoritative source content into §8" "Planning forbids duplicating authoritative source content in §8"
+assert_contains "workflows/plan.md" "Unknown baselines, targets, and measurements stay .unknown. in the Goal Record" "Planning does not invent unknown goal values"
+assert_contains "workflows/plan.md" "unapproved candidate stays an assumption or Later-ledger item" "Planning keeps unapproved goal candidates non-authoritative"
+assert_contains "workflows/plan.md" "Slot 2 remains the only prompted goal discovery opportunity" "Planning adds no prompted goal discovery opportunity"
+assert_contains "workflows/plan.md" "This adds no goal question to Minimal Planning or Level 0–1 work" "Goal persistence does not add Minimal Planning or lightweight ceremony"
+assert_contains "workflows/plan.md" "Minimal Planning \(Level 2 default\):.*Record only requested outcome, observable completion condition, and scope boundary\." "Minimal Planning keeps its three required inputs unchanged"
+assert_contains "docs/WORKFLOW-MAP.md" "GOAL-<project-slug>-<nnn>" "Workflow map records canonical Goal identity format"
+assert_contains "docs/WORKFLOW-MAP.md" "Slot 2 is the only prompted discovery opportunity; capture from the existing slot 2 answer with human approval, or record explicit subsequent human approval within existing workflows" "Workflow map goal authority aligns slot 2 with explicit later human approval"
+assert_contains "docs/ADOPTION-GUIDE.md" "canonical Goal Record keeps" "Scheduled-export example keeps canonical goal content in the Goal Record"
+assert_contains "docs/ADOPTION-GUIDE.md" "Baseline: unknown.*Target / Direction: unknown.*Measurement / Evidence: unknown" "Scheduled-export example uses explicit unknown goal fields"
+assert_contains "docs/ADOPTION-GUIDE.md" "projection carries only the Goal ID, scope, stable source reference, and that concise observable signal" "Scheduled-export example projects only the compact field subset"
+assert_contains "docs/ADOPTION-GUIDE.md" "does not duplicate the canonical source content or unknown fields" "Scheduled-export projection avoids duplicating authoritative content"
+assert_contains "docs/ADOPTION-GUIDE.md" "illustrative only; it does not seed an approved goal or preference" "Scheduled-export worked example is explicitly illustrative"
+assert_contains "docs/ADOPTION-GUIDE.md" "Source: policy: <approved project policy path>" "Scheduled-export example uses the policy provenance form"
+assert_contains "CHANGELOG.md" "Persistent project and subsystem goals \(v2.14 Goal-Driven Engineering, Batch 1\)" "Unreleased changelog records Batch 1 without a version bump"
+
+goal_projection="$(goal_projection_subset_verdict)"
+if [ "$goal_projection" = "PASS" ]; then
+    echo "  ✅ PASS: Empty and unapproved goal cases: template §8 is a compact non-authoritative empty placeholder with projection-only fields"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Template goal projection contract changed ($goal_projection)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+goal_intake_boundary_verdict() {
+    local slot_count
+    slot_count="$(grep -cE '^\| [0-9]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$' protocols/discovery-intake.md || true)"
+    if [ "$slot_count" != "7" ]; then
+        printf 'FAIL:slot-count-%s' "$slot_count"
+        return 0
+    fi
+    if ! grep -qF '| 2 | Users and success signal | Who benefits, and how will success be observed? | Always |' protocols/discovery-intake.md; then
+        printf 'FAIL:slot-2-question'
+        return 0
+    fi
+    for row in \
+        '| `small` | One surface, solo maintainer, short-lived tool or MVP | 1 | 5 | Intake Record only |' \
+        '| `medium` | Two to three surfaces (for example web plus API, or API plus data) | 2 | 8 | Project design profile when a UI surface exists |' \
+        '| `large` | Three or more surfaces, or authentication plus data plus deployment, or multiple teams | 3 | 12 | Architecture specification and Decision Records |'; do
+        if ! grep -qF -- "$row" protocols/discovery-intake.md; then
+            printf 'FAIL:budget-row-changed'
+            return 0
+        fi
+    done
+    printf 'PASS'
+}
+
+intake_boundary="$(goal_intake_boundary_verdict)"
+if [ "$intake_boundary" = "PASS" ]; then
+    echo "  ✅ PASS: Intake keeps seven slots, slot 2 question, and size-class question budgets unchanged"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Intake boundary changed ($intake_boundary)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="

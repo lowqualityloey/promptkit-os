@@ -565,7 +565,9 @@ pk:debug - [Describe the bug]
 
 ### Worked example — An export request with uncertain demand
 
-A customer asks for scheduled CSV exports. Suppose this project's maintainer has approved a preference for extending existing features before adding automation, and the project's goal is to reduce recurring manual reporting effort.
+> This worked example is illustrative only; it does not seed an approved goal or preference into any project.
+
+A customer asks for scheduled CSV exports. Suppose this project's maintainer has approved a project goal to reduce recurring manual reporting effort. Its canonical Goal Record keeps `Scope: project`, `Observable Success Signal: less time spent on recurring manual reports`, `Baseline: unknown`, `Target / Direction: unknown`, `Measurement / Evidence: unknown`, and `Source: policy: <approved project policy path>`. The optional `PROMPTKIT.md` §8 projection carries only the Goal ID, scope, stable source reference, and that concise observable signal; it does not duplicate the canonical source content or unknown fields. An approved preference for extending existing features before adding automation applies alongside it.
 
 In [planning](../workflows/plan.md#step-1-define-problem-statement-metrics--explicit-non-goals), compare the request with the manual export already available. Ask who needs recurring delivery and what the manual step costs them. The supplied request shows interest, but gives no recurrence or effort evidence. Recommend deferring scheduled delivery until the owner can confirm a recurring need.
 
