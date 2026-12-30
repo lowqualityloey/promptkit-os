@@ -3264,7 +3264,7 @@ if ($goalProjection -eq 'PASS') {
 
 function Get-GoalIntakeBoundaryVerdict {
     $protocolPath = Join-Path $RepoRoot 'protocols/discovery-intake.md'
-    $protocol = Get-Content -LiteralPath $protocolPath -Raw
+    $protocol = (Get-Content -LiteralPath $protocolPath -Raw).Replace("`r`n", "`n")
     $slotRows = [regex]::Matches($protocol, '(?m)^\| [0-9]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$')
     if ($slotRows.Count -ne 7) { return "FAIL:slot-count-$($slotRows.Count)" }
     $requiredRows = @(

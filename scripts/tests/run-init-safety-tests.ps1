@@ -2630,7 +2630,8 @@ try {
     }
     $goalLegacyRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-legacy") -Force).FullName
     $goalLegacyProfilePath = Join-Path $goalLegacyRoot "PROMPTKIT.md"
-    [System.IO.File]::WriteAllLines($goalLegacyProfilePath, $goalLegacyLines, $utf8NoBom)
+    $goalLegacyContent = ($goalLegacyLines -join "`n") + "`n"
+    [System.IO.File]::WriteAllText($goalLegacyProfilePath, $goalLegacyContent, $utf8NoBom)
     $goalLegacyBeforeBytes = [System.IO.File]::ReadAllBytes($goalLegacyProfilePath)
     $goalLegacyBefore = [System.IO.File]::ReadAllText($goalLegacyProfilePath, [System.Text.Encoding]::UTF8)
     if ($goalLegacyBefore -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: legacy fixture still contains goal section before installer run" }
@@ -2660,7 +2661,8 @@ try {
         $goalApprovedLines.Add($goalLine)
     }
     if (-not $goalInserted) { throw "Failed Test 43: approved/external fixture could not locate section 8 projection area" }
-    [System.IO.File]::WriteAllLines($goalApprovedProfilePath, $goalApprovedLines, $utf8NoBom)
+    $goalApprovedContent = ($goalApprovedLines -join "`n") + "`n"
+    [System.IO.File]::WriteAllText($goalApprovedProfilePath, $goalApprovedContent, $utf8NoBom)
     $goalApprovedBeforeBytes = [System.IO.File]::ReadAllBytes($goalApprovedProfilePath)
     $goalApprovedBefore = [System.IO.File]::ReadAllText($goalApprovedProfilePath, [System.Text.Encoding]::UTF8)
     $goalApprovedOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalApprovedRoot, "--balanced", "--host=agents")
