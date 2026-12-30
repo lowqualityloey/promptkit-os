@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Persistent project and subsystem goals (v2.14 Goal-Driven Engineering, Batch 1)**: adds an optional canonical Goal Record to `protocols/discovery-intake.md` (Goal ID, Intended Outcome, Scope, Observable Success Signal, Baseline, Target / Direction, Measurement / Evidence, Source) captured through the existing slot 2 users-and-success-signal answer or explicit subsequent human approval within existing workflows, without a new question, slot, round, workflow, artifact, or automatic promotion. `templates/project-profile-template.md` retains optional §8 with a compact, clearly non-authoritative empty placeholder; projected entries carry only Goal ID, scope, stable source reference, and an optional concise observable success signal, with no duplicated authoritative content. `workflows/onboard.md` and `workflows/plan.md` preserve human-approved objectives with explicit `unknown` baselines, targets, and measurements, source provenance (`DECISION-*` or policy path), existing-document references, approved-only authority, and legacy-profile preservation; `docs/WORKFLOW-MAP.md` records the canonical `GOAL-<project-slug>-<nnn>` identity and `docs/ADOPTION-GUIDE.md` aligns the illustrative scheduled-export example. Bash and PowerShell behavioral and init-safety test twins cover compact projection, slot 2-only capture, approved/unapproved/external authority cases, and legacy profile content preservation. No release version bump or publication is included.
+
 ## [2.13.0] - 2026-12-24
 
 ### Changed

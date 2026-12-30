@@ -67,6 +67,7 @@ Walk these seven slots in order. Ask at most five questions per turn, in plain l
 Slot guidance:
 
 - Ask **outcome before technology**. Never open with a framework or hosting question.
+- **Slot 2 is the only prompted goal discovery opportunity.** Reuse "Who benefits, and how will success be observed?" as-is. If the human states a goal and observable success signal, or confirms an existing authoritative goal document reference, record it later as an optional Goal Record (§G) within the current question budget. Explicit subsequent human approval within existing workflows remains permissible; never add another goal question, slot, round, artifact, or automatic goal promotion. Unknown baselines, targets, and measurements stay `unknown`.
 - Slot 5 and slot 6 are **attachment-bearing slots**. Ask them in the context window (§D) so links, files, and screenshots can be provided.
 - **Slot 6 Design Vibe**: If no external design link or screenshot is provided, offer the 4 curated aesthetic archetypes (`Warm Paper / Editorial`, `High-Density Fintech`, `Clean Modern SaaS`, `Dark Terminal`) or system defaults so the user selects their visual vibe upfront, avoiding an unstyled monochrome void.
 - Accept "not sure yet" for any slot. Record it as an assumption with a proposed default rather than pressing for an answer.
@@ -198,7 +199,47 @@ Write `docs/specs/YYYY-MM-DD-intake-<project>.md` using the existing specificati
 - **Later ledger**
 - **`close_reason`** and the explicit unknown list
 - **Assumption records** for unknown slots that affect architecture, using the existing `ASSUMPTION-*` convention with owners and validation actions
+- **Goal Records (optional)** for human-approved objectives and observable success signals captured through the existing slot 2 answer (the only prompted goal discovery opportunity) or explicit subsequent human approval within existing workflows; omit when none exist (see *Goal Records* below)
 - **Host Documentation Divergence** rows for every detected pre-existing project document statement that contradicts a confirmed decision (see *Host Documentation Divergence* below)
+
+#### Goal Records (Optional)
+
+The Intake Record may include an optional Goal Records section for human-approved objectives and observable success signals. It is not a new artifact, intake slot, question, or round: capture a goal only from the existing slot 2 answer ("Users and success signal"), or from explicit subsequent human approval recorded within an existing workflow. Agents never infer approval or promote a candidate automatically. Omit the section when no approved goal exists. Legacy Intake Records without it remain valid.
+
+Use one compact record per approved goal, with a stable `GOAL-<project-slug>-<nnn>` identifier (using the Intake Record project slug):
+
+- **Goal ID**: `GOAL-<project-slug>-<nnn>` — immutable once referenced.
+- **Intended Outcome**: the objective, or a stable reference to the authoritative document and section that states it. For an existing roadmap, strategy, specification, or policy document, reference that document instead of copying its content.
+- **Scope**: `project` or the named subsystem (for example a package, directory, or capability).
+- **Observable Success Signal**: how success will be observed. A qualitative signal is valid when its success condition is observable.
+- **Baseline**: a known qualitative or quantitative observation with its evidence reference, or `unknown`.
+- **Target / Direction**: only a human-approved target or direction, or `unknown`.
+- **Measurement / Evidence**: the method or evidence reference, or `unknown`.
+- **Source**: `DECISION-<spec-slug>-<nnn>` for a confirmed decision, or `policy: <project-relative path>[#<anchor>]` for an existing authoritative document.
+
+Rules:
+
+1. **Approved goals only.** A Goal Record requires explicit human approval recorded as a confirmed decision or an existing authoritative policy. An agent-proposed, inferred, or unapproved candidate goal is non-authoritative: keep it in the Later ledger or as an open `ASSUMPTION-*` record. Never enter it as a Goal Record or project it into `PROMPTKIT.md` §8. Never promote a goal automatically.
+2. **No fabricated values.** Never invent, estimate, or silently approve a baseline, target, direction, measurement, owner, date, or observed outcome. Leave unknown values as the literal `unknown`. Only a human may approve a target or direction; fill a baseline or measurement only from recorded observation with its evidence.
+3. **One source of truth.** The Goal Record or the referenced authoritative document owns the full content, including the complete canonical schema above (Intended Outcome, Scope, Observable Success Signal, Baseline, Target / Direction, Measurement / Evidence, and Source). `PROMPTKIT.md` §8 is a compact non-authoritative projection and entry point only; it carries only Goal ID, Scope, a stable Source reference, and an optional concise Observable Success Signal. Do not copy or duplicate Intended Outcome, Baseline, Target / Direction, or Measurement / Evidence into §8. If §8 differs from its source, the source wins and the projection is corrected.
+4. **Goals are guidance, not authority.** A goal never authorizes an action, expands task scope, overrides mandatory security or architectural constraints, or bypasses acceptance criteria and evidence requirements.
+5. **No separate interview.** Slot 2 is the only prompted discovery opportunity for goals; explicit subsequent human approval within existing workflows remains permissible. Do not add another goal question, a goal slot, a goal-only round, a goals interview, or a new artifact. Existing size-class question limits and the seven-slot coverage table stay unchanged. No automatic goal promotion occurs.
+
+**Profile projection.** Fresh profiles retain optional §8 with a compact, clearly non-authoritative empty placeholder when no human-approved goal exists; no populated goal entry is added. Legacy profiles without §8 remain valid and unchanged during installer updates. Approved goals are projected only after explicit approval; an externally authoritative goal is referenced by stable source path and section, never copied.
+
+Canonical Goal Record example format (**illustrative only — replace placeholders; never seed as an approved goal**):
+
+```text
+<a id="GOAL-<project-slug>-<nnn>"></a>
+- **Goal ID**: `GOAL-<project-slug>-<nnn>`
+- **Intended Outcome**: <outcome, or stable reference to the authoritative document section>
+- **Scope**: project | <subsystem>
+- **Observable Success Signal**: <observable success condition>
+- **Baseline**: <known qualitative or quantitative observation + evidence | unknown>
+- **Target / Direction**: <human-approved target/direction | unknown>
+- **Measurement / Evidence**: <method or evidence reference | unknown>
+- **Source**: DECISION-<spec-slug>-<nnn> | policy: <project-relative path>[#<anchor>]
+```
 
 #### Host Documentation Divergence
 
@@ -235,7 +276,8 @@ Rules:
 | Artifact | Owns |
 | :--- | :--- |
 | Intake Record | The interview answers and the unknown list |
-| Project profile (`PROMPTKIT.md`) | The derived projection of those answers (`size:`, `intake-status:`, `intake-record:`, stack, commands) |
+| Goal Record (optional; inside Intake Record) | Human-approved objectives, scopes, observable success signals, known/unknown measures, and source provenance; a referenced authoritative document keeps ownership of its content |
+| Project profile (`PROMPTKIT.md`) | The derived projection of those answers (`size:`, `intake-status:`, `intake-record:`, stack, commands) and of approved goals in optional §8 |
 | Planning record (`docs/specs/`) | Architecture, contracts, migration, failure modes, and milestones |
 | Task Record (`docs/tasks/`) | Execution authority: scope, acceptance criteria, state, and approval |
 | `docs/STATE.md` | Execution projection owned by `pk:checkpoint` |
@@ -279,6 +321,8 @@ Static checks cannot establish intent, authority, or adequacy. Before declaring 
 - [ ] Each accepted default states its exact scope and has not resolved adjacent choices.
 - [ ] Every pending verification obligation has an owner, a status, and a destination.
 - [ ] Derived PromptKit baselines in `PROMPTKIT.md` §7 are still marked derived, not approved.
+- [ ] Every Goal Record cites a confirmed `DECISION-*` or authoritative policy path, names its project or subsystem scope and observable success signal, and leaves unknown baselines, targets, and measurements as `unknown`.
+- [ ] No candidate or agent-proposed goal appears in Goal Records or `PROMPTKIT.md` §8, §8 duplicates no authoritative content beyond the compact projection, and no baseline, target, or measurement is fabricated.
 - [ ] Every host-document divergence row names its document, line, decision, precedence, designation, owner, and next action, and no generated artifact states a precedence claim without a source reference.
 
 These checks are manual by design. A green static suite does not prove live-agent compliance.
@@ -301,4 +345,5 @@ These checks are manual by design. A green static suite does not prove live-agen
 - Seven-slot coverage recorded, including marked unknowns.
 - `close_reason` recorded, with assumptions owned for unknown architecture-affecting slots.
 - No `[e.g. ...]` placeholder remains in the profile sections the intake answered.
+- Approved goals, when any, are recorded as optional Goal Records and projected compactly to `PROMPTKIT.md` §8 (Goal ID, scope, source, optional observable success signal) without duplicating authoritative content; no separate interview, slot, round, artifact, or automatic promotion was added.
 - MVP floor stated in the human's words, requirement trace satisfied, defaults disclosed and accepted or changed.
