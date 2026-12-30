@@ -8,7 +8,7 @@
 - **Ceremony Level**: `Level 2 (Controlled)`
 - **Specification**: `Maintainer v2.14 Goal-Driven Engineering Batch 1 authorization, 2026-12-30; correction pass accepted 2026-12-30; final Batch 1 preparation, two local commits, branch push, and PR creation only; no merge; Batch 2 remains unauthorized.`
 - **Owner / Actor**: `Freebuff agent (Buffy)`
-- **Execution Scope**: `promptkit-os worktree /home/heyloey/personal/promptkit-os-v2.14-batch1 on branch feat/v2.14-project-goals; final Batch 1 preparation, two local commits, branch push and PR creation only; no merge.`
+- **Execution Scope**: `promptkit-os worktree at $HOME/personal/promptkit-os-v2.14-batch1 on branch feat/v2.14-project-goals; final Batch 1 preparation, local commits, branch push and PR creation only; no merge.`
 - **Approval Boundary**: `Final Batch 1 preparation, two local commits (implementation and docs-only benchmark-anchor maintenance), push of feat/v2.14-project-goals, and PR creation only. No merge, Batch 2 implementation, release, version bump, tagging, publishing, or Wave 4 actions.`
 - **Created**: `2026-12-30 11:20 UTC`
 
