@@ -1,7 +1,7 @@
 # Technical Spike Document: [Spike Topic / Decision Name]
 
 - **Author**: [Your Name / Team]
-- **Status**: [Proposed | In Progress | Completed | Abandoned]
+- **Status**: [Proposed | In Progress | Blocked (required permission, dependency, or prerequisite is unavailable) | Deferred (intentionally postponed) | Completed (applicable investigation completion requirements are satisfied) | Abandoned (discontinued)]. Never mark blocked, deferred, or unexecuted investigations Completed; authorized inconclusive outcomes remain valid.
 - **Created**: [YYYY-MM-DD]
 - **Timebox**: [e.g., 3 Hours / 1 Day]
 - **Stop-Loss Condition**: [e.g., If Candidate B fails to serialize circular state within 2 hours, terminate Candidate B]
@@ -49,6 +49,12 @@
 ### Sandbox Test Setup
 - Repository / branch / scratch path: [e.g., `experiments/tanstack-router-spike`]
 - Test scenario: [Stress-testing the sharpest risk]
+- Revision/environment: [commit SHA, OS/runtime, hardware or service tier]
+- Measurement method: [command, dataset, procedure]
+- Evidence status: [observed | inference | assumption | unknown/unmeasured | contradictory]
+- Limitations: [environment, sample, scope, unmeasured limits]
+
+> Label results with evidence status; never present illustrative, assumed, estimated, historical, or unexecuted results as verified.
 
 ### Concrete Benchmark Data
 ```text
@@ -73,12 +79,17 @@
 - [Cost 1: e.g., Migration effort, learning curve, innovation token spent]
 - [Cost 2: e.g., Dependency maintenance risk]
 
+### Goal, Principle & Uncertainty Check (conditional)
+- Goal/principle, success signal, trade-offs, or proposed deviation: [GOAL-*, PRINCIPLE-*; recommendation only]
+- Remaining uncertainty, contradictory evidence, next action: [conflict, impact, action]
+
 ---
 
 ## 6. Final Recommendation & ADR Handoff
 
 - **Verdict**: [Adopt Candidate <X> | Retain Baseline (Candidate A) | No Decision (inconclusive — record open questions) | Disqualified <X> (stop-loss; remaining measures N/A) | Further Spike Required]
 - **Key Rationale**: [1-2 sentences justifying the decision based on empirical findings]
+- **Decision status**: retaining the baseline or No Decision is valid when the solution suffices or evidence is inconclusive; a recommendation is not approval, evidence, or authorization. Never silently change or auto-create a goal, principle, profile, or ADR.
 - **Next Steps**:
   - [ ] If adopted: Create ADR in `./docs/adrs/YYYY-MM-DD-adr-<slug>.md` using `<kit>/templates/adr-template.md` — only with the decision-policy evidence recorded (exact versions, citations, Planning Record, named-owner approval).
   - [ ] If rejected: Record rationale in progress journal to prevent repeating the spike.

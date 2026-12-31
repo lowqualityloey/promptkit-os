@@ -68,6 +68,8 @@ Evaluate 2 to 4 realistic options, always including the baseline:
 
 > **Principle compatibility (conditional)**: For a material decision touching a human-approved principle in `PROMPTKIT.md` §9 or named by the task, cite its `PRINCIPLE-*` ID. If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone, and open sources only when needed. Record compatibility, conflicts, justified deviations, and evidence-based challenges in existing Step 3/Step 5 artifacts as recommendations; never silently rewrite, retire, or promote a principle or auto-create an ADR or Principle Record. Mandatory constraints, approvals, and `protocols/discovery-intake.md` §G stay in force; never edit `PROMPTKIT.md` read-only.
 
+> **Goal-aware evaluation (conditional)**: Weigh 2–4 baseline-first candidates for material work against approved goals/success signals, active principles, constraints, measured evidence, trade-offs, and uncertainty. Retain a sufficient existing solution; inconclusive/no-decision outcomes stay valid; routine work needs no research/alternatives/PoC; legacy projects stay valid; use owning sources conditionally.
+
 > [!TIP]
 > **Subagent Parallel Fan-Out (`protocols/subagent-delegation.md`)**:
 > Check the active profile first: fan out read-only evaluation whenever the host supports concurrent subagents — Balanced may do this. Reserve Turbo for candidates whose benchmark must write a scaffold into the workspace, and evaluate those sequentially in-thread until Turbo is active. When fanning out (e.g. Subagent 1 evaluates Candidate A, Subagent 2 benchmarks Candidate B), require each subagent to return a compact 10-line synthesis adhering to the Multi-Vector Evaluation Dimensions below.
@@ -90,6 +92,8 @@ Audit all candidates across engineering dimensions:
 
 ---
 
+> **Authorization gate (before empirical execution)**: Per the Action Authority Model in `protocols/code-quality-gate.md`, already-authorized actions may proceed within their explicit approved scope. Already-permitted local read-only work may proceed; ordinary permitted local verification remains permitted, and already explicitly authorized actions need no duplicate approval. Starting `pk:spike` does not itself grant authority. Recommendations and missing evidence never grant authorization or authorize execution or external research. Actions outside existing authority, including network, external services, installs, credentials, spending, environment changes, destructive actions, remote operations, and experiments, need the applicable explicit approval. If approval is unavailable, record the spike Blocked or Deferred with unresolved risk and next permitted action; preserve completion criteria; never mark blocked, deferred, or unexecuted investigations Completed, and never mark unexecuted measurements verified. Blocked means a required permission, dependency, or prerequisite is unavailable; Deferred means intentionally postponed; Completed means applicable investigation completion requirements are satisfied; Abandoned means discontinued. Authorized work may end inconclusive; never auto-invoke external research, APIs, paid services, or experiments.
+
 ### Step 4: Build Empirical Proof of Concept (PoC)
 Build a minimal sandbox or branch targeting exclusively the **sharpest risk**:
 
@@ -107,6 +111,7 @@ Build a minimal sandbox or branch targeting exclusively the **sharpest risk**:
 1. Cross-reference vendor claims against your empirical PoC results.
 2. Flag undocumented gotchas, missing TypeScript generics, or fragile peer dependencies.
 3. Check package deprecation history and upcoming vNext breaking roadmaps.
+4. **Evidence, uncertainty, authorization**: Label evidence observed/inferred/assumed/unknown/unmeasured/contradictory per spike template with source, method, revision/environment, result, limitations; never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof. On missing/stale/inaccessible/insufficient/contradictory evidence, record decision/uncertainty/impact/next action: defer, run an authorized spike, or proceed only with an explicitly accepted assumption (named decision maker, impact-if-wrong, validation action; agent-assigned ownership is not acceptance; a record is not approval/evidence/authorization). Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision. Record challenges (ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation) per §G as recommendations only; recommendations never authorize execution; never silently change goals/principles or auto-create ADRs/profile edits/source reconciliation.
 
 ---
 
