@@ -225,9 +225,12 @@ Audit the diff against documented project standards (`PROMPTKIT.md`, active `doc
 
 *(Allowed Provenance values: `executed this review | CI/log retrieved | historical | not run | not applicable`)*
 
+*(Conditional for material goal/research claims: verify evidence, revision/scope, and goal/principle applicability; flag unsupported success/performance claims, unresolved assumptions, contradictions, and recommendations presented as approvals.)*
+
 ## Claims & Docs Reconciliation
 *(Required for Level 2 / Level 3; record `N/A - Level 0/1 review` for L0/L1.)*
 - **Task Record / PR Claims**: `[Verified against diff & exit codes | Discrepancy: <detail> | N/A - Level 0/1 review]`
+- **Goal & Research Claims (conditional)**: `[Verified against evidence/revision/scope | Discrepancy: <detail> | N/A - no material claim]`
 - **Documentation Sync**: `[Docs/specs match implementation | Drift found: <detail> | N/A]`
 
 ---

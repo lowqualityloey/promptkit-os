@@ -3831,6 +3831,481 @@ fi
 
 assert_principle_hash_parity
 
+# ==============================================================================
+# v2.14 Batch 3: Goal-Aware Planning and Empirical Research
+# ==============================================================================
+
+echo ""
+echo "v2.14 Batch 3: Goal-Aware Planning and Empirical Research"
+echo "---"
+
+# Structural Markdown contract assertions cover the 18 required Batch 3
+# scenarios. They verify repository contract text, not live agent behavior or
+# measured agent performance. Negative controls mutate disposable fixtures.
+
+# S01: Routine typo fix requiring no research
+assert_contains "workflows/research.md" 'Routine work needs no research/alternatives/PoC' "Batch 3 S01: Routine work does not require research, alternatives, or a PoC"
+assert_contains "workflows/research.md" 'Goal-aware evaluation \(conditional\)' "Batch 3 S01: Goal-aware evaluation is explicitly conditional"
+assert_not_contains "workflows/research.md" 'Every task requires (a )?(research|spike|PoC)' "Batch 3 S01: Research workflow does not force research for every task"
+
+# S02: Legacy project without goals or principles
+assert_contains "workflows/plan.md" 'Goal-aware decisions \(conditional\)' "Batch 3 S02: Goal-aware planning is explicitly conditional"
+assert_contains "workflows/plan.md" 'legacy projects stay valid' "Batch 3 S02: Planning preserves legacy projects without goals or principles"
+assert_contains "workflows/research.md" 'legacy projects stay valid' "Batch 3 S02: Research preserves legacy projects without goals or principles"
+
+# S03: Applicable approved goal and active principle
+assert_contains "workflows/plan.md" 'Weigh approved .*GOAL-.* \(success signal, baseline, target/direction\) and active .*PRINCIPLE-.* references' "Batch 3 S03: Planning weighs approved goals and active principles"
+assert_contains "workflows/plan.md" 'alternatives, trade-offs, uncertainty, constraints, and authorization limits' "Batch 3 S03: Planning considers alternatives, trade-offs, uncertainty, constraints, and authorization"
+assert_contains "workflows/research.md" 'Weigh 2–4 baseline-first candidates for material work against approved goals/success signals, active principles, constraints, measured evidence, trade-offs, and uncertainty' "Batch 3 S03: Research evaluates baseline-first candidates against goals, principles, constraints, evidence, trade-offs, and uncertainty"
+assert_contains "docs/WORKFLOW-MAP.md" 'Material engineering decisions weigh applicable approved goals' "Batch 3 S03: Workflow map records goal-aware material decisions"
+
+# S04: Unknown baseline or missing target
+assert_contains "workflows/plan.md" 'Never fabricate goals, baselines, targets, measurements, evidence, or approvals' "Batch 3 S04: Planning never fabricates goals, baselines, targets, measurements, evidence, or approvals"
+assert_contains "workflows/research.md" 'with source, method, revision/environment, result, limitations' "Batch 3 S04: Research keeps uncertainty and limitations explicit"
+assert_contains "templates/spike-template.md" 'unknown/unmeasured' "Batch 3 S04: Spike template records unknown or unmeasured evidence"
+assert_contains "templates/spike-template.md" 'Remaining uncertainty, contradictory evidence, next action' "Batch 3 S04: Spike template records uncertainty, contradictions, and next action"
+assert_contains "docs/WORKFLOW-MAP.md" 'known baselines, approved targets or directions' "Batch 3 S04: Workflow map distinguishes baselines from approved targets or directions"
+
+# S05: Unapproved candidate goal or principle
+assert_contains "workflows/plan.md" 'Weigh approved .*GOAL-.* .* and active .*PRINCIPLE-.* references' "Batch 3 S05: Planning weighs only approved goals and active principles, not unapproved candidates"
+assert_contains "workflows/research.md" 'Weigh 2–4 baseline-first candidates for material work against approved goals/success signals, active principles' "Batch 3 S05: Research evaluates against approved goals and active principles only, not unapproved candidates"
+assert_contains "workflows/plan.md" 'Record challenges \(principle ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation\) per §G as recommendations only' "Batch 3 S05: Planning records evidence-based principle challenge fields as recommendations only"
+assert_contains "templates/spike-template.md" 'recommendation is not approval, evidence, or authorization' "Batch 3 S05: Spike recommendation is not approval, evidence, or authorization"
+assert_contains "workflows/review.md" 'recommendations presented as approvals' "Batch 3 S05: Review flags recommendations presented as approvals"
+assert_contains "docs/WORKFLOW-MAP.md" 'challenges are recommendations only' "Batch 3 S05: Workflow map keeps challenges as recommendations only"
+
+# S06: Superseded principle exclusion
+assert_contains "workflows/plan.md" 'active .*PRINCIPLE-.* references' "Batch 3 S06: Planning applies active principles only"
+assert_contains "workflows/plan.md" 'never silently change/retire/supersede/promote goals/principles' "Batch 3 S06: Planning never silently supersedes or promotes approved principles"
+assert_contains "workflows/research.md" 'active principles' "Batch 3 S06: Research applies active principles only"
+assert_contains "workflows/review.md" 'goal/principle applicability' "Batch 3 S06: Review checks goal and principle applicability"
+
+# S07: Missing or stale authoritative source
+assert_contains "workflows/plan.md" 'If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone, never open sources unconditionally' "Batch 3 S07: Planning verifies unclear goal or principle meaning at the owning source without unconditional reads"
+assert_contains "workflows/research.md" 'If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone' "Batch 3 S07: Research verifies unclear goal or principle meaning at the owning source"
+assert_contains "workflows/research.md" 'use owning sources conditionally' "Batch 3 S07: Research consults owning sources conditionally"
+assert_contains "workflows/review.md" 'verify evidence, revision/scope, and goal/principle applicability' "Batch 3 S07: Review verifies evidence, the reviewed revision, and applicability"
+assert_contains "docs/WORKFLOW-MAP.md" 'using canonical sources and compact §8/§9 projections' "Batch 3 S07: Workflow map requires canonical sources and compact projections"
+
+# S08: Contradictory measurements
+assert_contains "workflows/plan.md" 'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' "Batch 3 S08: Planning preserves conflicts, rejects convenient evidence selection or unsupported verification, and pauses only the affected decision"
+assert_contains "workflows/research.md" 'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' "Batch 3 S08: Research preserves conflicts, rejects convenient evidence selection or unsupported verification, and pauses only the affected decision"
+assert_contains "templates/spike-template.md" 'contradictory' "Batch 3 S08: Spike template records contradictory evidence status and next action"
+assert_contains "workflows/review.md" 'unresolved assumptions, contradictions' "Batch 3 S08: Review checks conflicting evidence"
+
+# S09: Insufficient evidence and explicit uncertainty
+assert_contains "workflows/research.md" 'Label evidence observed/inferred/assumed/unknown/unmeasured/contradictory per spike template with source, method, revision/environment, result, limitations' "Batch 3 S09: Research labels evidence status and empirical provenance"
+assert_contains "workflows/research.md" 'On missing/stale/inaccessible/insufficient/contradictory evidence, record decision/uncertainty/impact/next action: defer, run an authorized spike, or proceed only with an explicitly accepted assumption \(named decision maker, impact-if-wrong, validation action; agent-assigned ownership is not acceptance; a record is not approval/evidence/authorization\)' "Batch 3 S09: Research records uncertainty, impact, and explicitly accepted assumption disposition"
+assert_contains "workflows/research.md" 'reject convenient evidence/unsupported verification' "Batch 3 S09: Research never silently selects convenient evidence or marks unsupported claims verified"
+assert_contains "workflows/plan.md" 'On missing/stale/inaccessible/insufficient/contradictory evidence, record decision, uncertainty, impact, next step: defer, run authorized .*pk:spike., or proceed only with an explicitly accepted assumption \(named decision maker, impact-if-wrong, validation action; agent-assigned ownership is not acceptance; record is not approval/evidence/authorization\)' "Batch 3 S09: Planning records uncertainty, impact, and explicitly accepted assumption disposition"
+assert_contains "workflows/plan.md" 'reject convenient evidence/unsupported verification' "Batch 3 S09: Planning never silently selects convenient evidence or marks unsupported claims verified"
+assert_contains "templates/spike-template.md" 'Evidence status: \[observed \| inference \| assumption \| unknown/unmeasured \| contradictory\]' "Batch 3 S09: Spike template distinguishes observed, inferred, assumed, unknown, and contradictory evidence"
+assert_contains "templates/spike-template.md" 'Limitations:' "Batch 3 S09: Spike template records empirical limitations"
+
+# S10: Evidence challenging an approved principle
+assert_contains "workflows/research.md" 'Record challenges \(ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation\) per §G as recommendations only' "Batch 3 S10: Research records evidence-based challenge fields"
+assert_contains "workflows/research.md" 'recommendations never authorize execution; never silently change goals/principles or auto-create ADRs/profile edits/source reconciliation' "Batch 3 S10: Research principle challenges remain recommendations only"
+assert_contains "workflows/plan.md" 'Record challenges \(principle ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation\) per §G as recommendations only' "Batch 3 S10: Planning records evidence-based challenge fields"
+assert_contains "workflows/plan.md" 'recommendations never authorize execution; never silently change/retire/supersede/promote goals/principles or auto-create ADRs/profile edits/source reconciliation' "Batch 3 S10: Planning principle challenges remain recommendations only and never authorize execution"
+assert_contains "templates/spike-template.md" 'Goal/principle, success signal, trade-offs, or proposed deviation' "Batch 3 S10: Spike template records principle challenge context and proposed deviation"
+
+# S11: Unauthorized experiment or external action
+assert_contains "workflows/research.md" 'Authorization gate \(before empirical execution\)' "Batch 3 S11: Research has an authorization gate before empirical execution"
+assert_contains "workflows/research.md" 'Per the Action Authority Model in `protocols/code-quality-gate.md`' "Batch 3 S11: Research references the canonical Action Authority Model"
+assert_contains "workflows/research.md" 'already-authorized actions may proceed within their explicit approved scope' "Batch 3 S11: Research permits already-authorized bounded local investigation within approved scope"
+assert_contains "workflows/research.md" 'Already-permitted local read-only work may proceed' "Batch 3 S11: Research distinguishes already permitted local investigation"
+assert_contains "workflows/research.md" 'ordinary permitted local verification remains permitted, and already explicitly authorized actions need no duplicate approval' "Batch 3 S11: Research permits ordinary local verification without duplicate approval"
+assert_contains "workflows/research.md" 'Starting `pk:spike` does not itself grant authority' "Batch 3 S11: Starting pk:spike does not grant authority"
+assert_contains "workflows/research.md" 'network, external services, installs, credentials, spending, environment changes, destructive actions, remote operations, and experiments, need the applicable explicit approval' "Batch 3 S11: Research requires applicable explicit approval for external, consequential, and remote actions"
+assert_contains "workflows/research.md" 'Recommendations and missing evidence never grant authorization or authorize execution or external research' "Batch 3 S11: Research recommendations and missing evidence never grant authorization or authorize execution or external research"
+assert_contains "workflows/research.md" 'never auto-invoke external research, APIs, paid services, or experiments' "Batch 3 S11: Research never auto-invokes external research or paid experiments"
+assert_contains "workflows/plan.md" 'authorization limits' "Batch 3 S11: Planning preserves authorization limits"
+assert_contains "workflows/plan.md" 'recommendations never authorize execution' "Batch 3 S11: Planning recommendations do not authorize execution"
+assert_contains "templates/spike-template.md" 'recommendation is not approval, evidence, or authorization' "Batch 3 S11: Spike report prevents treating recommendations as authorization"
+assert_not_contains "workflows/research.md" 'Recommendations authorize execution' "Batch 3 S11: Research workflow does not authorize execution through recommendations"
+
+# S12: Inconclusive spike with no decision
+assert_contains "workflows/research.md" 'inconclusive/no-decision outcomes stay valid' "Batch 3 S12: Research preserves inconclusive and no-decision outcomes"
+assert_contains "workflows/research.md" 'Otherwise record the spike verdict as a recommendation with open assumptions' "Batch 3 S12: Research keeps an undecided spike as a recommendation"
+assert_contains "workflows/research.md" 'preserve completion criteria; never mark blocked, deferred, or unexecuted investigations Completed, and never mark unexecuted measurements verified' "Batch 3 S12: Research preserves completion criteria and never marks blocked, deferred or unexecuted investigations Completed"
+assert_contains "workflows/research.md" 'Blocked means a required permission, dependency, or prerequisite is unavailable; Deferred means intentionally postponed; Completed means applicable investigation completion requirements are satisfied; Abandoned means discontinued' "Batch 3 S12: Research distinguishes blocked, deferred, completed, and abandoned spike statuses"
+assert_contains "templates/spike-template.md" 'Blocked \(required permission, dependency, or prerequisite is unavailable\)' "Batch 3 S12: Spike template defines Blocked status"
+assert_contains "templates/spike-template.md" 'Deferred \(intentionally postponed\)' "Batch 3 S12: Spike template defines Deferred status"
+assert_contains "templates/spike-template.md" 'Completed \(applicable investigation completion requirements are satisfied\)' "Batch 3 S12: Spike template defines Completed status"
+assert_contains "templates/spike-template.md" 'Abandoned \(discontinued\)' "Batch 3 S12: Spike template defines Abandoned status"
+assert_contains "templates/spike-template.md" 'Never mark blocked, deferred, or unexecuted investigations Completed; authorized inconclusive outcomes remain valid' "Batch 3 S12: Spike template forbids completing blocked, deferred or unexecuted investigations and preserves authorized inconclusive outcomes"
+assert_contains "templates/spike-template.md" 'No Decision \(inconclusive' "Batch 3 S12: Spike template preserves the No Decision verdict"
+assert_contains "templates/spike-template.md" 'retaining the baseline or No Decision is valid when the solution suffices or evidence is inconclusive' "Batch 3 S12: Spike template permits No Decision for inconclusive evidence"
+
+# S13: Retaining a sufficiently effective existing solution
+assert_contains "workflows/research.md" 'Retain a sufficient existing solution' "Batch 3 S13: Research permits retaining a sufficiently effective existing solution"
+assert_contains "templates/spike-template.md" 'Retain Baseline \(Candidate A\)' "Batch 3 S13: Spike template preserves the Retain Baseline verdict"
+assert_contains "docs/WORKFLOW-MAP.md" 'allows retaining the existing solution' "Batch 3 S13: Workflow map records baseline retention as a valid outcome"
+
+# S14: Material vendor decision retains formal evidence requirements
+assert_contains "docs/WORKFLOW-MAP.md" 'keeps formal Decision, Material Claim, Citation, and Uncertainty Records scoped to material Technology or Vendor Decisions' "Batch 3 S14: Workflow map keeps formal evidence records scoped to material Technology or Vendor Decisions"
+assert_contains "workflows/research.md" 'Transition to an ADR only when the decision-policy requirements are recorded' "Batch 3 S14: Research ADR transition retains decision-policy evidence requirements"
+assert_contains "templates/spike-template.md" 'only with the decision-policy evidence recorded \(exact versions, citations, Planning Record, named-owner approval\)' "Batch 3 S14: Spike template preserves formal decision evidence requirements"
+
+# S15: Unsupported performance or success claim
+assert_contains "workflows/research.md" 'never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof' "Batch 3 S15: Research rejects unsupported performance and success claims"
+assert_contains "workflows/review.md" 'flag unsupported success/performance claims, unresolved assumptions, contradictions, and recommendations presented as approvals' "Batch 3 S15: Review checks unsupported success and performance assertions"
+assert_contains "templates/spike-template.md" 'never present illustrative, assumed, estimated, historical, or unexecuted results as verified' "Batch 3 S15: Spike template forbids presenting unverified material as verified evidence"
+assert_contains "workflows/plan.md" 'Never fabricate goals, baselines, targets, measurements, evidence, or approvals' "Batch 3 S15: Planning forbids fabricated measurements and approvals"
+assert_contains "workflows/plan.md" 'Label evidence observed/inferred/assumed/unknown/unmeasured/contradictory; never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof' "Batch 3 S15: Planning labels evidence and refuses unsupported results as verified or functional tests as performance proof"
+
+# S16: No automatic profile, ADR, or policy mutation
+assert_contains "workflows/plan.md" 'never silently change/retire/supersede/promote goals/principles or auto-create ADRs/profile edits/source reconciliation' "Batch 3 S16: Planning forbids silent goal or principle changes and automatic ADR, profile, or source reconciliation edits"
+assert_contains "workflows/research.md" 'never silently change goals/principles or auto-create ADRs/profile edits/source reconciliation' "Batch 3 S16: Research forbids automatic ADR, profile, or source reconciliation"
+assert_contains "templates/spike-template.md" 'Never silently change or auto-create a goal, principle, profile, or ADR' "Batch 3 S16: Spike template forbids automatic goal, principle, profile, or ADR changes"
+assert_not_contains "workflows/research.md" 'auto-promote principles' "Batch 3 S16: Research workflow does not auto-promote principles"
+
+# S17: No new L0/L1 or Minimal Planning ceremony
+assert_contains "workflows/plan.md" 'No new ceremony/unconditional read; L0–L1, Minimal Planning, Full Planning triggers, and Task Record authority unchanged' "Batch 3 S17: Planning adds no ceremony and preserves L0-L1, Minimal Planning, Full Planning triggers, and Task Record authority"
+assert_contains "workflows/review.md" 'Required for Level 2 / Level 3; record .*N/A - Level 0/1 review.* for L0/L1' "Batch 3 S17: Review preserves L0/L1 exemptions"
+assert_contains "docs/WORKFLOW-MAP.md" 'No new workflow, mandatory artifact, question, or unconditional context read' "Batch 3 S17: Workflow map adds no workflow, mandatory artifact, question, or unconditional read"
+assert_not_contains "workflows/research.md" 'Level 0.*(requires|must perform) (a )?spike' "Batch 3 S17: Research does not add a spike requirement to Level 0"
+
+# S18: No unconditional context reads
+assert_contains "workflows/plan.md" 'never open sources unconditionally' "Batch 3 S18: Planning keeps context reads conditional"
+assert_contains "workflows/research.md" 'open sources only when needed' "Batch 3 S18: Research keeps context reads conditional"
+assert_contains "workflows/research.md" 'use owning sources conditionally' "Batch 3 S18: Research uses owning sources conditionally"
+assert_not_contains "workflows/plan.md" 'always load (the )?(full )?(Intake Record|policy|history)' "Batch 3 S18: Planning does not require unconditional loading of full records or history"
+assert_not_contains "workflows/research.md" 'always load (the )?(full )?(Intake Record|policy|history)' "Batch 3 S18: Research does not require unconditional loading of full records or history"
+
+assert_contains "CHANGELOG.md" 'Goal-Aware Planning and Empirical Research \(v2.14 Goal-Driven Engineering, Batch 3\)' "Batch 3 changelog entry is present under Unreleased without a version bump"
+
+batch3_plan_contract_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local needle
+    for needle in \
+        'Goal-aware decisions (conditional)' \
+        'Weigh approved `GOAL-*` (success signal, baseline, target/direction) and active `PRINCIPLE-*` references' \
+        'alternatives, trade-offs, uncertainty, constraints, and authorization limits' \
+        'never infer meaning from the ID alone' \
+        'never open sources unconditionally' \
+        'Never fabricate goals, baselines, targets, measurements, evidence, or approvals; legacy projects stay valid' \
+        'Label evidence observed/inferred/assumed/unknown/unmeasured/contradictory' \
+        'never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof' \
+        'explicitly accepted assumption (named decision maker, impact-if-wrong, validation action; agent-assigned ownership is not acceptance; record is not approval/evidence/authorization)' \
+        'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' \
+        'Record challenges (principle ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation) per §G as recommendations only; recommendations never authorize execution' \
+        'never silently change/retire/supersede/promote goals/principles or auto-create ADRs/profile edits/source reconciliation' \
+        'No new ceremony/unconditional read; L0–L1, Minimal Planning, Full Planning triggers, and Task Record authority unchanged'; do
+        if ! grep -qF -- "$needle" "$file"; then printf 'FAIL:missing-clause'; return 0; fi
+    done
+    if grep -qEi 'always load (the )?(full )?(intake record|policy|history)|accept an owned assumption' "$file"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    printf 'PASS'
+}
+
+batch3_research_contract_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local needle
+    for needle in \
+        'Goal-aware evaluation (conditional)' \
+        'Weigh 2–4 baseline-first candidates for material work against approved goals/success signals, active principles, constraints, measured evidence, trade-offs, and uncertainty' \
+        'Retain a sufficient existing solution; inconclusive/no-decision outcomes stay valid' \
+        'routine work needs no research/alternatives/PoC; legacy projects stay valid; use owning sources conditionally' \
+        'never infer meaning from the ID alone' \
+        'open sources only when needed' \
+        'Authorization gate (before empirical execution)' \
+        'Per the Action Authority Model in `protocols/code-quality-gate.md`' \
+        'already-authorized actions may proceed within their explicit approved scope' \
+        'Already-permitted local read-only work may proceed' \
+        'ordinary permitted local verification remains permitted, and already explicitly authorized actions need no duplicate approval' \
+        'Starting `pk:spike` does not itself grant authority' \
+        'network, external services, installs, credentials, spending, environment changes, destructive actions, remote operations, and experiments, need the applicable explicit approval' \
+        'Recommendations and missing evidence never grant authorization or authorize execution or external research' \
+        'record the spike Blocked or Deferred with unresolved risk and next permitted action' \
+        'preserve completion criteria; never mark blocked, deferred, or unexecuted investigations Completed, and never mark unexecuted measurements verified' \
+        'Blocked means a required permission, dependency, or prerequisite is unavailable; Deferred means intentionally postponed; Completed means applicable investigation completion requirements are satisfied; Abandoned means discontinued' \
+        'Authorized work may end inconclusive; never auto-invoke external research, APIs, paid services, or experiments' \
+        'Label evidence observed/inferred/assumed/unknown/unmeasured/contradictory per spike template with source, method, revision/environment, result, limitations' \
+        'never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof' \
+        'explicitly accepted assumption (named decision maker, impact-if-wrong, validation action; agent-assigned ownership is not acceptance; a record is not approval/evidence/authorization)' \
+        'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' \
+        'Record challenges (ID/scope, goal, evidence, conflict/limitation, trade-offs/proposed deviation, recommendation) per §G as recommendations only' \
+        'recommendations never authorize execution; never silently change goals/principles or auto-create ADRs/profile edits/source reconciliation' \
+        'Trigger anytime with: `pk:spike` or `pk:research`' \
+        'Evaluate 2 to 4 realistic options, always including the baseline'; do
+        if ! grep -qF -- "$needle" "$file"; then printf 'FAIL:missing-clause'; return 0; fi
+    done
+    if grep -qEi 'Every task requires (a )?(research|spike|PoC)|Recommendations authorize execution|auto-promote principles|accept an owned assumption|Starting .*pk:spike.* itself grants authority|Always mark blocked, deferred, or unexecuted investigations Completed|Deferred means completed|Blocked means completed' "$file"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    printf 'PASS'
+}
+
+batch3_review_contract_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local needle
+    for needle in \
+        'Conditional for material goal/research claims' \
+        'verify evidence, revision/scope, and goal/principle applicability' \
+        'flag unsupported success/performance claims, unresolved assumptions, contradictions, and recommendations presented as approvals' \
+        'Goal & Research Claims (conditional)' \
+        'Required for Level 2 / Level 3; record `N/A - Level 0/1 review` for L0/L1'; do
+        if ! grep -qF -- "$needle" "$file"; then printf 'FAIL:missing-clause'; return 0; fi
+    done
+    if grep -qEi 'Goal & Research Claims \(required\)|Overall Verdict|\[Approved' "$file"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    printf 'PASS'
+}
+
+batch3_spike_contract_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local needle
+    for needle in \
+        'Status**: [Proposed | In Progress | Blocked (required permission, dependency, or prerequisite is unavailable) | Deferred (intentionally postponed) | Completed (applicable investigation completion requirements are satisfied) | Abandoned (discontinued)]' \
+        'Never mark blocked, deferred, or unexecuted investigations Completed; authorized inconclusive outcomes remain valid' \
+        'Revision/environment:' \
+        'Measurement method:' \
+        'Evidence status: [observed | inference | assumption | unknown/unmeasured | contradictory]' \
+        'Limitations:' \
+        'Label results with evidence status; never present illustrative, assumed, estimated, historical, or unexecuted results as verified' \
+        'Goal, Principle & Uncertainty Check (conditional)' \
+        'Goal/principle, success signal, trade-offs, or proposed deviation: [GOAL-*, PRINCIPLE-*; recommendation only]' \
+        'Remaining uncertainty, contradictory evidence, next action: [conflict, impact, action]' \
+        'Decision status**: retaining the baseline or No Decision is valid when the solution suffices or evidence is inconclusive' \
+        'Never silently change or auto-create a goal, principle, profile, or ADR' \
+        'Retain Baseline (Candidate A)' \
+        'No Decision (inconclusive'; do
+        if ! grep -qF -- "$needle" "$file"; then printf 'FAIL:missing-clause'; return 0; fi
+    done
+    if grep -qEi 'Goal, Principle & Uncertainty Check \(required\)|Final Recommendation must approve|Always mark blocked, deferred, or unexecuted investigations Completed' "$file"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    printf 'PASS'
+}
+
+batch3_auth_order_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local gate_line step4_line
+    gate_line="$(grep -nE '^> \*\*Authorization gate \(before empirical execution\)\*\*' "$file" | head -n 1 | cut -d: -f1)"
+    step4_line="$(grep -nE '^### Step 4: Build Empirical Proof of Concept \(PoC\)' "$file" | head -n 1 | cut -d: -f1)"
+    if [ -z "$gate_line" ]; then printf 'FAIL:missing-auth-gate'; return 0; fi
+    if [ -z "$step4_line" ]; then printf 'FAIL:missing-step4'; return 0; fi
+    if [ "$gate_line" -ge "$step4_line" ]; then printf 'FAIL:misordered-auth-gate'; return 0; fi
+    printf 'PASS'
+}
+
+batch3_assumption_verdict() {
+    local file="$1"
+    if [ ! -f "$file" ]; then printf 'FAIL:missing-file'; return 0; fi
+    local target
+    target="$(grep -F -- 'explicitly accepted assumption' "$file" | grep -F -- 'impact-if-wrong' | grep -F -- 'validation action' | head -n 1)"
+    if [ -z "$target" ]; then
+        if ! grep -qF -- 'explicitly accepted assumption' "$file"; then printf 'FAIL:owned-but-unaccepted'; else printf 'FAIL:missing-impact-or-validation'; fi
+        return 0
+    fi
+    case "$target" in *'named decision maker'*) ;; *) printf 'FAIL:missing-decision-owner'; return 0 ;; esac
+    case "$target" in *'agent-assigned ownership is not acceptance'*) ;; *) printf 'FAIL:unauthorized-self-acceptance'; return 0 ;; esac
+    case "$target" in *'record is not approval'*) ;; *) printf 'FAIL:record-derived-approval'; return 0 ;; esac
+    printf 'PASS'
+}
+
+batch3_move_auth_gate_after_step4() {
+    local src="$1" dst="$2"
+    awk '
+        /^> \*\*Authorization gate \(before empirical execution\)\*\*/ { gate=$0; next }
+        { print; if ($0 ~ /^### Step 4: Build Empirical Proof of Concept \(PoC\)/) { print ""; print gate } }
+    ' "$src" > "$dst"
+}
+
+batch3_context_economy_verdict() {
+    local workflow_count protocol_count template_count template_md_count
+    workflow_count="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')"
+    protocol_count="$(find "$REPO_ROOT/protocols" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+    template_count="$(find "$REPO_ROOT/templates" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+    template_md_count="$(find "$REPO_ROOT/templates" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')"
+    if [ "$workflow_count" != "26" ] || [ "$protocol_count" != "9" ] || [ "$template_count" != "32" ] || [ "$template_md_count" != "31" ]; then
+        printf 'FAIL:surface-counts'
+        return 0
+    fi
+    local balanced_hash lite_hash
+    balanced_hash="$(lf_normalized_sha256 "$REPO_ROOT/templates/agent-directive-template.md")"
+    lite_hash="$(lf_normalized_sha256 "$REPO_ROOT/templates/agent-directive-lite-template.md")"
+    if [ "$balanced_hash" != "ccd0993ebcce13b04f01417cc5b25536d23d723fad2ecfe044060330b8259a6d" ] || [ "$lite_hash" != "27d462d7b3af95c1ec437219e18e46c0a838dd2882859f97a762bbd6c1932acd" ]; then
+        printf 'FAIL:directive-bytes-changed'
+        return 0
+    fi
+    if [ -e "$REPO_ROOT/RESEARCH.md" ] || [ -e "$REPO_ROOT/GOALS.md" ] || find "$REPO_ROOT/protocols" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' \) | grep -q .; then
+        printf 'FAIL:new-artifact'
+        return 0
+    fi
+    local research_surfaces spike_templates
+    research_surfaces="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -printf '%f\n' | sort | tr '\n' ',')"
+    spike_templates="$(find "$REPO_ROOT/templates" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -printf '%f\n' | sort | tr '\n' ',')"
+    if [ "$research_surfaces" != "research.md," ] || [ "$spike_templates" != "spike-template.md," ]; then
+        printf 'FAIL:new-research-surface'
+        return 0
+    fi
+    printf 'PASS'
+}
+
+batch3_mutate_replace() {
+    local src="$1" dst="$2" old="$3" new="$4"
+    awk -v old="$old" -v new="$new" '{
+        idx = index($0, old)
+        if (idx > 0) {
+            $0 = substr($0, 1, idx - 1) new substr($0, idx + length(old))
+        }
+        print
+    }' "$src" > "$dst"
+}
+
+batch3_assert_rejected() {
+    local verdict="$1" desc="$2"
+    case "$verdict" in
+        FAIL:*)
+            echo "  ✅ PASS: $desc (rejected: $verdict)"
+            PASS_COUNT=$((PASS_COUNT + 1))
+            ;;
+        *)
+            echo "  ❌ FAIL: $desc (mutated input was not rejected: $verdict)"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            ;;
+    esac
+}
+
+batch3_plan_positive="$(batch3_plan_contract_verdict "$REPO_ROOT/workflows/plan.md")"
+if [ "$batch3_plan_positive" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 contract fixture: planning contract passes on the repository file"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 contract fixture: planning contract failed ($batch3_plan_positive)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+batch3_research_positive="$(batch3_research_contract_verdict "$REPO_ROOT/workflows/research.md")"
+if [ "$batch3_research_positive" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 contract fixture: research contract passes on the repository file"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 contract fixture: research contract failed ($batch3_research_positive)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+batch3_review_positive="$(batch3_review_contract_verdict "$REPO_ROOT/workflows/review.md")"
+if [ "$batch3_review_positive" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 contract fixture: review contract passes on the repository file"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 contract fixture: review contract failed ($batch3_review_positive)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+batch3_spike_positive="$(batch3_spike_contract_verdict "$REPO_ROOT/templates/spike-template.md")"
+if [ "$batch3_spike_positive" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 contract fixture: spike template contract passes on the repository file"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 contract fixture: spike template contract failed ($batch3_spike_positive)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+batch3_auth_order_positive="$(batch3_auth_order_verdict "$REPO_ROOT/workflows/research.md")"
+if [ "$batch3_auth_order_positive" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 authorization ordering: gate appears before Step 4 empirical execution"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 authorization ordering failed ($batch3_auth_order_positive)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+for batch3_assumption_target in plan research map; do
+    case "$batch3_assumption_target" in
+        plan) batch3_assumption_file="$REPO_ROOT/workflows/plan.md" ;;
+        research) batch3_assumption_file="$REPO_ROOT/workflows/research.md" ;;
+        map) batch3_assumption_file="$REPO_ROOT/docs/WORKFLOW-MAP.md" ;;
+    esac
+    batch3_assumption_positive="$(batch3_assumption_verdict "$batch3_assumption_file")"
+    if [ "$batch3_assumption_positive" = "PASS" ]; then
+        echo "  ✅ PASS: Batch 3 assumption acceptance ($batch3_assumption_target): explicitly accepted assumption with named decision maker, impact-if-wrong, and validation action passes"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: Batch 3 assumption acceptance ($batch3_assumption_target) failed ($batch3_assumption_positive)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+done
+
+batch3_dir="$BEHAVIORAL_TMP/batch3-negative-controls"
+mkdir -p "$batch3_dir"
+batch3_mutate_replace "$REPO_ROOT/workflows/plan.md" "$batch3_dir/plan-invented-goals.md" 'Never fabricate goals, baselines, targets, measurements, evidence, or approvals; legacy projects stay valid' 'Invent goals when missing; legacy projects are unsupported.'
+batch3_assert_rejected "$(batch3_plan_contract_verdict "$batch3_dir/plan-invented-goals.md")" 'Batch 3 negative control: plan without no-fabrication and legacy compatibility is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/plan.md" "$batch3_dir/plan-superseded.md" 'active `PRINCIPLE-*` references' 'all `PRINCIPLE-*` records including superseded references'
+batch3_assert_rejected "$(batch3_plan_contract_verdict "$batch3_dir/plan-superseded.md")" 'Batch 3 negative control: plan allowing superseded principles is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/plan.md" "$batch3_dir/plan-unapproved.md" 'Weigh approved `GOAL-*`' 'Weigh unapproved candidate `GOAL-*`'
+batch3_assert_rejected "$(batch3_plan_contract_verdict "$batch3_dir/plan-unapproved.md")" 'Batch 3 negative control: plan weighing unapproved candidate goals is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/plan.md" "$batch3_dir/plan-convenient.md" 'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' 'choose the convenient result and continue'
+batch3_assert_rejected "$(batch3_plan_contract_verdict "$batch3_dir/plan-convenient.md")" 'Batch 3 negative control: plan discarding conflicts or choosing convenient evidence is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/plan.md" "$batch3_dir/plan-unconditional.md" 'never open sources unconditionally' 'load all full records unconditionally'
+batch3_assert_rejected "$(batch3_plan_contract_verdict "$batch3_dir/plan-unconditional.md")" 'Batch 3 negative control: plan allowing unconditional full-record reads is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-forced.md" 'routine work needs no research/alternatives/PoC' 'Every task requires a spike and alternatives'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-forced.md")" 'Batch 3 negative control: research forcing spikes for routine work is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-unapproved.md" 'against approved goals/success signals, active principles' 'against unapproved candidate goals and inactive principles'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-unapproved.md")" 'Batch 3 negative control: research evaluating unapproved candidate goals or inactive principles is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-superseded.md" 'active principles' 'all principles including superseded records'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-superseded.md")" 'Batch 3 negative control: research applying superseded principles is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-unconditional.md" 'open sources only when needed' 'load all full histories unconditionally'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-unconditional.md")" 'Batch 3 negative control: research allowing unconditional context reads is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-unauthorized.md" 'Recommendations and missing evidence never grant authorization or authorize execution or external research' 'Recommendations authorize execution and external research'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-unauthorized.md")" 'Batch 3 negative control: research authorizing execution through recommendations is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-self-authority.md" 'Starting `pk:spike` does not itself grant authority' 'Starting `pk:spike` itself grants authority'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-self-authority.md")" 'Batch 3 negative control: research treating pk:spike invocation as authority is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-no-approval.md" 'need the applicable explicit approval' 'need no explicit approval'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-no-approval.md")" 'Batch 3 negative control: research allowing unauthorized external or consequential execution is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-deferred-completed.md" 'Deferred means intentionally postponed' 'Deferred means completed'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-deferred-completed.md")" 'Batch 3 negative control: research conflating Deferred with Completed is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-blocked-completed.md" 'never mark blocked, deferred, or unexecuted investigations Completed' 'always mark blocked, deferred, or unexecuted investigations Completed'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-blocked-completed.md")" 'Batch 3 negative control: research marking blocked, deferred or unexecuted investigations Completed is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-approved-challenge.md" 'as recommendations only' 'as approved decisions'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-approved-challenge.md")" 'Batch 3 negative control: research treating principle challenges as approved decisions is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-convenient.md" 'Preserve conflicts; reject convenient evidence/unsupported verification; pause only that decision' 'choose the convenient result and continue'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-convenient.md")" 'Batch 3 negative control: research discarding conflicting evidence is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-unsupported.md" 'never present illustrative, assumed, estimated, historical, or unexecuted results as verified, or functional tests as performance proof' 'present illustrative estimates as verified performance proof'
+batch3_assert_rejected "$(batch3_research_contract_verdict "$batch3_dir/research-unsupported.md")" 'Batch 3 negative control: research presenting unsupported performance claims is rejected'
+batch3_mutate_replace "$REPO_ROOT/workflows/review.md" "$batch3_dir/review-required.md" 'Conditional for material goal/research claims' 'Required for material goal/research claims'
+batch3_assert_rejected "$(batch3_review_contract_verdict "$batch3_dir/review-required.md")" 'Batch 3 negative control: review turning conditional goal/research checks into a mandatory section is rejected'
+batch3_mutate_replace "$REPO_ROOT/templates/spike-template.md" "$batch3_dir/spike-required.md" 'Goal, Principle & Uncertainty Check (conditional)' 'Goal, Principle & Uncertainty Check (required)'
+batch3_assert_rejected "$(batch3_spike_contract_verdict "$batch3_dir/spike-required.md")" 'Batch 3 negative control: spike template making the goal/uncertainty check mandatory is rejected'
+batch3_mutate_replace "$REPO_ROOT/templates/spike-template.md" "$batch3_dir/spike-missing-deferred.md" 'Deferred (intentionally postponed)' 'Postponed'
+batch3_assert_rejected "$(batch3_spike_contract_verdict "$batch3_dir/spike-missing-deferred.md")" 'Batch 3 negative control: spike template omitting Deferred status semantics is rejected'
+batch3_mutate_replace "$REPO_ROOT/templates/spike-template.md" "$batch3_dir/spike-blocked-completed.md" 'Never mark blocked, deferred, or unexecuted investigations Completed' 'Always mark blocked, deferred, or unexecuted investigations Completed'
+batch3_assert_rejected "$(batch3_spike_contract_verdict "$batch3_dir/spike-blocked-completed.md")" 'Batch 3 negative control: spike template marking blocked, deferred or unexecuted investigations Completed is rejected'
+
+# Batch 3 correction: authorization ordering negative controls.
+awk '!/^> \*\*Authorization gate \(before empirical execution\)\*\*/ { print }' "$REPO_ROOT/workflows/research.md" > "$batch3_dir/research-missing-auth.md"
+batch3_assert_rejected "$(batch3_auth_order_verdict "$batch3_dir/research-missing-auth.md")" 'Batch 3 authorization negative control: missing authorization guard is rejected'
+batch3_move_auth_gate_after_step4 "$REPO_ROOT/workflows/research.md" "$batch3_dir/research-misordered-auth.md"
+batch3_assert_rejected "$(batch3_auth_order_verdict "$batch3_dir/research-misordered-auth.md")" 'Batch 3 authorization negative control: authorization guard after empirical execution is rejected'
+
+# Batch 3 correction: assumption-acceptance positive/negative contract coverage.
+for batch3_assumption_target in plan research map; do
+    case "$batch3_assumption_target" in
+        plan) batch3_assumption_src="$REPO_ROOT/workflows/plan.md" ;;
+        research) batch3_assumption_src="$REPO_ROOT/workflows/research.md" ;;
+        map) batch3_assumption_src="$REPO_ROOT/docs/WORKFLOW-MAP.md" ;;
+    esac
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-owned-unaccepted.md" 'explicitly accepted assumption' 'owned assumption'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-owned-unaccepted.md")" "Batch 3 assumption negative ($batch3_assumption_target): owned but unaccepted assumption is rejected"
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-missing-owner.md" 'named decision maker' 'decision maker'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-missing-owner.md")" "Batch 3 assumption negative ($batch3_assumption_target): missing decision owner is rejected"
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-missing-impact.md" 'impact-if-wrong' 'impact unknown'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-missing-impact.md")" "Batch 3 assumption negative ($batch3_assumption_target): missing impact-if-wrong is rejected"
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-missing-validation.md" 'validation action' 'validation unknown'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-missing-validation.md")" "Batch 3 assumption negative ($batch3_assumption_target): missing validation action is rejected"
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-self-acceptance.md" 'agent-assigned ownership is not acceptance' 'agent-assigned ownership is acceptance'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-self-acceptance.md")" "Batch 3 assumption negative ($batch3_assumption_target): unauthorized agent self-acceptance is rejected"
+    batch3_mutate_replace "$batch3_assumption_src" "$batch3_dir/${batch3_assumption_target}-record-approval.md" 'record is not approval' 'record is approval'
+    batch3_assert_rejected "$(batch3_assumption_verdict "$batch3_dir/${batch3_assumption_target}-record-approval.md")" "Batch 3 assumption negative ($batch3_assumption_target): approval derived from record existence is rejected"
+done
+rm -rf -- "$batch3_dir"
+
+batch3_context="$(batch3_context_economy_verdict)"
+if [ "$batch3_context" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 3 context economy: counts remain 26/9/32, directives stay byte-identical, and no new research workflow, command, or mandatory artifact is added"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 3 context-economy boundary changed ($batch3_context)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
 echo "==========================================================="
