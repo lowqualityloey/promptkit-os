@@ -2733,6 +2733,89 @@ grep -q '^tracking: local$' "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 
 cp "$principle_crlf_root/PROMPTKIT.md" "$TEST_ROOT/principle_crlf_after1.md"
 HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_crlf_root" >/dev/null
 cmp -s "$TEST_ROOT/principle_crlf_after1.md" "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 43: normalized CRLF profile is not stable on second rerun" >&2; exit 1; }
+# v2.14 Batch 4: synthetic existing-project adoption fixture. An existing project
+# keeps a legacy profile without §8/§9 and user-owned content; authorized profile
+# edits add only the compact projections, and installer updates neither reinstall,
+# auto-migrate, nor rewrite project files or user-owned sections.
+adoption_root="$TEST_ROOT/adoption_existing_root"
+mkdir -p "$adoption_root/docs"
+printf '%s\n' '# Synthetic Existing Project' 'Existing user-owned README content.' > "$adoption_root/README.md"
+printf '%s\n' '# Existing notes' 'User-owned project note.' > "$adoption_root/docs/NOTES.md"
+cp "$adoption_root/README.md" "$TEST_ROOT/adoption_readme_before.md"
+cp "$adoption_root/docs/NOTES.md" "$TEST_ROOT/adoption_notes_before.md"
+profile_insert_before_footer "$principle_legacy_root/PROMPTKIT.md" "$TEST_ROOT/adoption_legacy_seed.md" $'---\n\n## 10. Project Notes\n\nUser-authored existing-project note with words GOAL-user-999 and PRINCIPLE-user-999 that must stay outside sections 8 and 9.'
+adoption_profile="$adoption_root/PROMPTKIT.md"
+adoption_user_text='User-authored existing-project note with words GOAL-user-999 and PRINCIPLE-user-999'
+adoption_assert_project_files_unchanged() {
+    cmp -s "$TEST_ROOT/adoption_readme_before.md" "$adoption_root/README.md" || { echo "Test 43 adoption: existing project README changed" >&2; exit 1; }
+    cmp -s "$TEST_ROOT/adoption_notes_before.md" "$adoption_root/docs/NOTES.md" || { echo "Test 43 adoption: existing project notes changed" >&2; exit 1; }
+}
+adoption_assert_footer_preserved() {
+    grep -qE '^profile:[[:space:]]' "$adoption_profile" || { echo "Test 43 adoption: profile metadata footer lost" >&2; exit 1; }
+    grep -qE '^tracking:[[:space:]]' "$adoption_profile" || { echo "Test 43 adoption: tracking metadata footer lost" >&2; exit 1; }
+    cmp -s "$TEST_ROOT/adoption_footer_before.txt" <(grep -E '^(profile|tracking):[[:space:]]' "$adoption_profile") || { echo "Test 43 adoption: profile/tracking footer changed" >&2; exit 1; }
+}
+cp "$TEST_ROOT/adoption_legacy_seed.md" "$adoption_profile"
+cp "$adoption_profile" "$TEST_ROOT/adoption_legacy_before.md"
+grep -E '^(profile|tracking):[[:space:]]' "$adoption_profile" > "$TEST_ROOT/adoption_footer_before.txt"
+[ -z "$(profile_section_slice "$adoption_profile" "$PRINCIPLE_H8")" ] || { echo "Test 43 adoption: legacy fixture unexpectedly has section 8" >&2; exit 1; }
+[ -z "$(profile_section_slice "$adoption_profile" "$PRINCIPLE_H9")" ] || { echo "Test 43 adoption: legacy fixture unexpectedly has section 9" >&2; exit 1; }
+profile_section_has "$adoption_profile" "## 10. Project Notes" "$adoption_user_text" || { echo "Test 43 adoption: legacy user-owned note missing from section 10" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" 'GOAL-user-999' && { echo "Test 43 adoption: misplaced/unrelated GOAL text counted in section 8" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" 'PRINCIPLE-user-999' && { echo "Test 43 adoption: misplaced/unrelated PRINCIPLE text counted in section 9" >&2; exit 1; }
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$adoption_root" >/dev/null
+cmp -s "$TEST_ROOT/adoption_legacy_before.md" "$adoption_profile" || { echo "Test 43 adoption: legacy profile changed during installer update" >&2; exit 1; }
+adoption_assert_footer_preserved
+adoption_assert_project_files_unchanged
+[ -z "$(profile_section_slice "$adoption_profile" "$PRINCIPLE_H8")" ] || { echo "Test 43 adoption: installer auto-added section 8 to legacy profile" >&2; exit 1; }
+[ -z "$(profile_section_slice "$adoption_profile" "$PRINCIPLE_H9")" ] || { echo "Test 43 adoption: installer auto-added section 9 to legacy profile" >&2; exit 1; }
+profile_section_has "$adoption_profile" "## 10. Project Notes" "$adoption_user_text" || { echo "Test 43 adoption: user-owned legacy note lost" >&2; exit 1; }
+# Authorized partial edit 1: add only the compact §8 projection before §10.
+awk -v block=$'## 8. Project Goals & Subsystem Objectives (Optional)\n\n- GOAL-adopt-001 | Scope: project | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): recurring reports reduced\n' '/^## 10\. Project Notes$/ && !done { printf "%s\n", block; done = 1 } { print }' "$adoption_profile" > "$TEST_ROOT/adoption_h8.md"
+cp "$TEST_ROOT/adoption_h8.md" "$adoption_profile"
+cp "$adoption_profile" "$TEST_ROOT/adoption_h8_before.md"
+[ "$(profile_section_occurrences "$adoption_profile" "$PRINCIPLE_H8" '- GOAL-adopt-001 |')" -eq 1 ] || { echo "Test 43 adoption: approved section 8 entry missing or misplaced" >&2; exit 1; }
+[ -z "$(profile_section_slice "$adoption_profile" "$PRINCIPLE_H9")" ] || { echo "Test 43 adoption: unauthorized section 9 appeared after partial edit" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" 'PRINCIPLE-adopt-001' && { echo "Test 43 adoption: principle entry misplaced into section 8" >&2; exit 1; }
+profile_section_has "$adoption_profile" "## 10. Project Notes" "$adoption_user_text" || { echo "Test 43 adoption: user-owned note missing from section 10 after partial edit" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" 'GOAL-user-999' && { echo "Test 43 adoption: unrelated GOAL text counted in section 8 after partial edit" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" 'GOAL-user-999' && { echo "Test 43 adoption: unrelated GOAL text counted in section 9 after partial edit" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" '## 9. Engineering Decision Principles' && { echo "Test 43 adoption: section 9 heading leaked into section 8" >&2; exit 1; }
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$adoption_root" >/dev/null
+cmp -s "$TEST_ROOT/adoption_h8_before.md" "$adoption_profile" || { echo "Test 43 adoption: authorized section 8 profile changed during installer update" >&2; exit 1; }
+adoption_assert_footer_preserved
+adoption_assert_project_files_unchanged
+# Authorized partial edit 2: add only the compact §9 projection before §10.
+awk -v block=$'## 9. Engineering Decision Principles (Optional)\n\n- PRINCIPLE-adopt-001 | Scope: project | Source: DECISION-adopt-001 | Statement (optional): extend existing features before automation\n' '/^## 10\. Project Notes$/ && !done { printf "%s\n", block; done = 1 } { print }' "$adoption_profile" > "$TEST_ROOT/adoption_h9.md"
+cp "$TEST_ROOT/adoption_h9.md" "$adoption_profile"
+profile_section_slice "$adoption_profile" "$PRINCIPLE_H8" > "$TEST_ROOT/adoption_h8_slice_before.md"
+profile_section_slice "$adoption_profile" "$PRINCIPLE_H9" > "$TEST_ROOT/adoption_h9_slice_before.md"
+cp "$adoption_profile" "$TEST_ROOT/adoption_h9_before.md"
+[ "$(profile_section_occurrences "$adoption_profile" "$PRINCIPLE_H8" '- GOAL-adopt-001 |')" -eq 1 ] || { echo "Test 43 adoption: section 8 entry lost or duplicated after authorized section 9 edit" >&2; exit 1; }
+[ "$(profile_section_occurrences "$adoption_profile" "$PRINCIPLE_H9" '- PRINCIPLE-adopt-001 |')" -eq 1 ] || { echo "Test 43 adoption: authorized section 9 entry missing or duplicated" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" 'PRINCIPLE-adopt-001' && { echo "Test 43 adoption: principle entry leaked into section 8" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" 'GOAL-adopt-001' && { echo "Test 43 adoption: goal entry leaked into section 9" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H8" 'GOAL-user-999' && { echo "Test 43 adoption: unrelated GOAL text counted in section 8 after adoption" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" 'PRINCIPLE-user-999' && { echo "Test 43 adoption: unrelated PRINCIPLE text counted in section 9 after adoption" >&2; exit 1; }
+profile_section_has "$adoption_profile" "## 10. Project Notes" "$adoption_user_text" || { echo "Test 43 adoption: user-owned note missing from subsequent section 10 after authorized adoption" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" '## 10. Project Notes' && { echo "Test 43 adoption: section 9 slice includes subsequent section 10" >&2; exit 1; }
+profile_section_has "$adoption_profile" "$PRINCIPLE_H9" 'profile: balanced' && { echo "Test 43 adoption: section 9 slice includes metadata footer" >&2; exit 1; }
+adoption_h8_line="$(grep -nF '## 8. Project Goals' "$adoption_profile" | head -n1 | cut -d: -f1)"
+adoption_h9_line="$(grep -nF '## 9. Engineering Decision Principles' "$adoption_profile" | head -n1 | cut -d: -f1)"
+adoption_h10_line="$(grep -nF '## 10. Project Notes' "$adoption_profile" | head -n1 | cut -d: -f1)"
+adoption_profile_line="$(grep -nE '^profile:[[:space:]]' "$adoption_profile" | head -n1 | cut -d: -f1)"
+adoption_tracking_line="$(grep -nE '^tracking:[[:space:]]' "$adoption_profile" | head -n1 | cut -d: -f1)"
+[ -n "$adoption_h8_line" ] && [ -n "$adoption_h9_line" ] && [ -n "$adoption_h10_line" ] && [ -n "$adoption_profile_line" ] && [ -n "$adoption_tracking_line" ] && [ "$adoption_h8_line" -lt "$adoption_h9_line" ] && [ "$adoption_h9_line" -lt "$adoption_h10_line" ] && [ "$adoption_h10_line" -lt "$adoption_profile_line" ] && [ "$adoption_profile_line" -lt "$adoption_tracking_line" ] || { echo "Test 43 adoption: section and footer order changed" >&2; exit 1; }
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$adoption_root" >/dev/null
+cmp -s "$TEST_ROOT/adoption_h9_before.md" "$adoption_profile" || { echo "Test 43 adoption: authorized adopted profile changed during installer update" >&2; exit 1; }
+profile_section_slice "$adoption_profile" "$PRINCIPLE_H8" > "$TEST_ROOT/adoption_h8_slice_after.md"
+profile_section_slice "$adoption_profile" "$PRINCIPLE_H9" > "$TEST_ROOT/adoption_h9_slice_after.md"
+cmp -s "$TEST_ROOT/adoption_h8_slice_before.md" "$TEST_ROOT/adoption_h8_slice_after.md" || { echo "Test 43 adoption: section 8 bytes changed during installer update" >&2; exit 1; }
+cmp -s "$TEST_ROOT/adoption_h9_slice_before.md" "$TEST_ROOT/adoption_h9_slice_after.md" || { echo "Test 43 adoption: section 9 bytes changed during installer update" >&2; exit 1; }
+adoption_assert_footer_preserved
+adoption_assert_project_files_unchanged
+echo "Synthetic existing-project adoption fixture: legacy profile without §8/§9, user-owned content, project files, section-aware §8/§9 placement, subsequent §10 and footer order, and authorized partial §8 then §9 edits preserved without reinstall or automatic migration"
+
 echo "Section-aware goal/principle projection guard: init.sh fresh/empty/legacy/section8-only/section9-only/both/section10/footer/EOF/LF/CRLF profiles ok (CRLF metadata normalization disclosed)"
 
 echo "init.sh non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical --help/-h with the full option list and option-token parity against init.ps1's Show-InitHelp, CRLF/LF compatibility, duplicate/malformed/reversed markers, literal $, awk failure, UTF-8, directory targets, file permissions, byte-idempotency, kit-reference path-bounding (sibling prefix, root equality), GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert (courier, partial-copy, direct-clone, submodule, standalone, opt-out, incomplete), manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, the PowerShell twin pinned by shape), directive-block strip mode (complete-block removal preserving custom prose, CRLF and no-final-newline EOF state, whitespace-only host files deleted, --dry-run writing nothing, malformed and reversed markers refused before any write, door-matched .promptkit/ removal hints, user-owned PROMPTKIT.md and docs/STATE.md untouched, canonical protected-path aliases (./PROMPTKIT.md, docs/./STATE.md, docs//STATE.md, and an in-repo symlink to PROMPTKIT.md) refused without mutation, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, one inode reachable under two candidate names planned and stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= while an explicit value still overrides it, and the init.ps1 twin compared byte for byte whenever pwsh is available) tests passed."

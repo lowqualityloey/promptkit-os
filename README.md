@@ -43,6 +43,8 @@ The checkout endpoint is returning 500 errors
 
 PromptKit routes it to the right ceremony level and workflow (`pk:route`). For a fresh project, run `pk:onboard` once (Balanced profile) and verify any install anytime with `pk:doctor` — read-only by default; its sole opt-in write is `--fix`, which re-emits a missing managed host directive block and never upgrades or repairs anything else.
 
+**Optional goals and engineering principles (v2.14):** Approved `GOAL-*` and active `PRINCIPLE-*` entries are optional guidance for material decisions; no interview, reinstall, profile migration, approval, promotion, or profile edit happens automatically, and rejected candidates stay out of active guidance. Balanced provides the full guided workflow experience; Turbo remains experimental behind its existing `--experimental` and authorization requirements, including human Level 3 approval; Lite advertises only its six utility triggers (`pk:route`, `pk:debug`, `pk:commit`, `pk:checkpoint`, `pk:sync`, `pk:profile`), not all 26 workflow files. See [Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption) for ready-to-copy read-only inspection, approval/rejection, selective recording, and planning/research/review prompts, plus fresh, existing, and legacy-profile guidance.
+
 ### The five-command loop
 
 Once installed, most solo work runs on five commands:
@@ -141,10 +143,10 @@ For authoritative Level 0–3 classification, escalation, downgrade, and Task Re
 
 The core instruction layer stays small; workflows, stack playbooks, and boundary recipes load only when triggered:
 
-- **Balanced** profile: ~2,403 tok static footprint (~93% static saving vs. ~33.2k current core-subset baseline; 2,500 tok budget cap)
-- **Lite** profile: ~1,445 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
+- **Balanced** profile: ~2,405 tok static footprint (~93% static saving vs. ~33.3k current core-subset baseline; 2,500 tok budget cap)
+- **Lite** profile: ~1,447 tok static footprint (~96% static saving vs. the current baseline; 1,500 tok budget cap)
 
-These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,403 proxy vs 2,446 `cl100k_base`; Lite 1,445 vs 1,498, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
+These figures use the `bytes/4` proxy (`measure-tokens.sh`), whose cap is set below the real tokenizer cap so both directives clear both conventions (Balanced 2,405 proxy vs 2,450 `cl100k_base` / 2,443 `o200k_base`; Lite 1,447 proxy vs 1,498 `cl100k_base` / 1,497 `o200k_base`, against 2,500/1,500 caps — see [`docs/BENCHMARKS.md` §9](./docs/BENCHMARKS.md) and [`docs/BENCHMARK-METHODOLOGY.md`](./docs/BENCHMARK-METHODOLOGY.md)).
 
 PromptKit couples JIT loading with the **Context Economy Protocol** ([`protocols/context-economy.md`](./protocols/context-economy.md)), governing **Minimum Sufficient Context** and adaptive **Z0–Z4 context zoom** (decoupled from L0–L3 risk ceremony). These are advisory agent instructions: CI asserts that the invariant text is present and that the directive token budgets hold, but PromptKit does not enforce this protocol at runtime.
 
@@ -220,7 +222,7 @@ The pre-fix v2.9.1 re-captures remain under dated `docs/internal/host-conformanc
 | **[docs/ENFORCEMENT.md](./docs/ENFORCEMENT.md)** | I want to know what is actually enforced, and where |
 | **[docs/stacks/](./docs/stacks/)** | I want JIT stack playbooks (25 — Web, DB, Cloud, Mobile, Systems, CLI) |
 | **[docs/recipes/](./docs/recipes/)** | I want reusable boundary contracts (12 — Auth, Forms, Webhooks, Env, Testing, State, Realtime, LLM, Supply Chain + 3 pk:auto utilities) |
-| **[docs/ADOPTION-GUIDE.md](./docs/ADOPTION-GUIDE.md)** | I want to add it to an existing project gradually |
+| **[docs/ADOPTION-GUIDE.md](./docs/ADOPTION-GUIDE.md)** | I want to add it to an existing project gradually (includes optional goals/principles first-use prompts) |
 | **[docs/MAXIMS.md](./docs/MAXIMS.md)** | I want the quotable invariants — 9 one-line maxims with canonical links |
 | **[CHANGELOG.md](./CHANGELOG.md)** | I want what changed, release by release |
 | **[SECURITY.md](./SECURITY.md)** | I want to report a vulnerability or understand the supply-chain model |

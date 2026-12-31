@@ -2877,6 +2877,156 @@ try {
     if ($principleCrlfRerun.ExitCode -ne 0) { throw "Failed Test 43: normalized CRLF rerun failed: $($principleCrlfRerun.Output)" }
     $principleCrlfAfterRerunBytes = [System.IO.File]::ReadAllBytes($principleCrlfPath)
     if ([Convert]::ToBase64String($principleCrlfBeforeRerunBytes) -cne [Convert]::ToBase64String($principleCrlfAfterRerunBytes)) { throw "Failed Test 43: normalized CRLF profile is not stable on second rerun" }
+    # v2.14 Batch 4: synthetic existing-project adoption fixture. An existing project
+    # keeps a legacy profile without §8/§9 and user-owned content; authorized profile
+    # edits add only the compact projections, and installer updates neither reinstall,
+    # auto-migrate, nor rewrite project files or user-owned sections.
+    function Add-AdoptionSectionBeforeProjectNotes {
+        param([string[]]$Lines, [string[]]$BlockLines)
+        $out = [System.Collections.Generic.List[string]]::new()
+        $inserted = $false
+        foreach ($line in $Lines) {
+            if (-not $inserted -and $line -match '^## 10\. Project Notes$') {
+                foreach ($blockLine in $BlockLines) { $out.Add($blockLine) }
+                $out.Add('')
+                $inserted = $true
+            }
+            $out.Add($line)
+        }
+        if (-not $inserted) { throw "Failed Test 43 adoption: could not locate section 10 fixture heading" }
+        return $out.ToArray()
+    }
+
+    function Get-PrincipleSectionOccurrences {
+        param([string]$Content, [string]$HeadingPrefix, [string]$Needle)
+        $section = Get-PrincipleSectionContent -Content $Content -HeadingPrefix $HeadingPrefix
+        if ([string]::IsNullOrEmpty($section)) { return 0 }
+        return ([regex]::Matches($section, [regex]::Escape($Needle))).Count
+    }
+
+    function Get-AdoptionFooterText {
+        param([string]$Content)
+        $lines = ($Content -replace "`r", '') -split "`n"
+        return (($lines | Where-Object { $_ -match '^(profile|tracking):[ \t]' }) -join "`n")
+    }
+
+    function Get-AdoptionLineNumber {
+        param([string[]]$Lines, [string]$Pattern)
+        for ($i = 0; $i -lt $Lines.Count; $i++) {
+            if ($Lines[$i] -match $Pattern) { return ($i + 1) }
+        }
+        return 0
+    }
+
+    function Assert-AdoptionProjectFilesUnchanged {
+        param([string]$ReadmePath, [string]$ReadmeBefore, [string]$NotesPath, [string]$NotesBefore)
+        if ($ReadmeBefore -cne [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($ReadmePath))) { throw "Failed Test 43 adoption: existing project README changed" }
+        if ($NotesBefore -cne [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($NotesPath))) { throw "Failed Test 43 adoption: existing project notes changed" }
+    }
+
+    function Assert-AdoptionFooterPreserved {
+        param([string]$Content, [string]$FooterBefore)
+        if ((Get-AdoptionFooterText -Content $Content) -cne $FooterBefore) { throw "Failed Test 43 adoption: profile/tracking footer changed" }
+    }
+
+    $adoptionRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "adoption-existing") -Force).FullName
+    New-Item -ItemType Directory -Path (Join-Path $adoptionRoot "docs") -Force | Out-Null
+    $adoptionReadmePath = Join-Path $adoptionRoot "README.md"
+    $adoptionNotesPath = Join-Path $adoptionRoot "docs/NOTES.md"
+    [System.IO.File]::WriteAllText($adoptionReadmePath, "# Synthetic Existing Project`nExisting user-owned README content.`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText($adoptionNotesPath, "# Existing notes`nUser-owned project note.`n", $utf8NoBom)
+    $adoptionReadmeBefore = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionReadmePath))
+    $adoptionNotesBefore = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionNotesPath))
+    $adoptionUserText = 'User-authored existing-project note with words GOAL-user-999 and PRINCIPLE-user-999'
+    $adoptionLegacyLines = [System.IO.File]::ReadAllLines((Join-Path $principleLegacyRoot "PROMPTKIT.md"))
+    $adoptionSeedLines = @(Add-PrincipleLinesBeforeFooter -Lines $adoptionLegacyLines -BlockLines @(
+        '---',
+        '',
+        '## 10. Project Notes',
+        '',
+        "$adoptionUserText that must stay outside sections 8 and 9."
+    ))
+    $adoptionProfilePath = Join-Path $adoptionRoot "PROMPTKIT.md"
+    Write-PrincipleProfile -Path $adoptionProfilePath -Lines $adoptionSeedLines
+    $adoptionLegacyBefore = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath))
+    $adoptionLegacyContent = [System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)
+    $adoptionFooterBefore = Get-AdoptionFooterText -Content $adoptionLegacyContent
+    if ([string]::IsNullOrWhiteSpace($adoptionFooterBefore)) { throw "Failed Test 43 adoption: legacy fixture missing profile/tracking footer" }
+    if (-not [string]::IsNullOrEmpty((Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix $principleH8))) { throw "Failed Test 43 adoption: legacy fixture unexpectedly has section 8" }
+    if (-not [string]::IsNullOrEmpty((Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix $principleH9))) { throw "Failed Test 43 adoption: legacy fixture unexpectedly has section 9" }
+    if (-not (Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix '## 10. Project Notes').Contains($adoptionUserText)) { throw "Failed Test 43 adoption: legacy user-owned note missing from section 10" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionLegacyContent -HeadingPrefix $principleH8 -Needle 'GOAL-user-999') -ne 0) { throw "Failed Test 43 adoption: misplaced/unrelated GOAL text counted in section 8" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionLegacyContent -HeadingPrefix $principleH9 -Needle 'PRINCIPLE-user-999') -ne 0) { throw "Failed Test 43 adoption: misplaced/unrelated PRINCIPLE text counted in section 9" }
+    $adoptionLegacyOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $adoptionRoot, "--balanced", "--host=agents")
+    if ($adoptionLegacyOut.ExitCode -ne 0) { throw "Failed Test 43 adoption: legacy init failed: $($adoptionLegacyOut.Output)" }
+    if ($adoptionLegacyBefore -cne [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath))) { throw "Failed Test 43 adoption: legacy profile changed during installer update" }
+    $adoptionLegacyContent = [System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)
+    Assert-AdoptionFooterPreserved -Content $adoptionLegacyContent -FooterBefore $adoptionFooterBefore
+    Assert-AdoptionProjectFilesUnchanged -ReadmePath $adoptionReadmePath -ReadmeBefore $adoptionReadmeBefore -NotesPath $adoptionNotesPath -NotesBefore $adoptionNotesBefore
+    if (-not [string]::IsNullOrEmpty((Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix $principleH8))) { throw "Failed Test 43 adoption: installer auto-added section 8 to legacy profile" }
+    if (-not [string]::IsNullOrEmpty((Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix $principleH9))) { throw "Failed Test 43 adoption: installer auto-added section 9 to legacy profile" }
+    if (-not (Get-PrincipleSectionContent -Content $adoptionLegacyContent -HeadingPrefix '## 10. Project Notes').Contains($adoptionUserText)) { throw "Failed Test 43 adoption: user-owned legacy note lost" }
+
+    # Authorized partial edit 1: add only the compact §8 projection before §10.
+    $adoptionH8Lines = @(Add-AdoptionSectionBeforeProjectNotes -Lines $adoptionSeedLines -BlockLines @(
+        '## 8. Project Goals & Subsystem Objectives (Optional)',
+        '',
+        '- GOAL-adopt-001 | Scope: project | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): recurring reports reduced'
+    ))
+    Write-PrincipleProfile -Path $adoptionProfilePath -Lines $adoptionH8Lines
+    $adoptionH8Before = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath))
+    $adoptionH8Content = [System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH8Content -HeadingPrefix $principleH8 -Needle '- GOAL-adopt-001 |') -ne 1) { throw "Failed Test 43 adoption: approved section 8 entry missing or misplaced" }
+    if (-not [string]::IsNullOrEmpty((Get-PrincipleSectionContent -Content $adoptionH8Content -HeadingPrefix $principleH9))) { throw "Failed Test 43 adoption: unauthorized section 9 appeared after partial edit" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH8Content -HeadingPrefix $principleH8 -Needle 'PRINCIPLE-adopt-001') -ne 0) { throw "Failed Test 43 adoption: principle entry misplaced into section 8" }
+    if (-not (Get-PrincipleSectionContent -Content $adoptionH8Content -HeadingPrefix '## 10. Project Notes').Contains($adoptionUserText)) { throw "Failed Test 43 adoption: user-owned note missing from section 10 after partial edit" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH8Content -HeadingPrefix $principleH8 -Needle 'GOAL-user-999') -ne 0) { throw "Failed Test 43 adoption: unrelated GOAL text counted in section 8 after partial edit" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH8Content -HeadingPrefix $principleH9 -Needle 'GOAL-user-999') -ne 0) { throw "Failed Test 43 adoption: unrelated GOAL text counted in section 9 after partial edit" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH8Content -HeadingPrefix $principleH8 -Needle '## 9. Engineering Decision Principles') -ne 0) { throw "Failed Test 43 adoption: section 9 heading leaked into section 8" }
+    $adoptionH8Out = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $adoptionRoot, "--balanced", "--host=agents")
+    if ($adoptionH8Out.ExitCode -ne 0) { throw "Failed Test 43 adoption: partial section 8 init failed: $($adoptionH8Out.Output)" }
+    if ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath)) -cne $adoptionH8Before) { throw "Failed Test 43 adoption: authorized section 8 profile changed during installer update" }
+    Assert-AdoptionFooterPreserved -Content ([System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)) -FooterBefore $adoptionFooterBefore
+    Assert-AdoptionProjectFilesUnchanged -ReadmePath $adoptionReadmePath -ReadmeBefore $adoptionReadmeBefore -NotesPath $adoptionNotesPath -NotesBefore $adoptionNotesBefore
+
+    # Authorized partial edit 2: add only the compact §9 projection before §10.
+    $adoptionH8OnlyLines = [System.IO.File]::ReadAllLines($adoptionProfilePath)
+    $adoptionH9Lines = @(Add-AdoptionSectionBeforeProjectNotes -Lines $adoptionH8OnlyLines -BlockLines @(
+        '## 9. Engineering Decision Principles (Optional)',
+        '',
+        '- PRINCIPLE-adopt-001 | Scope: project | Source: DECISION-adopt-001 | Statement (optional): extend existing features before automation'
+    ))
+    Write-PrincipleProfile -Path $adoptionProfilePath -Lines $adoptionH9Lines
+    $adoptionH9Content = [System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)
+    $adoptionH8SliceBefore = Get-PrincipleSectionContent -Content $adoptionH9Content -HeadingPrefix $principleH8
+    $adoptionH9SliceBefore = Get-PrincipleSectionContent -Content $adoptionH9Content -HeadingPrefix $principleH9
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH8 -Needle '- GOAL-adopt-001 |') -ne 1) { throw "Failed Test 43 adoption: section 8 entry lost or duplicated after authorized section 9 edit" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH9 -Needle '- PRINCIPLE-adopt-001 |') -ne 1) { throw "Failed Test 43 adoption: authorized section 9 entry missing or duplicated" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH8 -Needle 'PRINCIPLE-adopt-001') -ne 0) { throw "Failed Test 43 adoption: principle entry leaked into section 8" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH9 -Needle 'GOAL-adopt-001') -ne 0) { throw "Failed Test 43 adoption: goal entry leaked into section 9" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH8 -Needle 'GOAL-user-999') -ne 0) { throw "Failed Test 43 adoption: unrelated GOAL text counted in section 8 after adoption" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH9 -Needle 'PRINCIPLE-user-999') -ne 0) { throw "Failed Test 43 adoption: unrelated PRINCIPLE text counted in section 9 after adoption" }
+    if (-not (Get-PrincipleSectionContent -Content $adoptionH9Content -HeadingPrefix '## 10. Project Notes').Contains($adoptionUserText)) { throw "Failed Test 43 adoption: user-owned note missing from subsequent section 10 after authorized adoption" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH9 -Needle '## 10. Project Notes') -ne 0) { throw "Failed Test 43 adoption: section 9 slice includes subsequent section 10" }
+    if ((Get-PrincipleSectionOccurrences -Content $adoptionH9Content -HeadingPrefix $principleH9 -Needle 'profile: balanced') -ne 0) { throw "Failed Test 43 adoption: section 9 slice includes metadata footer" }
+    $adoptionFinalLines = [System.IO.File]::ReadAllLines($adoptionProfilePath)
+    $adoptionH8Line = Get-AdoptionLineNumber -Lines $adoptionFinalLines -Pattern '^## 8\. Project Goals'
+    $adoptionH9Line = Get-AdoptionLineNumber -Lines $adoptionFinalLines -Pattern '^## 9\. Engineering Decision Principles'
+    $adoptionH10Line = Get-AdoptionLineNumber -Lines $adoptionFinalLines -Pattern '^## 10\. Project Notes'
+    $adoptionProfileLine = Get-AdoptionLineNumber -Lines $adoptionFinalLines -Pattern '^profile:[ \t]'
+    $adoptionTrackingLine = Get-AdoptionLineNumber -Lines $adoptionFinalLines -Pattern '^tracking:[ \t]'
+    if ($adoptionH8Line -le 0 -or $adoptionH9Line -le $adoptionH8Line -or $adoptionH10Line -le $adoptionH9Line -or $adoptionProfileLine -le $adoptionH10Line -or $adoptionTrackingLine -le $adoptionProfileLine) { throw "Failed Test 43 adoption: section and footer order changed" }
+    $adoptionH9Before = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath))
+    $adoptionH9Out = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $adoptionRoot, "--balanced", "--host=agents")
+    if ($adoptionH9Out.ExitCode -ne 0) { throw "Failed Test 43 adoption: adopted init failed: $($adoptionH9Out.Output)" }
+    if ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($adoptionProfilePath)) -cne $adoptionH9Before) { throw "Failed Test 43 adoption: authorized adopted profile changed during installer update" }
+    $adoptionH9AfterContent = [System.IO.File]::ReadAllText($adoptionProfilePath, [System.Text.Encoding]::UTF8)
+    if ($adoptionH8SliceBefore -cne (Get-PrincipleSectionContent -Content $adoptionH9AfterContent -HeadingPrefix $principleH8)) { throw "Failed Test 43 adoption: section 8 bytes changed during installer update" }
+    if ($adoptionH9SliceBefore -cne (Get-PrincipleSectionContent -Content $adoptionH9AfterContent -HeadingPrefix $principleH9)) { throw "Failed Test 43 adoption: section 9 bytes changed during installer update" }
+    Assert-AdoptionFooterPreserved -Content $adoptionH9AfterContent -FooterBefore $adoptionFooterBefore
+    Assert-AdoptionProjectFilesUnchanged -ReadmePath $adoptionReadmePath -ReadmeBefore $adoptionReadmeBefore -NotesPath $adoptionNotesPath -NotesBefore $adoptionNotesBefore
+    Write-Host "Synthetic existing-project adoption fixture: legacy profile without §8/§9, user-owned content, project files, section-aware §8/§9 placement, subsequent §10 and footer order, and authorized partial §8 then §9 edits preserved without reinstall or automatic migration"
+
     Write-Host "Section-aware goal/principle projection guard: init.ps1 fresh/empty/legacy/section8-only/section9-only/both/section10/footer/EOF/LF/CRLF profiles ok (CRLF normalization to LF disclosed)"
 
     Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green

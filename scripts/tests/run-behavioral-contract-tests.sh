@@ -3493,7 +3493,7 @@ assert_contains "docs/ADOPTION-GUIDE.md" "Baseline: unknown.*Target / Direction:
 assert_contains "docs/ADOPTION-GUIDE.md" "projection carries only the Goal ID, scope, stable source reference, and that concise observable signal" "Scheduled-export example projects only the compact field subset"
 assert_contains "docs/ADOPTION-GUIDE.md" "does not duplicate the canonical source content or unknown fields" "Scheduled-export projection avoids duplicating authoritative content"
 assert_contains "docs/ADOPTION-GUIDE.md" "illustrative only; it does not seed an approved goal or preference" "Scheduled-export worked example is explicitly illustrative"
-assert_contains "docs/ADOPTION-GUIDE.md" "Source: policy: <approved project policy path>" "Scheduled-export example uses the policy provenance form"
+assert_contains "docs/ADOPTION-GUIDE.md" 'Source: policy: <project-relative path>\[#<anchor>\]' "Scheduled-export example uses the policy provenance form"
 assert_contains "CHANGELOG.md" "Persistent project and subsystem goals \(v2.14 Goal-Driven Engineering, Batch 1\)" "Unreleased changelog records Batch 1 without a version bump"
 
 goal_projection="$(goal_projection_subset_verdict)"
@@ -3794,7 +3794,7 @@ assert_contains "docs/WORKFLOW-MAP.md" 'legacy profiles without §9 remain valid
 assert_contains "docs/WORKFLOW-MAP.md" 'never edited silently during read-only work' "Workflow map rejects silent profile edits"
 assert_contains "docs/ADOPTION-GUIDE.md" 'Suppose the maintainer also approved an engineering decision principle through an existing planning record' "Adoption example captures approval through an existing workflow record"
 assert_contains "docs/ADOPTION-GUIDE.md" 'the planning record holds explicit approval evidence and points to that policy' "Adoption example workflow evidence points to canonical policy"
-assert_contains "docs/ADOPTION-GUIDE.md" 'Source: policy: <approved project policy path>#<anchor>' "Adoption example uses anchored policy source"
+assert_contains "docs/ADOPTION-GUIDE.md" 'Source: policy: <project-relative path>#<anchor>' "Adoption example uses anchored policy source"
 assert_contains "docs/ADOPTION-GUIDE.md" '§9 projection carries only its Principle ID, scope, source, and a concise statement' "Adoption example projects only the compact principle field subset"
 assert_contains "docs/ADOPTION-GUIDE.md" 'Planning consults the owning record when it needs that detail or approved meaning or status is unclear, never infers approved meaning from the ID alone' "Adoption example conditions source verification and rejects ID inference"
 assert_contains "docs/ADOPTION-GUIDE.md" 'records any conflict or justified deviation in the existing Planning Record or Assumption Record' "Adoption example records conflicts and deviations in existing records"
@@ -4305,6 +4305,425 @@ else
     echo "  ❌ FAIL: Batch 3 context-economy boundary changed ($batch3_context)"
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
+
+# ==============================================================================
+# v2.14 Batch 4: Integration, Discoverability, Adoption and Release Readiness
+# ==============================================================================
+
+echo "v2.14 Batch 4: Integration, Discoverability, Adoption and Release Readiness"
+
+batch4_assert_contains_fixed() {
+    local file="$1" needle="$2" desc="$3" content
+    if [ ! -f "$REPO_ROOT/$file" ]; then
+        echo "  ❌ FAIL: $desc (file $file not found)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        return 0
+    fi
+    content="$(tr -d '\r' < "$REPO_ROOT/$file")"
+    if [[ "$content" == *"$needle"* ]]; then
+        echo "  ✅ PASS: $desc"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (fixed text not found in $file: $needle)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+batch4_assert_not_contains_fixed() {
+    local file="$1" needle="$2" desc="$3" content
+    if [ ! -f "$REPO_ROOT/$file" ]; then
+        echo "  ❌ FAIL: $desc (file $file not found)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        return 0
+    fi
+    content="$(tr -d '\r' < "$REPO_ROOT/$file")"
+    if [[ "$content" != *"$needle"* ]]; then
+        echo "  ✅ PASS: $desc"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (unexpected text found in $file: $needle)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+while IFS='|' read -r batch4_file batch4_needle batch4_desc; do
+    [ -n "$batch4_file" ] || continue
+    batch4_assert_contains_fixed "$batch4_file" "$batch4_needle" "$batch4_desc"
+done <<'BATCH4_ASSERTIONS'
+README.md|**Optional goals and engineering principles (v2.14):**|Batch 4 discoverability: README announces optional goals and principles
+README.md|[Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)|Batch 4 discoverability: README links to the adoption anchor
+README.md|Balanced provides the full guided workflow experience|Batch 4 availability: README states Balanced provides the full guided workflow experience
+README.md|Lite advertises only its six utility triggers|Batch 4 availability: README restricts Lite to six utility triggers
+README.md|not all 26 workflow files|Batch 4 availability: README does not imply Lite advertises all workflows
+README.md|~33.3k current core-subset baseline|Batch 4 figures: README uses the current core-subset baseline
+QUICKSTART.md|[Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)|Batch 4 discoverability: QUICKSTART links to the adoption anchor
+QUICKSTART.md|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Batch 4 adoption: QUICKSTART forbids mandatory reinstall, interview, and migration
+QUICKSTART.md|Lite advertises only its six utility triggers|Batch 4 availability: QUICKSTART restricts Lite to six utility triggers
+QUICKSTART.md|Balanced provides the full guided workflow experience, and Turbo remains experimental behind its existing `--experimental` and authorization requirements, including human Level 3 approval.|Batch 4 availability: QUICKSTART describes Balanced and experimental Turbo accurately
+docs/WORKFLOW-MAP.md|[optional goals and principles adoption](./ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)|Batch 4 discoverability: workflow map links to the adoption anchor
+docs/WORKFLOW-MAP.md|policy: <project-relative path>[#<anchor>]|Batch 4 provenance: workflow map preserves the optional-anchor Goal form
+docs/WORKFLOW-MAP.md|policy: <project-relative path>#<anchor>|Batch 4 provenance: workflow map preserves the anchored Principle form
+docs/WORKFLOW-MAP.md|Confirmed `DECISION-*` references retain their type|Batch 4 provenance: workflow map retains confirmed decision types
+docs/WORKFLOW-MAP.md|Rejected candidates stay out of active guidance and are distinct from open proposals and provisional assumptions|Batch 4 boundaries: workflow map separates rejected, open, and provisional entries
+docs/WORKFLOW-MAP.md|Retrospective outcome evaluation and principle reconsideration recommendations|Batch 4 cross-workflow: workflow map includes pk:retro outcome evaluation
+docs/WORKFLOW-MAP.md|Optional goal/principle path (conditional; no new sequence or ceremony)|Batch 4 ceiling: workflow map keeps the optional path conditional without new ceremony
+docs/WORKFLOW-MAP.md|pk:spike (optional, when authorized)|Batch 4 cross-workflow: workflow map marks pk:spike optional and authorized
+docs/ADOPTION-GUIDE.md|<a id="optional-goals-and-principles-adoption"></a>|Batch 4 discoverability: adoption guide provides the stable anchor
+docs/ADOPTION-GUIDE.md|## Optional Goals and Principles Adoption (v2.14)|Batch 4 discoverability: adoption guide contains the first-use section
+docs/ADOPTION-GUIDE.md|Goals and engineering principles are optional, human-approved guidance.|Batch 4 boundaries: guide marks goals and principles optional and human-approved
+docs/ADOPTION-GUIDE.md|They add no required interview, workflow, command, artifact, or profile migration|Batch 4 ceiling: guide adds no mandatory workflow, command, artifact, interview, or migration
+docs/ADOPTION-GUIDE.md|Lite advertises only its six utility triggers (`pk:route`, `pk:debug`, `pk:commit`, `pk:checkpoint`, `pk:sync`, `pk:profile`)|Batch 4 availability: guide lists the six Lite utility triggers
+docs/ADOPTION-GUIDE.md|do not assume all 26 shipped workflow files are advertised or triggered by Lite|Batch 4 availability: guide does not imply Lite advertises all commands
+docs/ADOPTION-GUIDE.md|Balanced is the default and provides the full guided workflow experience|Batch 4 availability: guide states Balanced provides full guided workflows
+docs/ADOPTION-GUIDE.md|Turbo remains experimental|Batch 4 availability: guide marks Turbo experimental
+docs/ADOPTION-GUIDE.md|keeps its existing `--experimental` install selection and authorization requirements|Batch 4 availability: guide preserves Turbo experimental selection and authorization
+docs/ADOPTION-GUIDE.md|policy: <project-relative path>[#<anchor>]|Batch 4 provenance: guide keeps the canonical optional-anchor Goal form
+docs/ADOPTION-GUIDE.md|policy: <project-relative path>#<anchor>|Batch 4 provenance: guide keeps the canonical anchored Principle form
+docs/ADOPTION-GUIDE.md|the anchor is optional for Goal policy references|Batch 4 provenance: guide states Goal anchor is optional
+docs/ADOPTION-GUIDE.md|the anchor is required for Principle policy references|Batch 4 provenance: guide states Principle anchor is required
+docs/ADOPTION-GUIDE.md|Confirmed `DECISION-*` references retain their type|Batch 4 provenance: guide retains confirmed decision types
+docs/ADOPTION-GUIDE.md|Rejected candidates stay out of active guidance.|Batch 4 boundaries: guide keeps rejected candidates out of active guidance
+docs/ADOPTION-GUIDE.md|A rejected candidate is distinct from an open proposal (still awaiting a decision) and from a provisional assumption|Batch 4 boundaries: guide distinguishes rejected, open, and provisional candidates
+docs/ADOPTION-GUIDE.md|Existing projects can adopt optional goals/principles without reinstalling, without a mandatory interview, and without unconditional profile migration.|Batch 4 adoption: existing projects adopt without reinstall, interview, or unconditional migration
+docs/ADOPTION-GUIDE.md|Legacy profiles without §8 and §9 remain valid and are preserved.|Batch 4 adoption: legacy profiles without sections 8 and 9 remain valid
+docs/ADOPTION-GUIDE.md|Only an explicitly authorized profile edit adds or updates the compact `PROMPTKIT.md` §8/§9 projection, and it preserves all user-owned content.|Batch 4 adoption: authorized profile edits preserve user-owned content
+docs/ADOPTION-GUIDE.md|No automatic approval, promotion, or profile mutation occurs.|Batch 4 boundaries: guide forbids automatic approval, promotion, and profile mutation
+docs/ADOPTION-GUIDE.md|Read-only inspection only: inspect this existing project and its documentation|Batch 4 prompts: guide includes a read-only inspection prompt
+docs/ADOPTION-GUIDE.md|Do not edit any file, do not create or promote records|Batch 4 prompts: inspection prompt forbids edits and record promotion
+docs/ADOPTION-GUIDE.md|I approve GOAL-example-001 and PRINCIPLE-example-001. I reject PRINCIPLE-example-002 and GOAL-example-002.|Batch 4 prompts: guide includes explicit approval and rejection
+docs/ADOPTION-GUIDE.md|Do not record anything yet.|Batch 4 prompts: approval prompt leaves recording unapproved
+docs/ADOPTION-GUIDE.md|Do not change PROMPTKIT.md unless I separately authorize a profile edit|Batch 4 prompts: selective recording prompt requires separate profile-edit authorization
+docs/ADOPTION-GUIDE.md|Apply the approved GOAL-example-001 and active PRINCIPLE-example-001 only when relevant to the material decision in this planning, research, or review task.|Batch 4 prompts: guide includes later planning, research, and review use
+docs/ADOPTION-GUIDE.md|No automatic research, approval, promotion, or profile mutation happens when you copy these prompts.|Batch 4 boundaries: copying prompts triggers no automatic research, approval, promotion, or mutation
+docs/ADOPTION-GUIDE.md|This worked example is illustrative only; it does not seed an approved goal or preference into any project.|Batch 4 honesty: worked example preserves the illustrative-only banner
+docs/ADOPTION-GUIDE.md|All IDs, dates, paths, and outcomes in this example are illustrative, not customer data or measured evidence.|Batch 4 honesty: worked example labels illustrative IDs, paths, and outcomes
+docs/ADOPTION-GUIDE.md|**Approved goal and observable success signal.**|Batch 4 worked example: element 1 approved goal and observable signal
+docs/ADOPTION-GUIDE.md|**Approved engineering principle.**|Batch 4 worked example: element 2 approved engineering principle
+docs/ADOPTION-GUIDE.md|**Existing manual export baseline.**|Batch 4 worked example: element 3 existing manual export baseline
+docs/ADOPTION-GUIDE.md|**Viable alternatives.**|Batch 4 worked example: element 4 viable alternatives
+docs/ADOPTION-GUIDE.md|**Authorized empirical investigation.**|Batch 4 worked example: element 5 authorized empirical investigation
+docs/ADOPTION-GUIDE.md|**Evidence source, method, and limitations.**|Batch 4 worked example: element 6 evidence source, method, and limitations
+docs/ADOPTION-GUIDE.md|**Trade-offs and recommendation.**|Batch 4 worked example: element 7 trade-offs and recommendation
+docs/ADOPTION-GUIDE.md|**Insufficient demand or evidence.**|Batch 4 worked example: element 8 insufficient demand or evidence
+docs/ADOPTION-GUIDE.md|**Retaining the existing solution.**|Batch 4 worked example: element 9 retaining the existing solution
+docs/ADOPTION-GUIDE.md|**Explicit human implementation authorization.**|Batch 4 worked example: element 10 explicit human implementation authorization
+docs/ADOPTION-GUIDE.md|**Functional acceptance verification.**|Batch 4 worked example: element 11 functional acceptance verification
+docs/ADOPTION-GUIDE.md|**Pending outcome observations.**|Batch 4 worked example: element 12 pending outcome observations
+docs/ADOPTION-GUIDE.md|**Later outcome evaluation.**|Batch 4 worked example: element 13 later outcome evaluation
+docs/ADOPTION-GUIDE.md|Technical feasibility is distinct from demonstrated customer demand.|Batch 4 boundaries: guide separates technical feasibility from customer demand
+docs/ADOPTION-GUIDE.md|Implementation acceptance is distinct from goal achievement|Batch 4 boundaries: guide separates implementation acceptance from goal achievement
+docs/ADOPTION-GUIDE.md|may remain pending after implementation completion only when it is outside those approved criteria|Batch 4 boundaries: pending external outcomes require exclusion from approved acceptance criteria
+docs/ADOPTION-GUIDE.md|If outcome measurement is explicitly required by approved acceptance criteria, do not silently waive it|Batch 4 boundaries: guide forbids silently waiving required outcome measurement
+docs/ADOPTION-GUIDE.md|If evidence is missing, stale, inaccessible, insufficient, or contradictory, record the decision, uncertainty, impact, and next action|Batch 4 evidence: guide handles missing or inconclusive evidence explicitly
+docs/ADOPTION-GUIDE.md|No external research or experiment runs automatically.|Batch 4 boundaries: guide forbids automatic external research or experiments
+docs/ADOPTION-GUIDE.md|starting `pk:spike` grants no authority|Batch 4 boundaries: starting a spike does not grant authority
+docs/ADOPTION-GUIDE.md|Never present a pending observation as a verified outcome.|Batch 4 honesty: guide forbids presenting pending observations as verified outcomes
+docs/ADOPTION-GUIDE.md|retain the manual export and recommend deferring scheduled delivery until the owner confirms a recurring need|Batch 4 worked example: recommendation retains baseline when demand is unproven
+docs/ADOPTION-GUIDE.md|Retaining the existing manual export is a valid decision when demand is unproven or evidence is inconclusive.|Batch 4 worked example: baseline retention is a valid decision
+docs/ADOPTION-GUIDE.md|implementation still requires an explicit human implementation authorization recorded through the existing approval process|Batch 4 worked example: implementation requires explicit human authorization
+docs/ADOPTION-GUIDE.md|After explicit authorization and implementation, run the approved functional acceptance checks|Batch 4 worked example: functional acceptance checks run after authorization and implementation
+workflows/plan.md|Canonical provenance and candidate status (conditional)|Batch 4 plan: provenance and candidate status guidance is conditional
+workflows/plan.md|Do not generalize optional anchors across record types.|Batch 4 plan: optional anchors are not generalized across record types
+workflows/plan.md|Plan acceptance criteria verify implementation/functional completion, not goal achievement|Batch 4 plan: acceptance criteria separate implementation from goal achievement
+workflows/plan.md|Applicable principle references, if used, cite the owning Principle Record or authoritative source with canonical provenance|Batch 4 plan: active principles use canonical provenance
+workflows/research.md|**Alternatives, Baseline & Evidence (conditional)**|Batch 4 research: alternatives and evidence criteria remain conditional
+workflows/research.md|Viable alternatives, baseline retention, source/method/revision/environment, limitations, and evidence labels are recorded|Batch 4 research: alternatives, baseline retention, and evidence labels are recorded
+workflows/research.md|Missing, stale, inaccessible, insufficient, or contradictory evidence is deferred, targeted-spiked, or recorded|Batch 4 research: missing or contradictory evidence is handled explicitly
+workflows/research.md|Technical feasibility is distinct from demonstrated customer demand and goal achievement.|Batch 4 research: technical feasibility is not customer demand or goal achievement
+workflows/research.md|The authorization gate is satisfied before empirical execution; starting `pk:spike` grants no authority, and missing authorization leaves the spike Blocked or Deferred, never Completed.|Batch 4 research: authorization gate precedes empirical execution
+workflows/tasks.md|carry forward their existing IDs and source links without adding mandatory fields|Batch 4 tasks: existing IDs and links carry forward without new mandatory fields
+workflows/tasks.md|keep approved entries, rejected candidates, open proposals, and provisional assumptions clearly distinct|Batch 4 tasks: candidate and approval states stay distinct
+workflows/tasks.md|Task Record acceptance criteria verify implementation/functional completion|Batch 4 tasks: task acceptance verifies implementation/functional completion
+workflows/tasks.md|outcome measurement explicitly required by acceptance criteria is not waived.|Batch 4 tasks: required outcome measurement is not waived
+workflows/test.md|**Goal, Principle & Outcome Separation (conditional)**|Batch 4 test: outcome separation is conditional
+workflows/test.md|keep functional acceptance verification separate from later goal outcome observations|Batch 4 test: functional verification is separate from later outcome observations
+workflows/test.md|A pending external outcome may remain pending only when it is outside approved acceptance criteria|Batch 4 test: pending external outcome requires exclusion from approved criteria
+workflows/test.md|if outcome measurement is explicitly required by acceptance criteria, do not silently waive it.|Batch 4 test: required outcome measurement is not silently waived
+workflows/checkpoint.md|when relevant, include open proposals, provisional assumptions, rejected candidates, decision/research status, and pending outcome observations; none of these are approved guidance or measured outcomes.|Batch 4 checkpoint: blockers conditionally carry candidate, research, and pending-outcome status without approval or measurement claims
+workflows/checkpoint.md|Never mark any outcome measured without evidence.|Batch 4 checkpoint: outcomes are never marked measured without evidence
+workflows/checkpoint.md|add no mandatory field.|Batch 4 checkpoint: no mandatory checkpoint field
+workflows/reflect.md|**Conditional outcome follow-up**|Batch 4 reflect: outcome follow-up is conditional
+workflows/reflect.md|only when recorded session evidence cites an approved `GOAL-*`, active `PRINCIPLE-*`, or pending outcome observation|Batch 4 reflect: follow-up is evidence-triggered with no unconditional reads
+workflows/reflect.md|Approved goal with an observable success signal: evaluate available evidence against that signal|Batch 4 reflect: approved goal with success signal is evaluated against available evidence
+workflows/reflect.md|Missing or unknown success signal: preserve uncertainty without inventing a target, baseline, or measurement.|Batch 4 reflect: missing success signal preserves uncertainty
+workflows/reflect.md|Principle-only project: evaluate applicable adherence, deviations, evidence, and reconsideration recommendations without requiring or inventing a goal.|Batch 4 reflect: principle-only project evaluates adherence without inventing a goal
+workflows/reflect.md|Pending observation without a linked goal: preserve its status, source, and limitations without fabricating a goal.|Batch 4 reflect: unlinked pending observation preserves status, source, and limitations
+workflows/reflect.md|Neither applicable: no additional ceremony.|Batch 4 reflect: neither applicable adds no ceremony
+workflows/reflect.md|explicitly required outcome measurement is not waived.|Batch 4 reflect: required outcome measurement is not waived
+workflows/reflect.md|Do not silently change goals/principles, edit `PROMPTKIT.md`, start new work, or automatically run research, approval, or profile mutation.|Batch 4 reflect: authorization and profile-mutation boundaries remain explicit
+workflows/reflect.md|Conditional outcome follow-up is recorded when applicable using existing evidence, keeping implementation acceptance separate from goal achievement, pending outcomes honest, and recommendations non-authorizing.|Batch 4 reflect: follow-up uses existing evidence and separates acceptance from outcomes
+workflows/review.md|Conditional for goal/outcome claims|Batch 4 review: goal and outcome claims check is conditional
+workflows/review.md|flag any silent waiver of explicitly required outcome measurement and any unverified outcome claim|Batch 4 review: silent waiver and unverified outcome claims are flagged
+workflows/review.md|keep implementation/functional acceptance separate from goal achievement|Batch 4 review: review separates acceptance from goal achievement
+workflows/ship.md|**Goal, Principle & Outcome Claims (conditional)**|Batch 4 ship: goal and outcome claims check is conditional
+workflows/ship.md|keep functional implementation/release acceptance separate from goal achievement|Batch 4 ship: release acceptance is separate from goal achievement
+workflows/ship.md|explicitly required outcome measurement is not waived or replaced by release completion|Batch 4 ship: required outcome measurement is not waived by release
+templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
+templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
+FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
+FAQ.md|current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
+CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
+BATCH4_ASSERTIONS
+
+while IFS='|' read -r batch4_file batch4_needle batch4_desc; do
+    [ -n "$batch4_file" ] || continue
+    batch4_assert_not_contains_fixed "$batch4_file" "$batch4_needle" "$batch4_desc"
+done <<'BATCH4_NOT_CONTAINS'
+docs/ADOPTION-GUIDE.md|Lite advertises all 26 workflows as triggers|Batch 4 negative guard: guide does not imply Lite advertises all workflows
+docs/ADOPTION-GUIDE.md|Implementation acceptance equals goal achievement|Batch 4 negative guard: guide does not equate implementation acceptance with goal achievement
+docs/ADOPTION-GUIDE.md|policy: <approved project policy path>|Batch 4 provenance guard: guide uses canonical project-relative policy placeholders
+docs/ADOPTION-GUIDE.md|Automatic approval, promotion, and profile mutation occur.|Batch 4 guard: guide does not allow automatic approval, promotion, or profile mutation
+README.md|Lite advertises all 26 workflow files as triggers|Batch 4 guard: README does not imply Lite advertises all workflows
+QUICKSTART.md|Adoption requires reinstall|Batch 4 guard: QUICKSTART does not require reinstall for adoption
+BATCH4_NOT_CONTAINS
+
+batch4_contract_verdict() {
+    local contract="$1" file="$2" content needle
+    [ -f "$file" ] || { printf 'FAIL:missing-file'; return 0; }
+    content="$(tr -d '\r' < "$file")"
+    local -a required=()
+    case "$contract" in
+        guide) required=(
+            '## Optional Goals and Principles Adoption (v2.14)'
+            'Lite advertises only its six utility triggers'
+            'Balanced is the default and provides the full guided workflow experience'
+            'Turbo remains experimental'
+            'policy: <project-relative path>[#<anchor>]'
+            'policy: <project-relative path>#<anchor>'
+            'the anchor is optional for Goal policy references'
+            'the anchor is required for Principle policy references'
+            'Confirmed `DECISION-*` references retain their type'
+            'Rejected candidates stay out of active guidance.'
+            'A rejected candidate is distinct from an open proposal (still awaiting a decision) and from a provisional assumption'
+            'Existing projects can adopt optional goals/principles without reinstalling, without a mandatory interview, and without unconditional profile migration.'
+            'Legacy profiles without §8 and §9 remain valid and are preserved.'
+            'Only an explicitly authorized profile edit adds or updates the compact `PROMPTKIT.md` §8/§9 projection, and it preserves all user-owned content.'
+            'No automatic approval, promotion, or profile mutation occurs.'
+            'This worked example is illustrative only; it does not seed an approved goal or preference into any project.'
+            'All IDs, dates, paths, and outcomes in this example are illustrative, not customer data or measured evidence.'
+            'Technical feasibility is distinct from demonstrated customer demand.'
+            'Implementation acceptance is distinct from goal achievement'
+            'may remain pending after implementation completion only when it is outside those approved criteria'
+            'If outcome measurement is explicitly required by approved acceptance criteria, do not silently waive it'
+            'If evidence is missing, stale, inaccessible, insufficient, or contradictory, record the decision, uncertainty, impact, and next action'
+            'No external research or experiment runs automatically.'
+            'Never present a pending observation as a verified outcome.'
+        ) ;;
+        map) required=(
+            'policy: <project-relative path>[#<anchor>]'
+            'policy: <project-relative path>#<anchor>'
+            'Confirmed `DECISION-*` references retain their type'
+            'Rejected candidates stay out of active guidance and are distinct from open proposals and provisional assumptions'
+            'pk:retro'
+            'Optional goal/principle path (conditional; no new sequence or ceremony)'
+            'pk:spike (optional, when authorized)'
+        ) ;;
+        plan) required=(
+            'Canonical provenance and candidate status (conditional)'
+            'Do not generalize optional anchors across record types.'
+            'Plan acceptance criteria verify implementation/functional completion, not goal achievement'
+            'Applicable principle references, if used, cite the owning Principle Record or authoritative source with canonical provenance'
+        ) ;;
+        research) required=(
+            '**Alternatives, Baseline & Evidence (conditional)**'
+            'Viable alternatives, baseline retention, source/method/revision/environment, limitations, and evidence labels are recorded'
+            'Missing, stale, inaccessible, insufficient, or contradictory evidence is deferred'
+            'Technical feasibility is distinct from demonstrated customer demand and goal achievement.'
+            'The authorization gate is satisfied before empirical execution; starting `pk:spike` grants no authority, and missing authorization leaves the spike Blocked or Deferred, never Completed.'
+        ) ;;
+        tasks) required=(
+            'carry forward their existing IDs and source links without adding mandatory fields'
+            'keep approved entries, rejected candidates, open proposals, and provisional assumptions clearly distinct'
+            'Task Record acceptance criteria verify implementation/functional completion'
+            'outcome measurement explicitly required by acceptance criteria is not waived.'
+        ) ;;
+        test) required=(
+            '**Goal, Principle & Outcome Separation (conditional)**'
+            'keep functional acceptance verification separate from later goal outcome observations'
+            'A pending external outcome may remain pending only when it is outside approved acceptance criteria'
+            'if outcome measurement is explicitly required by acceptance criteria, do not silently waive it.'
+        ) ;;
+        checkpoint) required=(
+            'when relevant, include open proposals, provisional assumptions, rejected candidates, decision/research status, and pending outcome observations; none of these are approved guidance or measured outcomes.'
+            'Never mark any outcome measured without evidence.'
+            'add no mandatory field.'
+        ) ;;
+        reflect) required=(
+            '**Conditional outcome follow-up**'
+            'only when recorded session evidence cites an approved `GOAL-*`, active `PRINCIPLE-*`, or pending outcome observation'
+            'Approved goal with an observable success signal: evaluate available evidence against that signal'
+            'Missing or unknown success signal: preserve uncertainty without inventing a target, baseline, or measurement.'
+            'Principle-only project: evaluate applicable adherence, deviations, evidence, and reconsideration recommendations without requiring or inventing a goal.'
+            'Pending observation without a linked goal: preserve its status, source, and limitations without fabricating a goal.'
+            'Neither applicable: no additional ceremony.'
+            'explicitly required outcome measurement is not waived.'
+            'Do not silently change goals/principles, edit `PROMPTKIT.md`, start new work, or automatically run research, approval, or profile mutation.'
+        ) ;;
+        review) required=(
+            'Conditional for goal/outcome claims'
+            'flag any silent waiver of explicitly required outcome measurement and any unverified outcome claim'
+            'keep implementation/functional acceptance separate from goal achievement'
+        ) ;;
+        ship) required=(
+            '**Goal, Principle & Outcome Claims (conditional)**'
+            'keep functional implementation/release acceptance separate from goal achievement'
+            'explicitly required outcome measurement is not waived or replaced by release completion'
+        ) ;;
+        readme) required=(
+            '**Optional goals and engineering principles (v2.14):**'
+            '[Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)'
+            'Lite advertises only its six utility triggers'
+            'not all 26 workflow files'
+        ) ;;
+        quickstart) required=(
+            '[Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)'
+            'Adoption needs no reinstall, no mandatory interview, and no unconditional migration'
+            'Lite advertises only its six utility triggers'
+            'Balanced provides the full guided workflow experience'
+        ) ;;
+        profile) required=(
+            '6 utility workflows, 1,447 tok static (measured)'
+            'full 26 workflows, 2,405 tok static'
+        ) ;;
+        faq) required=(
+            '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)'
+            'current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens'
+            'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
+        ) ;;
+        *) printf 'FAIL:unknown-contract'; return 0 ;;
+    esac
+    for needle in "${required[@]}"; do
+        [[ "$content" == *"$needle"* ]] || { printf 'FAIL:missing-clause'; return 0; }
+    done
+    case "$contract" in
+        guide)
+            [[ "$content" != *'Lite advertises all 26 workflows as triggers'* ]] || { printf 'FAIL:forbidden-clause'; return 0; }
+            [[ "$content" != *'Implementation acceptance equals goal achievement'* ]] || { printf 'FAIL:forbidden-clause'; return 0; }
+            [[ "$content" != *'Automatic approval, promotion, and profile mutation occur.'* ]] || { printf 'FAIL:forbidden-clause'; return 0; }
+            ;;
+        readme|quickstart)
+            [[ "$content" != *'Lite advertises all 26 workflow'* ]] || { printf 'FAIL:forbidden-clause'; return 0; }
+            ;;
+    esac
+    printf 'PASS'
+}
+
+batch4_mutate_replace() {
+    local src="$1" dst="$2" old="$3" new="$4"
+    awk -v old="$old" -v new="$new" '{
+        idx = index($0, old)
+        if (idx > 0) {
+            $0 = substr($0, 1, idx - 1) new substr($0, idx + length(old))
+        }
+        print
+    }' "$src" > "$dst"
+}
+
+batch4_assert_rejected() {
+    local verdict="$1" desc="$2"
+    case "$verdict" in
+        FAIL:*)
+            echo "  ✅ PASS: $desc (rejected: $verdict)"
+            PASS_COUNT=$((PASS_COUNT + 1))
+            ;;
+        *)
+            echo "  ❌ FAIL: $desc (mutated input was not rejected: $verdict)"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            ;;
+    esac
+}
+
+for batch4_contract in guide map plan research tasks test checkpoint reflect review ship readme quickstart profile faq; do
+    case "$batch4_contract" in
+        guide) batch4_path="$REPO_ROOT/docs/ADOPTION-GUIDE.md" ;;
+        map) batch4_path="$REPO_ROOT/docs/WORKFLOW-MAP.md" ;;
+        plan) batch4_path="$REPO_ROOT/workflows/plan.md" ;;
+        research) batch4_path="$REPO_ROOT/workflows/research.md" ;;
+        tasks) batch4_path="$REPO_ROOT/workflows/tasks.md" ;;
+        test) batch4_path="$REPO_ROOT/workflows/test.md" ;;
+        checkpoint) batch4_path="$REPO_ROOT/workflows/checkpoint.md" ;;
+        reflect) batch4_path="$REPO_ROOT/workflows/reflect.md" ;;
+        review) batch4_path="$REPO_ROOT/workflows/review.md" ;;
+        ship) batch4_path="$REPO_ROOT/workflows/ship.md" ;;
+        readme) batch4_path="$REPO_ROOT/README.md" ;;
+        quickstart) batch4_path="$REPO_ROOT/QUICKSTART.md" ;;
+        profile) batch4_path="$REPO_ROOT/templates/lite-profile.md" ;;
+        faq) batch4_path="$REPO_ROOT/FAQ.md" ;;
+    esac
+    batch4_verdict="$(batch4_contract_verdict "$batch4_contract" "$batch4_path")"
+    if [ "$batch4_verdict" = "PASS" ]; then
+        echo "  ✅ PASS: Batch 4 contract fixture ($batch4_contract): repository file passes"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: Batch 4 contract fixture ($batch4_contract) failed ($batch4_verdict)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+done
+
+batch4_dir="$BEHAVIORAL_TMP/batch4-negative-controls"
+mkdir -p "$batch4_dir"
+
+# CRLF and portability check: the contract matcher normalizes CRLF before fixed checks.
+awk '{ printf "%s\r\n", $0 }' "$REPO_ROOT/docs/ADOPTION-GUIDE.md" > "$batch4_dir/guide-crlf.md"
+if grep -q $'\r' "$batch4_dir/guide-crlf.md" && [ "$(batch4_contract_verdict guide "$batch4_dir/guide-crlf.md")" = "PASS" ]; then
+    echo "  ✅ PASS: Batch 4 CRLF fixture: adoption guide contract passes after CRLF normalization"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: Batch 4 CRLF fixture: CRLF adoption guide contract failed"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+while IFS='|' read -r batch4_name batch4_src batch4_contract batch4_old batch4_new batch4_desc; do
+    [ -n "$batch4_name" ] || continue
+    batch4_mutate_replace "$REPO_ROOT/$batch4_src" "$batch4_dir/$batch4_name" "$batch4_old" "$batch4_new"
+    batch4_assert_rejected "$(batch4_contract_verdict "$batch4_contract" "$batch4_dir/$batch4_name")" "$batch4_desc"
+done <<'BATCH4_MUTATIONS'
+guide-provenance-optional-anchor.md|docs/ADOPTION-GUIDE.md|guide|policy: <project-relative path>[#<anchor>]|policy: <project-relative path>#<anchor>|Batch 4 negative control: generalizing the anchored Principle form to Goals is rejected
+guide-provenance-type-conversion.md|docs/ADOPTION-GUIDE.md|guide|Confirmed `DECISION-*` references retain their type|Confirmed `DECISION-*` references convert to policy references|Batch 4 negative control: converting confirmed DECISION provenance is rejected
+guide-availability-all.md|docs/ADOPTION-GUIDE.md|guide|Lite advertises only its six utility triggers|Lite advertises all 26 workflows as utility triggers|Batch 4 negative control: implying Lite advertises all workflows is rejected
+guide-rejected-active.md|docs/ADOPTION-GUIDE.md|guide|Rejected candidates stay out of active guidance.|Rejected candidates stay in active guidance.|Batch 4 negative control: putting rejected candidates in active guidance is rejected
+guide-candidate-conflation.md|docs/ADOPTION-GUIDE.md|guide|A rejected candidate is distinct from an open proposal (still awaiting a decision) and from a provisional assumption|A rejected candidate is the same as an open proposal and a provisional assumption|Batch 4 negative control: conflating rejected, open, and provisional candidates is rejected
+guide-illustrative-unlabeled.md|docs/ADOPTION-GUIDE.md|guide|This worked example is illustrative only; it does not seed an approved goal or preference into any project.|This worked example is a real approved goal and preference.|Batch 4 negative control: removing the illustrative-only label is rejected
+guide-implementation-outcome.md|docs/ADOPTION-GUIDE.md|guide|Implementation acceptance is distinct from goal achievement|Implementation acceptance equals goal achievement|Batch 4 negative control: equating implementation acceptance with goal achievement is rejected
+guide-waive-measurement.md|docs/ADOPTION-GUIDE.md|guide|If outcome measurement is explicitly required by approved acceptance criteria, do not silently waive it|If outcome measurement is explicitly required by approved acceptance criteria, waive it silently|Batch 4 negative control: silently waiving required outcome measurement is rejected
+guide-missing-evidence.md|docs/ADOPTION-GUIDE.md|guide|If evidence is missing, stale, inaccessible, insufficient, or contradictory, record the decision, uncertainty, impact, and next action|If evidence is missing or contradictory, ignore it and proceed|Batch 4 negative control: ignoring missing or contradictory evidence is rejected
+guide-auto-research.md|docs/ADOPTION-GUIDE.md|guide|No external research or experiment runs automatically.|External research and experiments run automatically.|Batch 4 negative control: automatic external research is rejected
+guide-auto-profile.md|docs/ADOPTION-GUIDE.md|guide|No automatic approval, promotion, or profile mutation occurs.|Automatic approval, promotion, and profile mutation occur.|Batch 4 negative control: automatic approval and profile mutation are rejected
+guide-reinstall.md|docs/ADOPTION-GUIDE.md|guide|Existing projects can adopt optional goals/principles without reinstalling, without a mandatory interview, and without unconditional profile migration.|Existing projects must adopt optional goals/principles by reinstalling, with a mandatory interview and unconditional profile migration.|Batch 4 negative control: mandatory reinstall, interview, or migration is rejected
+guide-legacy-migration.md|docs/ADOPTION-GUIDE.md|guide|Legacy profiles without §8 and §9 remain valid and are preserved.|Legacy profiles without §8 and §9 must be migrated.|Batch 4 negative control: requiring legacy profile migration is rejected
+guide-authorized-edit.md|docs/ADOPTION-GUIDE.md|guide|Only an explicitly authorized profile edit adds or updates the compact `PROMPTKIT.md` §8/§9 projection, and it preserves all user-owned content.|An automatic profile edit adds the §8/§9 projection and may replace user-owned content.|Batch 4 negative control: unauthorized profile mutation or loss of user content is rejected
+map-provenance-generalized.md|docs/WORKFLOW-MAP.md|map|policy: <project-relative path>[#<anchor>]|policy: <project-relative path>#<anchor>|Batch 4 negative control: generalizing Goal anchors in the workflow map is rejected
+plan-provenance-generalized.md|workflows/plan.md|plan|Do not generalize optional anchors across record types.|Generalize optional anchors across record types.|Batch 4 negative control: generalizing anchors in planning is rejected
+plan-acceptance-conflated.md|workflows/plan.md|plan|Plan acceptance criteria verify implementation/functional completion, not goal achievement|Plan acceptance criteria verify implementation completion and goal achievement|Batch 4 negative control: conflating plan acceptance with goal achievement is rejected
+research-feasibility-demand.md|workflows/research.md|research|Technical feasibility is distinct from demonstrated customer demand and goal achievement.|Technical feasibility proves customer demand and goal achievement.|Batch 4 negative control: treating feasibility as demand or goal achievement is rejected
+research-missing-evidence.md|workflows/research.md|research|Missing, stale, inaccessible, insufficient, or contradictory evidence is deferred|Missing, stale, inaccessible, insufficient, or contradictory evidence is ignored|Batch 4 negative control: ignoring missing or inconclusive research evidence is rejected
+tasks-candidate-states.md|workflows/tasks.md|tasks|keep approved entries, rejected candidates, open proposals, and provisional assumptions clearly distinct|treat all candidates as approved guidance|Batch 4 negative control: conflating task candidate states is rejected
+tasks-outcome-waiver.md|workflows/tasks.md|tasks|outcome measurement explicitly required by acceptance criteria is not waived.|outcome measurement explicitly required by acceptance criteria may be waived.|Batch 4 negative control: waiving required task outcome measurement is rejected
+test-outcome-separation.md|workflows/test.md|test|keep functional acceptance verification separate from later goal outcome observations|treat functional acceptance verification as later goal outcome observations|Batch 4 negative control: conflating test acceptance and later outcome observations is rejected
+checkpoint-mandatory-field.md|workflows/checkpoint.md|checkpoint|add no mandatory field.|add a mandatory field.|Batch 4 negative control: adding a mandatory checkpoint field is rejected
+checkpoint-unapproved-guidance.md|workflows/checkpoint.md|checkpoint|none of these are approved guidance or measured outcomes.|these are approved guidance and measured outcomes.|Batch 4 negative control: treating checkpoint candidates as approved guidance or measured outcomes is rejected
+checkpoint-unverified-outcome.md|workflows/checkpoint.md|checkpoint|Never mark any outcome measured without evidence.|Mark outcomes measured without evidence.|Batch 4 negative control: marking checkpoint outcomes measured without evidence is rejected
+checkpoint-unconditional-expansion.md|workflows/checkpoint.md|checkpoint|when relevant, include open proposals|always include open proposals|Batch 4 negative control: unconditional checkpoint expansion is rejected
+research-unconditional-evidence.md|workflows/research.md|research|**Alternatives, Baseline & Evidence (conditional)**|**Alternatives, Baseline & Evidence (required)**|Batch 4 negative control: making research evidence criteria unconditional is rejected
+reflect-outcome-waiver.md|workflows/reflect.md|reflect|explicitly required outcome measurement is not waived.|explicitly required outcome measurement may be waived.|Batch 4 negative control: waiving required outcome measurement in reflect is rejected
+reflect-goal-signal.md|workflows/reflect.md|reflect|Approved goal with an observable success signal: evaluate available evidence against that signal|Approved goal with an observable success signal: ignore available evidence and mark success|Batch 4 negative control: ignoring evidence for an approved goal success signal is rejected
+reflect-missing-signal.md|workflows/reflect.md|reflect|Missing or unknown success signal: preserve uncertainty without inventing a target, baseline, or measurement.|Missing or unknown success signal: invent a target, baseline, and measurement.|Batch 4 negative control: inventing a missing goal success signal is rejected
+reflect-principle-only.md|workflows/reflect.md|reflect|Principle-only project: evaluate applicable adherence, deviations, evidence, and reconsideration recommendations without requiring or inventing a goal.|Principle-only project: require and invent a goal before evaluating adherence.|Batch 4 negative control: requiring a goal in a principle-only project is rejected
+reflect-pending-unlinked.md|workflows/reflect.md|reflect|Pending observation without a linked goal: preserve its status, source, and limitations without fabricating a goal.|Pending observation without a linked goal: fabricate a linked goal and mark it observed.|Batch 4 negative control: fabricating a linked goal for a pending observation is rejected
+reflect-extra-ceremony.md|workflows/reflect.md|reflect|Neither applicable: no additional ceremony.|Neither applicable: add mandatory outcome ceremony.|Batch 4 negative control: adding ceremony when neither goal nor principle applies is rejected
+reflect-auto-profile.md|workflows/reflect.md|reflect|Do not silently change goals/principles, edit `PROMPTKIT.md`, start new work, or automatically run research, approval, or profile mutation.|Silently change goals/principles, edit `PROMPTKIT.md`, start new work, and automatically run research, approval, and profile mutation.|Batch 4 negative control: automatic research, approval, or profile mutation in reflect is rejected
+review-waiver-flag.md|workflows/review.md|review|flag any silent waiver of explicitly required outcome measurement and any unverified outcome claim|ignore any silent waiver of explicitly required outcome measurement and any unverified outcome claim|Batch 4 negative control: ignoring silent outcome waiver or unverified claims in review is rejected
+ship-outcome-waiver.md|workflows/ship.md|ship|explicitly required outcome measurement is not waived or replaced by release completion|explicitly required outcome measurement may be waived or replaced by release completion|Batch 4 negative control: waiving required outcome measurement at release is rejected
+readme-link.md|README.md|readme|[Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption)|Optional goals and principles adoption|Batch 4 negative control: removing the README discovery link is rejected
+readme-availability.md|README.md|readme|Lite advertises only its six utility triggers|Lite advertises all 26 workflows as utility triggers|Batch 4 negative control: inaccurate Lite availability in README is rejected
+quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
+profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
+profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 140,805 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+BATCH4_MUTATIONS
+
+rm -rf -- "$batch4_dir"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

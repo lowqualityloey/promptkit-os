@@ -214,6 +214,7 @@ A disagreement between the test plan, Planning Record, and Task Record blocks re
 
 ## Completion Criteria
 - Comprehensive test plan generated in `./docs/tests/`.
+- **Goal, Principle & Outcome Separation (conditional)**: When verification supports a material goal, active principle, or research claim, record the existing evidence source, method, revision, and limitations in the test plan or Task Record; keep functional acceptance verification separate from later goal outcome observations, and do not treat a passing test as customer-demand or goal-achievement evidence. A pending external outcome may remain pending only when it is outside approved acceptance criteria; if outcome measurement is explicitly required by acceptance criteria, do not silently waive it.
 - Scenarios allocated across Unit, Integration, and E2E seams.
 - Real production-engine database harness configured for integration tests when the project has a database; record `N/A - no database` otherwise.
 - External mock boundaries and test data factories documented.

@@ -98,12 +98,21 @@ Summarize next steps:
 - Run `pk:review` on uncommitted code before opening a PR.
 - Take a deliberate break to allow cognitive consolidation.
 
+**Conditional outcome follow-up** (only when recorded session evidence cites an approved `GOAL-*`, active `PRINCIPLE-*`, or pending outcome observation; uses existing evidence only, with no new question round):
+- Approved goal with an observable success signal: evaluate available evidence against that signal, record observed, pending, inconclusive, or contradicted status with source and limitations in existing records, and provide follow-up or reconsideration recommendations only.
+- Missing or unknown success signal: preserve uncertainty without inventing a target, baseline, or measurement.
+- Principle-only project: evaluate applicable adherence, deviations, evidence, and reconsideration recommendations without requiring or inventing a goal.
+- Pending observation without a linked goal: preserve its status, source, and limitations without fabricating a goal.
+- Neither applicable: no additional ceremony.
+- Pending external outcomes may remain pending only when outside approved acceptance criteria; explicitly required outcome measurement is not waived. Do not silently change goals/principles, edit `PROMPTKIT.md`, start new work, or automatically run research, approval, or profile mutation.
+
 ---
 
 ## Completion Criteria
 - `./notes/progress-journal.md` is updated with a high-fidelity retro entry.
 - Major architectural decisions are documented as ADRs under `./docs/adrs/`, or explicitly recorded as `N/A — no new ADR` when the session produced no architectural decision.
 - `./notes/learning-plan.md` and `./notes/skill-matrix.md` reflect current progress and upcoming goals, or explicitly record `N/A — no competency or learning-plan change` when nothing changed.
+- Conditional outcome follow-up is recorded when applicable using existing evidence, keeping implementation acceptance separate from goal achievement, pending outcomes honest, and recommendations non-authorizing.
 - Developer has clear clarity on their next engineering spike or milestone.
 - Unreviewed retros stay `pending review`: no journal append certifies them, and no competency advancement is recorded.
 - Close the turn with the Dual-Compatible Telemetry Status Card ([`protocols/telemetry-cards.md`](../protocols/telemetry-cards.md)) when enabled (`status-cards: off` suppresses it; halts still fire).
