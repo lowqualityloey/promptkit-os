@@ -3398,6 +3398,42 @@ function Get-PrincipleContextEconomyVerdict {
     return 'PASS'
 }
 
+function Assert-LfNormalizedHashParity {
+    $baseHash = 'e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee'
+    $mutationHash = '99f67373cf217c9fe02696ea94a8d6ea4f3cbc3ad59b26434978bbd05be1d41a'
+    $standaloneHash = '558bbba819eb2c82a290db0729b065f60c1934745f4b5ed0be0a05a4f8c4f281'
+    $trailingHash = '5518ad7ad0bf17fedbf1de6fbec1220f428c9b8de5157131e14040509f40907d'
+    $noNewlineHash = 'bbfb79e82216bd2db1ad2c507d44ddf80aeb12f64f9562056afe93aad43154d9'
+    $cases = @(
+        @{ Name = 'canonical-lf'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta`n"); Expected = $baseHash; Forbidden = $null; Description = 'Hash parity: canonical LF input matches expected SHA-256' },
+        @{ Name = 'equivalent-crlf'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`r`nbeta`r`n"); Expected = $baseHash; Forbidden = $null; Description = 'Hash parity: equivalent CRLF input normalizes to expected SHA-256' },
+        @{ Name = 'content-mutation'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta!`n"); Expected = $mutationHash; Forbidden = $baseHash; Description = 'Hash parity: actual content mutation remains detectable' },
+        @{ Name = 'standalone-cr'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`rbeta`r`n"); Expected = $standaloneHash; Forbidden = $baseHash; Description = 'Hash parity: standalone carriage return remains detectable' },
+        @{ Name = 'trailing-whitespace'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha `nbeta`n"); Expected = $trailingHash; Forbidden = $baseHash; Description = 'Hash parity: trailing whitespace change remains detectable' },
+        @{ Name = 'missing-final-newline'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta"); Expected = $noNewlineHash; Forbidden = $baseHash; Description = 'Hash parity: missing terminal newline remains detectable' }
+    )
+    $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("promptkit-principle-hash-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+    try {
+        foreach ($case in $cases) {
+            $path = Join-Path $tmpDir ($case.Name + '.md')
+            [System.IO.File]::WriteAllBytes($path, $case.Bytes)
+            $actualHash = Get-LfNormalizedFileSha256 $path
+            $ok = ($actualHash -eq $case.Expected)
+            if ($null -ne $case.Forbidden) { $ok = $ok -and ($actualHash -ne $case.Forbidden) }
+            if ($ok) {
+                Write-Host "  ✅ PASS: $($case.Description)" -ForegroundColor Green
+                $script:PassCount++
+            } else {
+                Write-Host "  ❌ FAIL: $($case.Description) (got $actualHash, expected $($case.Expected))" -ForegroundColor Red
+                $script:FailCount++
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Assert-Contains 'templates/project-profile-template.md' '## 9\. Engineering Decision Principles \(Optional\)' 'Principle projection section is optional in the project profile'
 Assert-Contains 'templates/project-profile-template.md' 'project only Principle ID' 'Template section 9 limits the projection to the compact four-field subset'
 Assert-Contains 'templates/project-profile-template.md' 'never seed unapproved candidates' 'Unapproved candidate principles are never seeded into the profile'
@@ -3513,6 +3549,8 @@ if ($principleContext -eq 'PASS') {
     Write-Host "  ❌ FAIL: Principle context-economy boundary changed ($principleContext)" -ForegroundColor Red
     $script:FailCount++
 }
+
+Assert-LfNormalizedHashParity
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan

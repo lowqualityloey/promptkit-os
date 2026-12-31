@@ -3632,6 +3632,25 @@ principle_authority_rules_verdict() {
     printf 'PASS'
 }
 
+lf_normalized_sha256() {
+    local path="$1"
+    local line=""
+    # Hash LF-normalized bytes: git checkouts with * text=auto may materialize
+    # CRLF on Windows, so normalize only CRLF pairs and keep every other byte.
+    (
+        LC_ALL=C
+        while IFS= read -r line; do
+            if [[ "$line" == *$'\r' ]]; then
+                line="${line%$'\r'}"
+            fi
+            printf '%s\n' "$line"
+        done
+        if [ -n "$line" ]; then
+            printf '%s' "$line"
+        fi
+    ) < "$path" | sha256sum | awk '{print $1}'
+}
+
 principle_context_economy_verdict() {
     local workflow_count protocol_count template_count template_md_count balanced_hash lite_hash
     workflow_count="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')"
@@ -3642,8 +3661,8 @@ principle_context_economy_verdict() {
         printf 'FAIL:surface-counts'
         return 0
     fi
-    balanced_hash="$(sha256sum "$REPO_ROOT/templates/agent-directive-template.md" | awk '{print $1}')"
-    lite_hash="$(sha256sum "$REPO_ROOT/templates/agent-directive-lite-template.md" | awk '{print $1}')"
+    balanced_hash="$(lf_normalized_sha256 "$REPO_ROOT/templates/agent-directive-template.md")"
+    lite_hash="$(lf_normalized_sha256 "$REPO_ROOT/templates/agent-directive-lite-template.md")"
     if [ "$balanced_hash" != "ccd0993ebcce13b04f01417cc5b25536d23d723fad2ecfe044060330b8259a6d" ] || [ "$lite_hash" != "27d462d7b3af95c1ec437219e18e46c0a838dd2882859f97a762bbd6c1932acd" ]; then
         printf 'FAIL:directive-bytes-changed'
         return 0
@@ -3653,6 +3672,45 @@ principle_context_economy_verdict() {
         return 0
     fi
     printf 'PASS'
+}
+
+assert_principle_hash_case() {
+    local path="$1"
+    local expected="$2"
+    local forbidden="$3"
+    local desc="$4"
+    local actual
+    actual="$(lf_normalized_sha256 "$path")"
+    if [ "$actual" = "$expected" ] && { [ -z "$forbidden" ] || [ "$actual" != "$forbidden" ]; }; then
+        echo "  ✅ PASS: $desc"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $desc (got $actual, expected $expected)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+assert_principle_hash_parity() {
+    local dir="$BEHAVIORAL_TMP/principle-hash-parity"
+    local base_hash="e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+    local mutation_hash="99f67373cf217c9fe02696ea94a8d6ea4f3cbc3ad59b26434978bbd05be1d41a"
+    local standalone_hash="558bbba819eb2c82a290db0729b065f60c1934745f4b5ed0be0a05a4f8c4f281"
+    local trailing_hash="5518ad7ad0bf17fedbf1de6fbec1220f428c9b8de5157131e14040509f40907d"
+    local no_newline_hash="bbfb79e82216bd2db1ad2c507d44ddf80aeb12f64f9562056afe93aad43154d9"
+    mkdir -p "$dir"
+    printf 'alpha\nbeta\n' > "$dir/canonical-lf.md"
+    printf 'alpha\r\nbeta\r\n' > "$dir/equivalent-crlf.md"
+    printf 'alpha\nbeta!\n' > "$dir/content-mutation.md"
+    printf 'alpha\rbeta\r\n' > "$dir/standalone-cr.md"
+    printf 'alpha \nbeta\n' > "$dir/trailing-whitespace.md"
+    printf 'alpha\nbeta' > "$dir/missing-final-newline.md"
+    assert_principle_hash_case "$dir/canonical-lf.md" "$base_hash" "" 'Hash parity: canonical LF input matches expected SHA-256'
+    assert_principle_hash_case "$dir/equivalent-crlf.md" "$base_hash" "" 'Hash parity: equivalent CRLF input normalizes to expected SHA-256'
+    assert_principle_hash_case "$dir/content-mutation.md" "$mutation_hash" "$base_hash" 'Hash parity: actual content mutation remains detectable'
+    assert_principle_hash_case "$dir/standalone-cr.md" "$standalone_hash" "$base_hash" 'Hash parity: standalone carriage return remains detectable'
+    assert_principle_hash_case "$dir/trailing-whitespace.md" "$trailing_hash" "$base_hash" 'Hash parity: trailing whitespace change remains detectable'
+    assert_principle_hash_case "$dir/missing-final-newline.md" "$no_newline_hash" "$base_hash" 'Hash parity: missing terminal newline remains detectable'
+    rm -rf -- "$dir"
 }
 
 assert_contains "templates/project-profile-template.md" "## 9\. Engineering Decision Principles \(Optional\)" "Principle projection section is optional in the project profile"
@@ -3770,6 +3828,8 @@ else
     echo "  ❌ FAIL: Principle context-economy boundary changed ($principle_context)"
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
+
+assert_principle_hash_parity
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
