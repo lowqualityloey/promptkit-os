@@ -4134,8 +4134,8 @@ batch3_context_economy_verdict() {
         return 0
     fi
     local research_surfaces spike_templates
-    research_surfaces="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -printf '%f\n' | sort | tr '\n' ',')"
-    spike_templates="$(find "$REPO_ROOT/templates" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -printf '%f\n' | sort | tr '\n' ',')"
+    research_surfaces="$(find "$REPO_ROOT/workflows" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -exec basename {} \; | sort | tr '\n' ',')"
+    spike_templates="$(find "$REPO_ROOT/templates" -maxdepth 1 -type f \( -iname '*goal*' -o -iname '*research*' -o -iname '*spike*' \) -exec basename {} \; | sort | tr '\n' ',')"
     if [ "$research_surfaces" != "research.md," ] || [ "$spike_templates" != "spike-template.md," ]; then
         printf 'FAIL:new-research-surface'
         return 0
