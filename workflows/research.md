@@ -66,6 +66,8 @@ Evaluate 2 to 4 realistic options, always including the baseline:
 - **Candidate B (Leading Modern Standard)**: The most widely adopted modern solution.
 - **Candidate C (Lightweight / Specialized Alternative)**: A high-performance or minimal alternative.
 
+> **Principle compatibility (conditional)**: For a material decision touching a human-approved principle in `PROMPTKIT.md` §9 or named by the task, cite its `PRINCIPLE-*` ID. If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone, and open sources only when needed. Record compatibility, conflicts, justified deviations, and evidence-based challenges in existing Step 3/Step 5 artifacts as recommendations; never silently rewrite, retire, or promote a principle or auto-create an ADR or Principle Record. Mandatory constraints, approvals, and `protocols/discovery-intake.md` §G stay in force; never edit `PROMPTKIT.md` read-only.
+
 > [!TIP]
 > **Subagent Parallel Fan-Out (`protocols/subagent-delegation.md`)**:
 > Check the active profile first: fan out read-only evaluation whenever the host supports concurrent subagents — Balanced may do this. Reserve Turbo for candidates whose benchmark must write a scaffold into the workspace, and evaluate those sequentially in-thread until Turbo is active. When fanning out (e.g. Subagent 1 evaluates Candidate A, Subagent 2 benchmarks Candidate B), require each subagent to return a compact 10-line synthesis adhering to the Multi-Vector Evaluation Dimensions below.

@@ -2600,87 +2600,284 @@ try {
         }
     }
 
-    # v2.14 Batch 1: fresh profiles include the optional goal projection section,
-    # while legacy profiles without §8 remain byte-identical and existing approved
-    # or externally authoritative entries are preserved by installer updates.
-    $goalFreshRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-fresh") -Force).FullName
-    $goalFreshOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalFreshRoot, "--balanced", "--host=agents")
-    if ($goalFreshOut.ExitCode -ne 0) { throw "Failed Test 43: fresh init failed: $($goalFreshOut.Output)" }
-    $goalFreshProfilePath = Join-Path $goalFreshRoot "PROMPTKIT.md"
-    $goalFreshProfile = [System.IO.File]::ReadAllText($goalFreshProfilePath, [System.Text.Encoding]::UTF8)
-    if ($goalFreshProfile -notmatch "(?m)^## 8\. Project Goals & Subsystem Objectives \(Optional\)\r?$") { throw "Failed Test 43: fresh profile missing optional goal section" }
-    if (-not $goalFreshProfile.Contains("Non-authoritative projection — compact empty placeholder.")) { throw "Failed Test 43: fresh profile goal placeholder is not compact and non-authoritative" }
-    if (-not $goalFreshProfile.Contains("Leave this section empty unless a human-approved goal exists.")) { throw "Failed Test 43: fresh profile goal placeholder is not empty by default" }
-    if (-not $goalFreshProfile.Contains("Project only: Goal ID | Scope | Source | Observable Success Signal (optional).")) { throw "Failed Test 43: fresh profile goal placeholder missing compact projection fields" }
-    if (-not $goalFreshProfile.Contains("Never add an agent-proposed or unapproved candidate goal.")) { throw "Failed Test 43: fresh profile does not reject unapproved candidates" }
-    if ($goalFreshProfile -match '(?m)^- (\*\*)?Goal ID:|GOAL-[a-z0-9]') { throw "Failed Test 43: fresh profile seeded a populated or unapproved goal entry" }
+    # v2.14 Batch 2: section-aware Test 43 fixtures cover optional §8 and §9
+    # independently. Section boundaries are always the earliest of the next
+    # level-two heading, a machine-readable metadata footer, or EOF.
+    $principleH8 = '## 8. Project Goals'
+    $principleH9 = '## 9. Engineering Decision Principles'
 
-    $goalFreshLines = [System.IO.File]::ReadAllLines($goalFreshProfilePath)
-    $goalLegacyLines = [System.Collections.Generic.List[string]]::new()
-    $skipGoalSection = $false
-    foreach ($goalLine in $goalFreshLines) {
-        if ($goalLine -match '^## 8\. Project Goals') { $skipGoalSection = $true; continue }
-        if ($skipGoalSection -and $goalLine -match '^profile:') {
-            $skipGoalSection = $false
-            $goalLegacyLines.Add("")
-            $goalLegacyLines.Add("<!-- B1_LEGACY_MARKER -->")
-            $goalLegacyLines.Add("")
+    function Get-PrincipleSectionContent {
+        param([string]$Content, [string]$HeadingPrefix)
+        $lines = ($Content -replace "`r", '') -split "`n"
+        $out = [System.Collections.Generic.List[string]]::new()
+        $inSection = $false
+        foreach ($line in $lines) {
+            if (-not $inSection -and $line.StartsWith($HeadingPrefix)) { $inSection = $true; $out.Add($line); continue }
+            if ($inSection) {
+                if ($line -match '^## ' -or $line -match '^[a-z][a-z0-9_-]*:[ \t]') { break }
+                $out.Add($line)
+            }
         }
-        if (-not $skipGoalSection) { $goalLegacyLines.Add($goalLine) }
+        return ($out -join "`n")
     }
-    $goalLegacyRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-legacy") -Force).FullName
-    $goalLegacyProfilePath = Join-Path $goalLegacyRoot "PROMPTKIT.md"
-    $goalLegacyContent = ($goalLegacyLines -join "`n") + "`n"
-    [System.IO.File]::WriteAllText($goalLegacyProfilePath, $goalLegacyContent, $utf8NoBom)
-    $goalLegacyBeforeBytes = [System.IO.File]::ReadAllBytes($goalLegacyProfilePath)
-    $goalLegacyBefore = [System.IO.File]::ReadAllText($goalLegacyProfilePath, [System.Text.Encoding]::UTF8)
-    if ($goalLegacyBefore -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: legacy fixture still contains goal section before installer run" }
-    $goalLegacyOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalLegacyRoot, "--balanced", "--host=agents")
-    if ($goalLegacyOut.ExitCode -ne 0) { throw "Failed Test 43: legacy init failed: $($goalLegacyOut.Output)" }
-    $goalLegacyAfterBytes = [System.IO.File]::ReadAllBytes($goalLegacyProfilePath)
-    $goalLegacyAfter = [System.IO.File]::ReadAllText($goalLegacyProfilePath, [System.Text.Encoding]::UTF8)
-    if ([Convert]::ToBase64String($goalLegacyBeforeBytes) -cne [Convert]::ToBase64String($goalLegacyAfterBytes)) { throw "Failed Test 43: legacy profile bytes changed during installer update" }
-    if ($goalLegacyAfter -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: installer added goal section to legacy profile" }
-    if (-not $goalLegacyAfter.Contains("<!-- B1_LEGACY_MARKER -->")) { throw "Failed Test 43: legacy profile marker not preserved" }
-    if (-not $goalLegacyAfter.Contains("## 7. Non-Negotiable Architecture Rules & Guardrails")) { throw "Failed Test 43: legacy profile was overwritten" }
 
-    $goalApprovedRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "goal-approved") -Force).FullName
-    $goalApprovedProfilePath = Join-Path $goalApprovedRoot "PROMPTKIT.md"
-    $goalApprovedLines = [System.Collections.Generic.List[string]]::new()
-    $goalInserted = $false
-    $goalInSection = $false
-    foreach ($goalLine in $goalFreshLines) {
-        if ($goalLine -match '^## 8\. Project Goals') { $goalInSection = $true }
-        if ($goalInSection -and -not $goalInserted -and $goalLine -match '^profile:') {
-            $goalApprovedLines.Add('- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports')
-            $goalApprovedLines.Add('- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed')
-            $goalApprovedLines.Add("")
-            $goalInserted = $true
-            $goalInSection = $false
+    function Remove-PrincipleProfileSection {
+        param([string[]]$Lines, [string]$HeadingPrefix)
+        $out = [System.Collections.Generic.List[string]]::new()
+        $skip = $false
+        foreach ($line in $Lines) {
+            $probe = $line -replace "`r", ''
+            if (-not $skip -and $probe.StartsWith($HeadingPrefix)) { $skip = $true; continue }
+            if ($skip) {
+                if ($probe -match '^## ' -or $probe -match '^[a-z][a-z0-9_-]*:[ \t]') { $skip = $false } else { continue }
+            }
+            $out.Add($line)
         }
-        $goalApprovedLines.Add($goalLine)
+        return $out.ToArray()
     }
-    if (-not $goalInserted) { throw "Failed Test 43: approved/external fixture could not locate section 8 projection area" }
-    $goalApprovedContent = ($goalApprovedLines -join "`n") + "`n"
-    [System.IO.File]::WriteAllText($goalApprovedProfilePath, $goalApprovedContent, $utf8NoBom)
-    $goalApprovedBeforeBytes = [System.IO.File]::ReadAllBytes($goalApprovedProfilePath)
-    $goalApprovedBefore = [System.IO.File]::ReadAllText($goalApprovedProfilePath, [System.Text.Encoding]::UTF8)
-    $goalApprovedOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $goalApprovedRoot, "--balanced", "--host=agents")
-    if ($goalApprovedOut.ExitCode -ne 0) { throw "Failed Test 43: approved/external init failed: $($goalApprovedOut.Output)" }
-    $goalApprovedAfterBytes = [System.IO.File]::ReadAllBytes($goalApprovedProfilePath)
-    $goalApprovedAfter = [System.IO.File]::ReadAllText($goalApprovedProfilePath, [System.Text.Encoding]::UTF8)
-    if ([Convert]::ToBase64String($goalApprovedBeforeBytes) -cne [Convert]::ToBase64String($goalApprovedAfterBytes)) { throw "Failed Test 43: approved/external goal entry bytes changed during installer update" }
-    $goalApprovedInSection = 0
-    $goalInSection = $false
-    foreach ($goalLine in ($goalApprovedAfter -split '\r?\n')) {
-        if ($goalLine -match '^## 8\. Project Goals') { $goalInSection = $true; continue }
-        if ($goalInSection -and $goalLine -match '^profile:') { $goalInSection = $false; continue }
-        if ($goalInSection -and $goalLine -match '^- GOAL-demo-00[12] \|') { $goalApprovedInSection += 1 }
+
+    function Add-PrincipleEntriesBeforeSectionEnd {
+        param([string[]]$Lines, [string]$HeadingPrefix, [string[]]$Entries)
+        $out = [System.Collections.Generic.List[string]]::new()
+        $inSection = $false
+        $inserted = $false
+        foreach ($line in $Lines) {
+            $probe = $line -replace "`r", ''
+            if ($inSection -and ($probe -match '^## ' -or $probe -match '^[a-z][a-z0-9_-]*:[ \t]')) {
+                if (-not $inserted) { foreach ($entry in $Entries) { $out.Add($entry) }; $inserted = $true }
+                $inSection = $false
+            }
+            if (-not $inSection -and $probe.StartsWith($HeadingPrefix)) { $inSection = $true }
+            $out.Add($line)
+        }
+        if ($inSection -and -not $inserted) { foreach ($entry in $Entries) { $out.Add($entry) } }
+        return $out.ToArray()
     }
-    if ($goalApprovedInSection -ne 2) { throw "Failed Test 43: approved/external entries are not inside section 8" }
-    if (([regex]::Matches($goalApprovedAfter, [regex]::Escape('- GOAL-demo-001 |'))).Count -ne 1) { throw "Failed Test 43: approved goal projection duplicated or lost" }
-    if (([regex]::Matches($goalApprovedAfter, [regex]::Escape('- GOAL-demo-002 |'))).Count -ne 1) { throw "Failed Test 43: external authoritative reference duplicated or lost" }
-    Write-Host "Goal-section compatibility guard: init.ps1 fresh/empty/legacy/approved/external-authority profiles ok"
+
+    function Add-PrincipleLinesBeforeFooter {
+        param([string[]]$Lines, [string[]]$BlockLines)
+        $out = [System.Collections.Generic.List[string]]::new()
+        $inserted = $false
+        foreach ($line in $Lines) {
+            if (-not $inserted -and $line -match '^profile:') { foreach ($blockLine in $BlockLines) { $out.Add($blockLine) }; $inserted = $true }
+            $out.Add($line)
+        }
+        if (-not $inserted) { throw "Failed Test 43: could not locate profile metadata footer for section 10 fixture" }
+        return $out.ToArray()
+    }
+
+    function Write-PrincipleProfile {
+        param([string]$Path, [string[]]$Lines)
+        [System.IO.File]::WriteAllText($Path, (($Lines -join "`n") + "`n"), $utf8NoBom)
+    }
+
+    function Test-FreshGoalSectionContent {
+        param([string]$Section)
+        if ([string]::IsNullOrWhiteSpace($Section)) { return $false }
+        $needles = @(
+            '## 8. Project Goals & Subsystem Objectives (Optional)',
+            'Non-authoritative projection — compact empty placeholder.',
+            'Leave this section empty unless a human-approved goal exists.',
+            'Project only: Goal ID | Scope | Source | Observable Success Signal (optional).',
+            'Never add an agent-proposed or unapproved candidate goal.'
+        )
+        foreach ($needle in $needles) {
+            if (-not $Section.Contains($needle)) { return $false }
+        }
+        if ($Section -match '(?m)^- (\*\*)?Goal ID(\*\*)?:|GOAL-[a-z0-9]') { return $false }
+        if ($Section -match '(?m)^(profile|tracking):') { return $false }
+        return $true
+    }
+
+    function Test-FreshPrincipleSectionContent {
+        param([string]$Section)
+        if ([string]::IsNullOrWhiteSpace($Section)) { return $false }
+        $needles = @(
+            '## 9. Engineering Decision Principles (Optional)',
+            'Non-authoritative compact placeholder',
+            'keep empty unless a human-approved principle exists',
+            'project only Principle ID | Scope | Source | optional concise Statement',
+            'never seed unapproved candidates',
+            'legacy profiles remain valid',
+            'Never reconstruct approved content or edit silently',
+            'reconcile only by authorized edit from verified source or explicit human correction',
+            'Rules: protocols/discovery-intake.md §G'
+        )
+        foreach ($needle in $needles) {
+            if (-not $Section.Contains($needle)) { return $false }
+        }
+        if ($Section -match '(?m)^- (\*\*)?(Principle ID|Statement|Scope|Rationale|Source / Provenance|Conflict Handling|Approval Evidence|Status / Supersession)(\*\*)?:|^- PRINCIPLE-[a-z0-9]') { return $false }
+        if ($Section -match '(?m)^(profile|tracking):') { return $false }
+        return $true
+    }
+
+    $principleFreshRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-fresh") -Force).FullName
+    $principleFreshOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleFreshRoot, "--balanced", "--host=agents")
+    if ($principleFreshOut.ExitCode -ne 0) { throw "Failed Test 43: fresh init failed: $($principleFreshOut.Output)" }
+    $principleFreshPath = Join-Path $principleFreshRoot "PROMPTKIT.md"
+    $principleFresh = [System.IO.File]::ReadAllText($principleFreshPath, [System.Text.Encoding]::UTF8)
+    if ($principleFresh -notmatch "(?m)^## 8\. Project Goals & Subsystem Objectives \(Optional\)\r?$") { throw "Failed Test 43: fresh profile missing optional goal section" }
+    if ($principleFresh -notmatch "(?m)^## 9\. Engineering Decision Principles \(Optional\)\r?$") { throw "Failed Test 43: fresh profile missing optional principle section" }
+    $principleFreshGoalSection = Get-PrincipleSectionContent -Content $principleFresh -HeadingPrefix $principleH8
+    $principleFreshSection9 = Get-PrincipleSectionContent -Content $principleFresh -HeadingPrefix $principleH9
+    if (-not (Test-FreshGoalSectionContent -Section $principleFreshGoalSection)) { throw "Failed Test 43: fresh profile section 8 failed Batch 1 placeholder/empty guard" }
+    if (-not (Test-FreshPrincipleSectionContent -Section $principleFreshSection9)) { throw "Failed Test 43: fresh profile section 9 failed placeholder/empty guard" }
+    # Negative controls: the fresh-section guards reject invalid section entries.
+    if (Test-FreshGoalSectionContent -Section ($principleFreshGoalSection + "`n- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001")) { throw "Failed Test 43: fresh section 8 guard accepted a populated GOAL-* entry" }
+    if (Test-FreshGoalSectionContent -Section ($principleFreshGoalSection + "`n- **Goal ID**: GOAL-demo-001")) { throw "Failed Test 43: fresh section 8 guard accepted a populated Goal ID field" }
+    if (Test-FreshGoalSectionContent -Section ($principleFreshGoalSection -replace [regex]::Escape('Leave this section empty unless a human-approved goal exists.'), '')) { throw "Failed Test 43: fresh section 8 guard accepted missing empty-by-default guidance" }
+    if (Test-FreshPrincipleSectionContent -Section ($principleFreshSection9 + "`n- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001")) { throw "Failed Test 43: fresh section 9 guard accepted a populated PRINCIPLE-* entry" }
+    if (Test-FreshPrincipleSectionContent -Section ($principleFreshSection9 + "`n- **Principle ID**: PRINCIPLE-demo-001")) { throw "Failed Test 43: fresh section 9 guard accepted a populated Principle ID field" }
+    if (Test-FreshPrincipleSectionContent -Section ($principleFreshSection9 -replace [regex]::Escape('Non-authoritative compact placeholder'), '')) { throw "Failed Test 43: fresh section 9 guard accepted missing non-authoritative placeholder text" }
+    $principleFreshBeforeBytes = [System.IO.File]::ReadAllBytes($principleFreshPath)
+    $principleFreshRerun = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleFreshRoot, "--balanced", "--host=agents")
+    if ($principleFreshRerun.ExitCode -ne 0) { throw "Failed Test 43: fresh rerun failed: $($principleFreshRerun.Output)" }
+    $principleFreshAfterBytes = [System.IO.File]::ReadAllBytes($principleFreshPath)
+    if ([Convert]::ToBase64String($principleFreshBeforeBytes) -cne [Convert]::ToBase64String($principleFreshAfterBytes)) { throw "Failed Test 43: fresh canonical LF profile not byte-identical on no-op rerun" }
+
+    $principleFreshLines = [System.IO.File]::ReadAllLines($principleFreshPath)
+    $principleLegacyLines = @(Remove-PrincipleProfileSection -Lines $principleFreshLines -HeadingPrefix $principleH8)
+    $principleLegacyLines = @(Remove-PrincipleProfileSection -Lines $principleLegacyLines -HeadingPrefix $principleH9)
+    $principleLegacyWithMarker = [System.Collections.Generic.List[string]]::new()
+    $principleMarkerInserted = $false
+    foreach ($line in $principleLegacyLines) {
+        if (-not $principleMarkerInserted -and $line -match '^profile:') { $principleLegacyWithMarker.Add('<!-- B2_LEGACY_MARKER -->'); $principleLegacyWithMarker.Add(''); $principleMarkerInserted = $true }
+        $principleLegacyWithMarker.Add($line)
+    }
+    if (-not $principleMarkerInserted) { throw "Failed Test 43: legacy fixture could not locate profile footer" }
+    $principleLegacyRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-legacy") -Force).FullName
+    $principleLegacyPath = Join-Path $principleLegacyRoot "PROMPTKIT.md"
+    Write-PrincipleProfile -Path $principleLegacyPath -Lines $principleLegacyWithMarker.ToArray()
+    $principleLegacyBeforeBytes = [System.IO.File]::ReadAllBytes($principleLegacyPath)
+    $principleLegacyOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleLegacyRoot, "--balanced", "--host=agents")
+    if ($principleLegacyOut.ExitCode -ne 0) { throw "Failed Test 43: legacy init failed: $($principleLegacyOut.Output)" }
+    $principleLegacyAfterBytes = [System.IO.File]::ReadAllBytes($principleLegacyPath)
+    $principleLegacyAfter = [System.IO.File]::ReadAllText($principleLegacyPath, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($principleLegacyBeforeBytes) -cne [Convert]::ToBase64String($principleLegacyAfterBytes)) { throw "Failed Test 43: legacy profile bytes changed during installer update" }
+    if ($principleLegacyAfter -match "(?m)^## 8\. Project Goals" -or $principleLegacyAfter -match "(?m)^## 9\. Engineering Decision Principles") { throw "Failed Test 43: installer added an optional section to legacy profile" }
+    if (-not $principleLegacyAfter.Contains("<!-- B2_LEGACY_MARKER -->") -or -not $principleLegacyAfter.Contains("## 7. Non-Negotiable Architecture Rules & Guardrails")) { throw "Failed Test 43: legacy profile marker or section 7 lost" }
+
+    # Section 8 only: approved DECISION and external policy entries stay intact.
+    $principleH8Root = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-h8") -Force).FullName
+    $principleH8Path = Join-Path $principleH8Root "PROMPTKIT.md"
+    $principleH8Lines = @(Remove-PrincipleProfileSection -Lines $principleFreshLines -HeadingPrefix $principleH9)
+    $principleH8Lines = @(Add-PrincipleEntriesBeforeSectionEnd -Lines $principleH8Lines -HeadingPrefix $principleH8 -Entries @(
+        '- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports',
+        '- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed',
+        'User-maintained goal notes stay untouched.'
+    ))
+    Write-PrincipleProfile -Path $principleH8Path -Lines $principleH8Lines
+    $principleH8BeforeBytes = [System.IO.File]::ReadAllBytes($principleH8Path)
+    $principleH8Out = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleH8Root, "--balanced", "--host=agents")
+    if ($principleH8Out.ExitCode -ne 0) { throw "Failed Test 43: section 8-only init failed: $($principleH8Out.Output)" }
+    $principleH8AfterBytes = [System.IO.File]::ReadAllBytes($principleH8Path)
+    $principleH8After = [System.IO.File]::ReadAllText($principleH8Path, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($principleH8BeforeBytes) -cne [Convert]::ToBase64String($principleH8AfterBytes)) { throw "Failed Test 43: section 8-only profile bytes changed during installer update" }
+    $principleH8Slice = Get-PrincipleSectionContent -Content $principleH8After -HeadingPrefix $principleH8
+    if (-not $principleH8Slice.Contains('User-maintained goal notes stay untouched.')) { throw "Failed Test 43: user-written section 8 content lost" }
+    if (([regex]::Matches($principleH8Slice, [regex]::Escape('- GOAL-demo-001 |'))).Count -ne 1 -or ([regex]::Matches($principleH8Slice, [regex]::Escape('- GOAL-demo-002 |'))).Count -ne 1) { throw "Failed Test 43: approved/external goal entry lost or duplicated" }
+    if ($principleH8After -match "(?m)^## 9\. Engineering Decision Principles") { throw "Failed Test 43: installer added section 9 to section 8-only profile" }
+
+    # Section 9 only: approved DECISION and external policy entries stay intact.
+    $principleH9Root = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-h9") -Force).FullName
+    $principleH9Path = Join-Path $principleH9Root "PROMPTKIT.md"
+    $principleH9Lines = @(Remove-PrincipleProfileSection -Lines $principleFreshLines -HeadingPrefix $principleH8)
+    $principleH9Lines = @(Add-PrincipleEntriesBeforeSectionEnd -Lines $principleH9Lines -HeadingPrefix $principleH9 -Entries @(
+        '- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001 | Statement (optional): extend existing features before automation',
+        '- PRINCIPLE-demo-002 | Scope: auth | Source: policy: docs/ENGINEERING-PRINCIPLES.md#auth | Statement (optional): deny by default',
+        'User-maintained principle notes stay untouched.'
+    ))
+    Write-PrincipleProfile -Path $principleH9Path -Lines $principleH9Lines
+    $principleH9BeforeBytes = [System.IO.File]::ReadAllBytes($principleH9Path)
+    $principleH9Out = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleH9Root, "--balanced", "--host=agents")
+    if ($principleH9Out.ExitCode -ne 0) { throw "Failed Test 43: section 9-only init failed: $($principleH9Out.Output)" }
+    $principleH9AfterBytes = [System.IO.File]::ReadAllBytes($principleH9Path)
+    $principleH9After = [System.IO.File]::ReadAllText($principleH9Path, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($principleH9BeforeBytes) -cne [Convert]::ToBase64String($principleH9AfterBytes)) { throw "Failed Test 43: section 9-only profile bytes changed during installer update" }
+    $principleH9Slice = Get-PrincipleSectionContent -Content $principleH9After -HeadingPrefix $principleH9
+    if (-not $principleH9Slice.Contains('User-maintained principle notes stay untouched.')) { throw "Failed Test 43: user-written section 9 content lost" }
+    if (([regex]::Matches($principleH9Slice, [regex]::Escape('- PRINCIPLE-demo-001 |'))).Count -ne 1 -or ([regex]::Matches($principleH9Slice, [regex]::Escape('- PRINCIPLE-demo-002 |'))).Count -ne 1) { throw "Failed Test 43: approved/external principle entry lost or duplicated" }
+    if ($principleH9After -match "(?m)^## 8\. Project Goals") { throw "Failed Test 43: installer added section 8 to section 9-only profile" }
+
+    # Both sections populated independently, user-written content, footer, and §10.
+    $principleBothRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-both") -Force).FullName
+    $principleBothPath = Join-Path $principleBothRoot "PROMPTKIT.md"
+    $principleBothLines = @(Add-PrincipleEntriesBeforeSectionEnd -Lines $principleFreshLines -HeadingPrefix $principleH8 -Entries @(
+        '- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports',
+        '- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed',
+        'User-maintained goal notes stay untouched.'
+    ))
+    $principleBothLines = @(Add-PrincipleEntriesBeforeSectionEnd -Lines $principleBothLines -HeadingPrefix $principleH9 -Entries @(
+        '- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001 | Statement (optional): extend existing features before automation',
+        '- PRINCIPLE-demo-002 | Scope: auth | Source: policy: docs/ENGINEERING-PRINCIPLES.md#auth | Statement (optional): deny by default',
+        'User-maintained principle notes stay untouched.'
+    ))
+    $principleBothLines = @(Add-PrincipleLinesBeforeFooter -Lines $principleBothLines -BlockLines @(
+        '---',
+        '',
+        '## 10. Project Notes',
+        '',
+        'User-authored note with words GOAL-extra-999 and PRINCIPLE-extra-999 that must stay outside sections 8 and 9.'
+    ))
+    Write-PrincipleProfile -Path $principleBothPath -Lines $principleBothLines
+    $principleBothContent = [System.IO.File]::ReadAllText($principleBothPath, [System.Text.Encoding]::UTF8)
+    $principleBothH9Index = $principleBothContent.IndexOf('## 9. Engineering Decision Principles')
+    $principleBothH10Index = $principleBothContent.IndexOf('## 10. Project Notes')
+    $principleBothProfileIndex = $principleBothContent.IndexOf("`nprofile: balanced")
+    $principleBothFooterIndex = $principleBothContent.IndexOf("`ntracking: local")
+    if ($principleBothH9Index -lt 0 -or $principleBothH10Index -le $principleBothH9Index -or $principleBothProfileIndex -le $principleBothH10Index -or $principleBothFooterIndex -le $principleBothProfileIndex) {
+        throw "Failed Test 43: section 10 fixture must follow section 9 and precede profile/tracking metadata footer"
+    }
+    $principleBothBeforeBytes = [System.IO.File]::ReadAllBytes($principleBothPath)
+    $principleBothOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleBothRoot, "--balanced", "--host=agents")
+    if ($principleBothOut.ExitCode -ne 0) { throw "Failed Test 43: both-sections init failed: $($principleBothOut.Output)" }
+    $principleBothAfterBytes = [System.IO.File]::ReadAllBytes($principleBothPath)
+    $principleBothAfter = [System.IO.File]::ReadAllText($principleBothPath, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($principleBothBeforeBytes) -cne [Convert]::ToBase64String($principleBothAfterBytes)) { throw "Failed Test 43: both-sections profile bytes changed during installer update" }
+    $principleBoth8 = Get-PrincipleSectionContent -Content $principleBothAfter -HeadingPrefix $principleH8
+    $principleBoth9 = Get-PrincipleSectionContent -Content $principleBothAfter -HeadingPrefix $principleH9
+    foreach ($needle in @('- GOAL-demo-001 |','- GOAL-demo-002 |','User-maintained goal notes stay untouched.')) {
+        if (([regex]::Matches($principleBoth8, [regex]::Escape($needle))).Count -ne 1) { throw "Failed Test 43: section 8 entry lost or duplicated" }
+    }
+    foreach ($needle in @('- PRINCIPLE-demo-001 |','- PRINCIPLE-demo-002 |','User-maintained principle notes stay untouched.')) {
+        if (([regex]::Matches($principleBoth9, [regex]::Escape($needle))).Count -ne 1) { throw "Failed Test 43: section 9 entry lost or duplicated" }
+    }
+    if ($principleBoth8.Contains('- PRINCIPLE-demo-001 |')) { throw "Failed Test 43: section 8 boundary leaked into section 9" }
+    if ($principleBoth9.Contains('- GOAL-demo-001 |')) { throw "Failed Test 43: section 9 boundary leaked into section 8" }
+    if ($principleBoth9.Contains('PRINCIPLE-extra-999')) { throw "Failed Test 43: section 9 did not stop at the next level-two heading" }
+    if ($principleBoth9.Contains('## 10. Project Notes')) { throw "Failed Test 43: section 9 slice includes the next heading" }
+    if ($principleBoth9 -match '(?m)^profile: balanced') { throw "Failed Test 43: section 9 did not stop at the machine footer" }
+    if ($principleBoth9 -match '(?m)^tracking: local') { throw "Failed Test 43: section 9 did not stop at the machine footer" }
+    if ($principleBoth8 -match '(?m)^profile: balanced') { throw "Failed Test 43: section 8 did not stop at the machine footer" }
+    if (-not $principleBothAfter.Contains("## 10. Project Notes") -or -not $principleBothAfter.Contains('User-authored note with words GOAL-extra-999 and PRINCIPLE-extra-999')) { throw "Failed Test 43: subsequent section 10 or user-written content lost" }
+
+    # EOF delimiter probe (helper-only fixture; canonical profile footer is absent).
+    $principleEofContent = "## 9. Engineering Decision Principles (Optional)`n- PRINCIPLE-eof-001 | Scope: project | Source: DECISION-eof-001`n"
+    $principleEofSlice = Get-PrincipleSectionContent -Content $principleEofContent -HeadingPrefix $principleH9
+    if (-not $principleEofSlice.Contains('- PRINCIPLE-eof-001 |')) { throw "Failed Test 43: section helper failed at EOF boundary" }
+
+    # CRLF case is exercised separately: existing init.ps1 normalizes CRLF to LF
+    # while preserving section content. Byte identity is not claimed for CRLF.
+    $principleCrlfRoot = (New-Item -ItemType Directory -Path (Join-Path $TestRoot "principle-crlf") -Force).FullName
+    $principleCrlfPath = Join-Path $principleCrlfRoot "PROMPTKIT.md"
+    $principleCrlfContent = $principleBothContent.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    [System.IO.File]::WriteAllText($principleCrlfPath, $principleCrlfContent, $utf8NoBom)
+    if (-not $principleCrlfContent.Contains("`r")) { throw "Failed Test 43: CRLF fixture was not CRLF" }
+    $principleCrlfBeforeBytes = [System.IO.File]::ReadAllBytes($principleCrlfPath)
+    $principleCrlfOut = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleCrlfRoot, "--balanced", "--host=agents")
+    if ($principleCrlfOut.ExitCode -ne 0) { throw "Failed Test 43: CRLF init failed: $($principleCrlfOut.Output)" }
+    $principleCrlfAfterBytes = [System.IO.File]::ReadAllBytes($principleCrlfPath)
+    $principleCrlfAfter = [System.IO.File]::ReadAllText($principleCrlfPath, [System.Text.Encoding]::UTF8)
+    if ([Convert]::ToBase64String($principleCrlfBeforeBytes) -ceq [Convert]::ToBase64String($principleCrlfAfterBytes)) { throw "Failed Test 43: CRLF fixture unexpectedly byte-identical; existing init.ps1 normalizes line endings" }
+    if ($principleCrlfAfter.Contains("`r")) { throw "Failed Test 43: existing init.ps1 CRLF normalization did not produce LF" }
+    if (-not $principleCrlfAfter.Contains('- PRINCIPLE-demo-001 |') -or -not $principleCrlfAfter.Contains('User-authored note with words GOAL-extra-999 and PRINCIPLE-extra-999')) { throw "Failed Test 43: CRLF normalization lost section content" }
+    if (-not ($principleCrlfAfter -ceq $principleBothContent)) { throw "Failed Test 43: normalized CRLF content differs from canonical LF content" }
+    $principleCrlfBeforeRerunBytes = [System.IO.File]::ReadAllBytes($principleCrlfPath)
+    $principleCrlfRerun = Invoke-InitInProcess -ScriptPath (Join-Path $RepoRoot "init.ps1") -ArgTokens @("-ProjectRoot", $principleCrlfRoot, "--balanced", "--host=agents")
+    if ($principleCrlfRerun.ExitCode -ne 0) { throw "Failed Test 43: normalized CRLF rerun failed: $($principleCrlfRerun.Output)" }
+    $principleCrlfAfterRerunBytes = [System.IO.File]::ReadAllBytes($principleCrlfPath)
+    if ([Convert]::ToBase64String($principleCrlfBeforeRerunBytes) -cne [Convert]::ToBase64String($principleCrlfAfterRerunBytes)) { throw "Failed Test 43: normalized CRLF profile is not stable on second rerun" }
+    Write-Host "Section-aware goal/principle projection guard: init.ps1 fresh/empty/legacy/section8-only/section9-only/both/section10/footer/EOF/LF/CRLF profiles ok (CRLF normalization to LF disclosed)"
 
     Write-Host "init.ps1 non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical -Help/--help with the full option list, CRLF/LF compatibility, duplicate/reversed/incomplete markers, literal $, UTF-8 emoji/CJK, directory target, strict byte-idempotency, host selection, add-host, custom-target, containment, transaction rollback, GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert tests, directive-block strip mode (mixed prose preserved, whitespace-only host file deleted, CRLF and no-final-newline EOF bytes preserved, --dry-run writes nothing, malformed and reversed markers refused, door-matched .promptkit/ removal hints, canonical protected-path aliases including the Windows separator form and an in-repo symlink), the manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and the QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, two names for one inode stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= and still overridable by one, and the PowerShell twin pinned by shape) passed." -ForegroundColor Green
     }

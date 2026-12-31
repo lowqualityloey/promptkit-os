@@ -3288,6 +3288,270 @@ if ($intakeBoundary -eq 'PASS') {
     $script:FailCount++
 }
 
+# ==============================================================================
+# v2.14 Batch 2: Engineering Decision Principles
+# ==============================================================================
+
+Write-Host "`nv2.14 Batch 2: Engineering Decision Principles" -ForegroundColor Yellow
+
+function Get-PrincipleProjectionSubsetVerdict {
+    $template = Get-CachedNormalizedFileText -FullPath (Join-Path $RepoRoot 'templates/project-profile-template.md')
+    if ($null -eq $template -or $template -notmatch '(?ms)^## 9\. Engineering Decision Principles.*?(?=^## |^(?:profile|tracking):|\z)') { return 'FAIL:missing-section' }
+    $section = $Matches[0]
+    $needles = @(
+        'Non-authoritative compact placeholder',
+        'keep empty unless a human-approved principle exists',
+        'project only Principle ID | Scope | Source | optional concise Statement',
+        'never seed unapproved candidates',
+        'legacy profiles remain valid',
+        'Never reconstruct approved content or edit silently',
+        'reconcile only by authorized edit from verified source or explicit human correction',
+        'Rules: protocols/discovery-intake.md §G'
+    )
+    foreach ($needle in $needles) {
+        if (-not $section.Contains($needle)) { return 'FAIL:missing-field' }
+    }
+    if ($section -match '(?m)^- (\*\*)?(Principle ID|Statement|Scope|Rationale|Source / Provenance|Conflict Handling|Approval Evidence|Status / Supersession):|^- PRINCIPLE-[a-z0-9]') { return 'FAIL:populated-or-duplicated-schema' }
+    return 'PASS'
+}
+
+function Get-PrincipleAuthorityRulesVerdict {
+    $protocol = Get-CachedNormalizedFileText -FullPath (Join-Path $RepoRoot 'protocols/discovery-intake.md')
+    if ($null -eq $protocol -or $protocol -notmatch '(?ms)^#### Principle Records \(Optional\).*?(?=^#### |\z)') { return 'FAIL:missing-section' }
+    $section = $Matches[0]
+    $needles = @(
+        'Optional section for durable, human-approved engineering decision principles; omit when none exist. Legacy records remain valid.',
+        'Use one record per approved principle with a stable `PRINCIPLE-<project-slug>-<nnn>` identifier',
+        '- **Principle ID**: `PRINCIPLE-<project-slug>-<nnn>` — immutable once referenced.',
+        '- **Statement**:',
+        '- **Scope**:',
+        '- **Rationale**:',
+        '- **Source / Provenance**: confirmed `DECISION-<spec-slug>-<nnn>` or `policy: <project-relative path>#<anchor>`.',
+        '- **Conflict Handling**:',
+        '- **Approval Evidence**:',
+        '- **Status / Supersession**: `approved | superseded`; supersession retains identity and provenance.',
+        'Explicit human approval may be captured through an existing workflow or record',
+        'canonical provenance must resolve to a confirmed `DECISION-*` or existing `policy: <project-relative path>#<anchor>`',
+        'Workflow records may hold approval evidence pointing to that decision',
+        'generic workflow notes, agent observations, or assumptions cannot independently establish approval',
+        'Candidates stay in the Later ledger or an open `ASSUMPTION-*` record, never a Principle Record or `PROMPTKIT.md` §9, and never auto-promote',
+        'Adds no artifact, question, slot, or round; size-class limits and seven slots stay unchanged.',
+        'compact non-authoritative projection and entry point only: Principle ID, Scope, stable Source reference, optional concise Statement, never Rationale, Conflict Handling, or Approval Evidence',
+        'When a material decision depends on an applicable principle whose approved meaning or active status is not established by available authoritative context, consult its owner or source before applying it; never infer approved meaning from an identifier alone.',
+        'Source reads stay conditional, never unconditional; existing evidence requirements and mandatory constraints remain in force.',
+        'Mandatory constraints, instruction authority, authorization boundaries, Task Record scope, and non-goals always take precedence.',
+        'Principles guide only: they never authorize actions, widen scope, override mandatory security or architectural constraints, or bypass evidence, approvals, or acceptance criteria.',
+        'At equal authority a more-specific principle may win; subsystems apply only in scope.',
+        'Overlapping subsystem or equal-specificity conflicts stay unresolved unless human-approved precedence or supersession applies',
+        'supersession names affected principle and scope and retains identity and provenance',
+        'Surface unresolved material conflicts with principle IDs and sources; never silently pick one or infer supersession from timestamps.',
+        'Pause only affected decisions; independent work continues.',
+        'The source wins over §9; never treat §9 as approval or reconstruct missing content from assumptions.',
+        'Surface unresolved, stale, or conflicting conditions with IDs and sources in the response or an existing record (Assumption, Planning, or spike record)',
+        'never mutate `PROMPTKIT.md` in read-only planning or research',
+        'reconciliation needs an authorized edit from verified source or explicit human correction',
+        'Missing file or anchor: keep the §9 row unchanged and unresolved with the broken reference, never substitute memory or assumptions, pause only dependent decisions, escalate when material.',
+        'Stale: surface the mismatch without rewriting approved source or editing §9 read-only; correct only by authorized edit from verified source or explicit correction.',
+        'Superseded: retain identity and provenance, never apply as active guidance, surface stale §9 entries until an authorized approved update reconciles.',
+        'Conflict or provenance: escalate with principle IDs and sources; pause only affected decisions while independent work continues.',
+        'Research or planning may record evidence challenging an approved principle and recommend reconsideration in existing records (Planning, Assumption, or spike record).',
+        'Never silently rewrite, retire, or promote a principle; changes need explicit human approval through existing workflows.',
+        'Preserve mandatory constraints and approval requirements.',
+        'Fresh profiles retain optional §9 with a compact, non-authoritative empty placeholder when no approved principle exists; add no populated entry.',
+        'Legacy profiles without §9 stay valid and unchanged during installer updates.',
+        'Project only after explicit approval through an authorized profile edit; reference externally authoritative principles by stable path and anchor, never copy.'
+    )
+    foreach ($needle in $needles) {
+        if (-not $section.Contains($needle)) { return 'FAIL:missing-principle-clause' }
+    }
+    return 'PASS'
+}
+
+function Get-LfNormalizedFileSha256 {
+    param([string]$Path)
+    # Windows checkouts may materialize * text=auto files with CRLF; hash the
+    # LF-normalized bytes so the invariant still covers every other byte.
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $normalized = [System.Collections.Generic.List[byte]]::new()
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if ($bytes[$i] -eq 13 -and ($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) { continue }
+        $normalized.Add($bytes[$i])
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($normalized.ToArray())) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Get-PrincipleContextEconomyVerdict {
+    $workflowCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'workflows') -File -Filter '*.md').Count
+    $protocolCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'protocols') -File).Count
+    $templateCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'templates') -File).Count
+    $templateMdCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'templates') -File -Filter '*.md').Count
+    if ($workflowCount -ne 26 -or $protocolCount -ne 9 -or $templateCount -ne 32 -or $templateMdCount -ne 31) { return 'FAIL:surface-counts' }
+    $balancedHash = Get-LfNormalizedFileSha256 (Join-Path $RepoRoot 'templates/agent-directive-template.md')
+    $liteHash = Get-LfNormalizedFileSha256 (Join-Path $RepoRoot 'templates/agent-directive-lite-template.md')
+    if ($balancedHash -ne 'ccd0993ebcce13b04f01417cc5b25536d23d723fad2ecfe044060330b8259a6d' -or $liteHash -ne '27d462d7b3af95c1ec437219e18e46c0a838dd2882859f97a762bbd6c1932acd') { return 'FAIL:directive-bytes-changed' }
+    if ((Test-Path -LiteralPath (Join-Path $RepoRoot 'PRINCIPLES.md')) -or @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'workflows'), (Join-Path $RepoRoot 'protocols'), (Join-Path $RepoRoot 'templates') -File | Where-Object { $_.Name -match 'principle' }).Count -gt 0) { return 'FAIL:new-principle-artifact' }
+    return 'PASS'
+}
+
+function Assert-LfNormalizedHashParity {
+    $baseHash = 'e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee'
+    $mutationHash = '99f67373cf217c9fe02696ea94a8d6ea4f3cbc3ad59b26434978bbd05be1d41a'
+    $standaloneHash = '558bbba819eb2c82a290db0729b065f60c1934745f4b5ed0be0a05a4f8c4f281'
+    $trailingHash = '5518ad7ad0bf17fedbf1de6fbec1220f428c9b8de5157131e14040509f40907d'
+    $noNewlineHash = 'bbfb79e82216bd2db1ad2c507d44ddf80aeb12f64f9562056afe93aad43154d9'
+    $cases = @(
+        @{ Name = 'canonical-lf'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta`n"); Expected = $baseHash; Forbidden = $null; Description = 'Hash parity: canonical LF input matches expected SHA-256' },
+        @{ Name = 'equivalent-crlf'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`r`nbeta`r`n"); Expected = $baseHash; Forbidden = $null; Description = 'Hash parity: equivalent CRLF input normalizes to expected SHA-256' },
+        @{ Name = 'content-mutation'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta!`n"); Expected = $mutationHash; Forbidden = $baseHash; Description = 'Hash parity: actual content mutation remains detectable' },
+        @{ Name = 'standalone-cr'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`rbeta`r`n"); Expected = $standaloneHash; Forbidden = $baseHash; Description = 'Hash parity: standalone carriage return remains detectable' },
+        @{ Name = 'trailing-whitespace'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha `nbeta`n"); Expected = $trailingHash; Forbidden = $baseHash; Description = 'Hash parity: trailing whitespace change remains detectable' },
+        @{ Name = 'missing-final-newline'; Bytes = [Text.Encoding]::ASCII.GetBytes("alpha`nbeta"); Expected = $noNewlineHash; Forbidden = $baseHash; Description = 'Hash parity: missing terminal newline remains detectable' }
+    )
+    $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("promptkit-principle-hash-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+    try {
+        foreach ($case in $cases) {
+            $path = Join-Path $tmpDir ($case.Name + '.md')
+            [System.IO.File]::WriteAllBytes($path, $case.Bytes)
+            $actualHash = Get-LfNormalizedFileSha256 $path
+            $ok = ($actualHash -eq $case.Expected)
+            if ($null -ne $case.Forbidden) { $ok = $ok -and ($actualHash -ne $case.Forbidden) }
+            if ($ok) {
+                Write-Host "  ✅ PASS: $($case.Description)" -ForegroundColor Green
+                $script:PassCount++
+            } else {
+                Write-Host "  ❌ FAIL: $($case.Description) (got $actualHash, expected $($case.Expected))" -ForegroundColor Red
+                $script:FailCount++
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Assert-Contains 'templates/project-profile-template.md' '## 9\. Engineering Decision Principles \(Optional\)' 'Principle projection section is optional in the project profile'
+Assert-Contains 'templates/project-profile-template.md' 'project only Principle ID' 'Template section 9 limits the projection to the compact four-field subset'
+Assert-Contains 'templates/project-profile-template.md' 'never seed unapproved candidates' 'Unapproved candidate principles are never seeded into the profile'
+Assert-Contains 'templates/project-profile-template.md' 'Never reconstruct approved content or edit silently' 'Profile section 9 forbids reconstruction and silent mutation'
+Assert-Contains 'templates/project-profile-template.md' 'reconcile only by authorized edit from verified source or explicit human correction' 'Profile reconciliation requires an authorized edit from verified source or human correction'
+Assert-Contains 'templates/project-profile-template.md' 'Legacy profiles remain valid' 'Legacy profiles without a principle section remain valid'
+Assert-NotContains 'templates/project-profile-template.md' 'PRINCIPLE-demo' 'Fresh profile carries an empty placeholder, not a populated illustrative principle entry'
+Assert-Contains 'protocols/discovery-intake.md' '#### Principle Records \(Optional\)' 'Intake Record has an optional Principle Records section'
+Assert-Contains 'protocols/discovery-intake.md' 'canonical provenance must resolve to a confirmed' 'Canonical principle provenance resolves to a confirmed decision or authoritative policy'
+Assert-Contains 'protocols/discovery-intake.md' 'policy: <project-relative path>#<anchor>' 'Principle policy references require a stable anchor'
+Assert-Contains 'protocols/discovery-intake.md' 'Every Principle Record resolves to a confirmed .*DECISION-.* or existing .*policy: <project-relative path>#<anchor>' 'Human-review checklist requires canonical project-relative policy provenance'
+Assert-NotContains 'protocols/discovery-intake.md' 'policy: <path>#<anchor>' 'Human-review checklist rejects non-canonical policy reference format'
+Assert-Contains 'protocols/discovery-intake.md' 'Explicit human approval may be captured through an existing workflow or record' 'Explicit human approval may be captured through existing workflows'
+Assert-Contains 'protocols/discovery-intake.md' 'Workflow records may hold approval evidence pointing to that decision' 'Workflow records may hold approval evidence pointing to canonical decisions'
+Assert-Contains 'protocols/discovery-intake.md' 'generic workflow notes, agent observations, or assumptions cannot independently establish approval' 'Generic workflow notes, observations, and assumptions cannot establish approval alone'
+Assert-Contains 'protocols/discovery-intake.md' 'never infer approved meaning from an identifier alone' 'Approved meaning is never inferred from an identifier alone'
+Assert-Contains 'protocols/discovery-intake.md' 'When a material decision depends on an applicable principle whose approved meaning or active status is not established' 'Conditional source verification occurs before applying unclear principles'
+Assert-Contains 'protocols/discovery-intake.md' 'Source reads stay conditional, never unconditional' 'Principle source reads remain conditional'
+Assert-Contains 'protocols/discovery-intake.md' 'Adds no artifact, question, slot, or round' 'Principle capture adds no artifact, question, slot, or round'
+Assert-Contains 'protocols/discovery-intake.md' 'Mandatory constraints, instruction authority, authorization boundaries, Task Record scope, and non-goals always take precedence' 'Mandatory constraints, instruction authority, authorization boundaries, and Task scope keep precedence'
+Assert-Contains 'protocols/discovery-intake.md' 'Overlapping subsystem or equal-specificity conflicts stay unresolved unless human-approved precedence or supersession applies' 'Overlapping subsystem and equal-specificity conflicts stay explicit'
+Assert-Contains 'protocols/discovery-intake.md' 'never silently pick one or infer supersession from timestamps' 'Unresolved conflicts are never silently chosen and timestamps never imply supersession'
+Assert-Contains 'protocols/discovery-intake.md' 'The source wins over §9; never treat §9 as approval or reconstruct missing content from assumptions' 'The source wins and the projection never becomes approval or reconstructed content'
+Assert-Contains 'protocols/discovery-intake.md' 'Surface unresolved, stale, or conflicting conditions with IDs and sources in the response or an existing record' 'Unresolved, stale, and conflicting conditions are surfaced in existing records or the response'
+Assert-Contains 'protocols/discovery-intake.md' 'never mutate .*PROMPTKIT\.md. in read-only planning or research' 'Read-only planning and research never mutate the profile'
+Assert-Contains 'protocols/discovery-intake.md' 'reconciliation needs an authorized edit from verified source or explicit human correction' 'Profile reconciliation requires authorized edit and verified source or human correction'
+Assert-Contains 'protocols/discovery-intake.md' 'Missing file or anchor: keep the §9 row unchanged and unresolved with the broken reference' 'Missing source or anchor keeps the row unchanged and unresolved'
+Assert-Contains 'protocols/discovery-intake.md' 'never substitute memory or assumptions, pause only dependent decisions, escalate when material' 'Missing provenance never reconstructs content and escalates when material'
+Assert-Contains 'protocols/discovery-intake.md' 'Stale: surface the mismatch without rewriting approved source or editing §9 read-only' 'Stale projections surface without rewriting source or editing the profile read-only'
+Assert-Contains 'protocols/discovery-intake.md' 'Superseded: retain identity and provenance, never apply as active guidance' 'Superseded principles stay historical and are not active guidance'
+Assert-Contains 'protocols/discovery-intake.md' 'Conflict or provenance: escalate with principle IDs and sources; pause only affected decisions while independent work continues' 'Unresolved provenance escalates while independent work continues'
+Assert-Contains 'protocols/discovery-intake.md' 'Research or planning may record evidence challenging an approved principle and recommend reconsideration in existing records' 'Evidence may challenge an approved principle through existing records'
+Assert-Contains 'protocols/discovery-intake.md' 'Never silently rewrite, retire, or promote a principle; changes need explicit human approval through existing workflows' 'Challenges never silently rewrite and changes need explicit human approval'
+Assert-Contains 'protocols/discovery-intake.md' 'Preserve mandatory constraints and approval requirements' 'Challenges preserve mandatory constraints and approval requirements'
+Assert-Contains 'protocols/discovery-intake.md' 'Project only after explicit approval through an authorized profile edit; reference externally authoritative principles by stable path and anchor, never copy' 'Principle projection requires authorized edit and external principles use stable path and anchor'
+Assert-Contains 'workflows/plan.md' 'Applicable principle reference \(optional\)' 'Planning has an optional applicable principle reference'
+Assert-Contains 'workflows/plan.md' 'If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone' 'Planning verifies unclear principle meaning or status before applying it'
+Assert-Contains 'workflows/plan.md' 'never open sources unconditionally' 'Planning keeps principle source reads conditional'
+Assert-Contains 'workflows/plan.md' 'never edit .*PROMPTKIT\.md. in read-only planning' 'Planning never mutates the profile in read-only work'
+Assert-Contains 'workflows/plan.md' 'Record or surface unresolved, stale, or conflicting references and justified deviations in existing records' 'Planning records or surfaces conflicts, stale references, and deviations'
+Assert-Contains 'workflows/plan.md' 'other rules follow .*protocols/discovery-intake\.md. §G' 'Planning defers canonical principle rules to the protocol'
+Assert-Contains 'workflows/plan.md' 'No new question or artifact; Minimal Planning and L0–L1 are unchanged' 'Planning adds no principle question or artifact to Minimal Planning or L0/L1'
+Assert-Contains 'workflows/research.md' 'Principle compatibility \(conditional\)' 'Research has a conditional principle compatibility check'
+Assert-Contains 'workflows/research.md' 'If approved meaning or active status is unclear from authoritative context, consult the owning record or source before applying it; never infer meaning from the ID alone' 'Research verifies unclear principle meaning or status before applying it'
+Assert-Contains 'workflows/research.md' 'open sources only when needed' 'Research keeps principle source reads conditional'
+Assert-Contains 'workflows/research.md' 'Record compatibility, conflicts, justified deviations, and evidence-based challenges in existing Step 3/Step 5 artifacts as recommendations' 'Research records compatibility, conflicts, deviations, and challenges in existing artifacts'
+Assert-Contains 'workflows/research.md' 'never silently rewrite, retire, or promote a principle or auto-create an ADR or Principle Record' 'Research never silently changes principles or auto-creates records'
+Assert-Contains 'workflows/research.md' 'Mandatory constraints, approvals, and .*protocols/discovery-intake\.md. §G stay in force' 'Research keeps mandatory constraints and canonical principle rules in force'
+Assert-Contains 'workflows/research.md' 'never edit .*PROMPTKIT\.md. read-only' 'Research never mutates the profile in read-only work'
+Assert-Contains 'workflows/onboard.md' 'Fill §8 and §9 only from human-approved Goal and Principle Records captured through explicit human approval in existing workflows' 'Onboarding populates sections 8 and 9 only from explicit human approval'
+Assert-Contains 'workflows/onboard.md' 'No new onboarding question or slot' 'Onboarding adds no new principle question or slot'
+Assert-Contains 'workflows/onboard.md' 'Apply the same rule to §9: never add, migrate, or auto-populate it; legacy §9-less profiles remain valid, and adding §9 requires an explicitly authorized profile edit' 'Brownfield onboarding preserves legacy profiles and requires authorized edits before adding section 9'
+Assert-Contains 'workflows/onboard.md' 'With Principle Records, project only active, human-approved principles with verified canonical provenance into §9 using only Principle ID, Scope, stable Source reference' 'Onboarding projects only active approved principles with verified canonical provenance'
+Assert-Contains 'workflows/onboard.md' 'confirmed decision uses .*DECISION-<spec-slug>-<nnn>' 'Onboarding distinguishes confirmed decision provenance references'
+Assert-Contains 'workflows/onboard.md' 'human-confirmed policy source uses .*policy: <project-relative path>#<anchor>' 'Onboarding uses project-relative anchored policy references'
+Assert-Contains 'workflows/onboard.md' 'preserve the original provenance type' 'Onboarding preserves canonical provenance type'
+Assert-Contains 'workflows/onboard.md' 'never convert a decision reference to .*policy:.' 'Onboarding never converts decision provenance into policy provenance'
+Assert-Contains 'workflows/onboard.md' 'never copy or edit the source' 'Onboarding preserves read-only principle source behavior'
+Assert-Contains 'workflows/onboard.md' 'Exclude superseded records while preserving their records and historical identity; never reintroduce them as active guidance' 'Onboarding excludes superseded principles while preserving historical identity'
+Assert-Contains 'workflows/onboard.md' 'surface stale projections for reconciliation only through authorized edits' 'Onboarding surfaces stale projections for authorized reconciliation'
+Assert-Contains 'workflows/onboard.md' 'adding §9 requires an explicitly authorized profile edit' 'Onboarding requires explicit authorization to add section 9 to legacy profiles'
+Assert-NotContains 'workflows/onboard.md' 'when the human confirms an existing policy or decision record as a principle source' 'Onboarding no longer converts authoritative decision records into policy references'
+Assert-NotContains 'workflows/onboard.md' 'With Principle Records, project each into §9' 'Onboarding no longer projects every principle record including superseded ones'
+Assert-NotContains 'workflows/onboard.md' 'policy: <path>#<anchor>' 'Onboarding does not use the non-project-relative policy reference format'
+Assert-Contains 'workflows/onboard.md' 'Never copy Rationale, Conflict Handling, or Approval Evidence' 'Onboarding projection excludes rationale, conflict handling, and approval evidence'
+Assert-Contains 'workflows/onboard.md' 'surface missing, stale, superseded, or conflicting references in an existing record or the response' 'Onboarding surfaces missing, stale, superseded, and conflicting references'
+Assert-Contains 'workflows/onboard.md' 'never reconstruct by assumption or edit .*PROMPTKIT\.md. silently' 'Onboarding forbids reconstruction and silent profile mutation'
+Assert-Contains 'workflows/onboard.md' 'reconciliation needs an authorized edit from verified source or explicit human correction' 'Onboarding requires authorized verified reconciliation'
+Assert-Contains 'workflows/onboard.md' 'add no principle question, slot, round, or automatic promotion' 'Onboarding principle projection adds no question, slot, round, or promotion'
+Assert-Contains 'workflows/onboard.md' 'a human-confirmed policy source uses .*policy: <project-relative path>#<anchor>.*in a Principle Record' 'Onboarding authoritative principle documents use anchored project-relative policy references'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'PRINCIPLE-<project-slug>-<nnn>' 'Workflow map records the canonical principle identity'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'Approved engineering decision principles' 'Workflow map authority matrix includes engineering decision principles'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'Explicit human approval may be captured through an existing workflow or record, but canonical provenance must resolve to a confirmed' 'Workflow map states approval capture and canonical provenance with anchored policy path'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'a generic workflow note, agent observation, or assumption cannot independently establish approval' 'Workflow map rejects non-canonical approval evidence'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'Principle ID, Scope, Source, optional concise Statement' 'Workflow map limits section 9 to the compact projection'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'Mandatory constraints, existing instruction authority, authorization boundaries, Task Record scope, and non-goals always take precedence' 'Workflow map keeps mandatory constraints and Task scope above principles'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'no read-only workflow edits' 'Workflow map forbids read-only profile mutation'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'legacy profiles without §9 remain valid' 'Workflow map preserves legacy profiles'
+Assert-Contains 'docs/WORKFLOW-MAP.md' 'never edited silently during read-only work' 'Workflow map rejects silent profile edits'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'Suppose the maintainer also approved an engineering decision principle through an existing planning record' 'Adoption example captures approval through an existing workflow record'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'the planning record holds explicit approval evidence and points to that policy' 'Adoption example workflow evidence points to canonical policy'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'Source: policy: <approved project policy path>#<anchor>' 'Adoption example uses anchored policy source'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' '§9 projection carries only its Principle ID, scope, source, and a concise statement' 'Adoption example projects only the compact principle field subset'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'Planning consults the owning record when it needs that detail or approved meaning or status is unclear, never infers approved meaning from the ID alone' 'Adoption example conditions source verification and rejects ID inference'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'records any conflict or justified deviation in the existing Planning Record or Assumption Record' 'Adoption example records conflicts and deviations in existing records'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'read-only planning does not edit .*PROMPTKIT\.md.' 'Adoption example forbids read-only profile mutation'
+Assert-Contains 'docs/ADOPTION-GUIDE.md' 'record it as a reconsideration recommendation with supporting evidence in the existing spike; do not rewrite, retire, or promote the principle' 'Adoption example records evidence-based challenges as recommendations'
+Assert-Contains 'CHANGELOG.md' 'Engineering Decision Principles \(v2.14 Goal-Driven Engineering, Batch 2\)' 'Unreleased changelog records Batch 2 without a version bump'
+
+$principleProjection = Get-PrincipleProjectionSubsetVerdict
+if ($principleProjection -eq 'PASS') {
+    Write-Host '  ✅ PASS: Empty and unapproved principle cases: template section 9 is a compact non-authoritative empty placeholder with projection-only fields' -ForegroundColor Green
+    $script:PassCount++
+} else {
+    Write-Host "  ❌ FAIL: Template principle projection contract changed ($principleProjection)" -ForegroundColor Red
+    $script:FailCount++
+}
+
+$principleAuthority = Get-PrincipleAuthorityRulesVerdict
+if ($principleAuthority -eq 'PASS') {
+    Write-Host '  ✅ PASS: Principle authority, conflict, supersession, missing/stale/superseded source, and challenge rules are complete' -ForegroundColor Green
+    $script:PassCount++
+} else {
+    Write-Host "  ❌ FAIL: Principle authority contract changed ($principleAuthority)" -ForegroundColor Red
+    $script:FailCount++
+}
+
+$principleContext = Get-PrincipleContextEconomyVerdict
+if ($principleContext -eq 'PASS') {
+    Write-Host '  ✅ PASS: No new workflow/protocol/template/principle artifact; Balanced and Lite directives stay byte-identical' -ForegroundColor Green
+    $script:PassCount++
+} else {
+    Write-Host "  ❌ FAIL: Principle context-economy boundary changed ($principleContext)" -ForegroundColor Red
+    $script:FailCount++
+}
+
+Assert-LfNormalizedHashParity
+
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
 Write-Host "Passed: $script:PassCount | Failed: $script:FailCount" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor DarkGray

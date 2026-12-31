@@ -200,6 +200,7 @@ Write `docs/specs/YYYY-MM-DD-intake-<project>.md` using the existing specificati
 - **`close_reason`** and the explicit unknown list
 - **Assumption records** for unknown slots that affect architecture, using the existing `ASSUMPTION-*` convention with owners and validation actions
 - **Goal Records (optional)** for human-approved objectives and observable success signals captured through the existing slot 2 answer (the only prompted goal discovery opportunity) or explicit subsequent human approval within existing workflows; omit when none exist (see *Goal Records* below)
+- **Principle Records (optional)** for durable, human-approved engineering decision principles captured through explicit human approval in existing workflows; omit when none exist (see *Principle Records* below)
 - **Host Documentation Divergence** rows for every detected pre-existing project document statement that contradicts a confirmed decision (see *Host Documentation Divergence* below)
 
 #### Goal Records (Optional)
@@ -241,6 +242,31 @@ Canonical Goal Record example format (**illustrative only — replace placeholde
 - **Source**: DECISION-<spec-slug>-<nnn> | policy: <project-relative path>[#<anchor>]
 ```
 
+#### Principle Records (Optional)
+
+Optional section for durable, human-approved engineering decision principles; omit when none exist. Legacy records remain valid.
+
+Use one record per approved principle with a stable `PRINCIPLE-<project-slug>-<nnn>` identifier:
+
+- **Principle ID**: `PRINCIPLE-<project-slug>-<nnn>` — immutable once referenced.
+- **Statement**: principle or stable reference to its authoritative section.
+- **Scope**: `project` or a named subsystem.
+- **Rationale**: why it exists or its source reference.
+- **Source / Provenance**: confirmed `DECISION-<spec-slug>-<nnn>` or `policy: <project-relative path>#<anchor>`.
+- **Conflict Handling**: handling and surfacing of overlapping or equal-specificity conflicts.
+- **Approval Evidence**: explicit human approval record, approver, date, reference.
+- **Status / Supersession**: `approved | superseded`; supersession retains identity and provenance.
+
+Rules:
+
+1. **Approved principles only.** Explicit human approval may be captured through an existing workflow or record; canonical provenance must resolve to a confirmed `DECISION-*` or existing `policy: <project-relative path>#<anchor>`. Workflow records may hold approval evidence pointing to that decision; generic workflow notes, agent observations, or assumptions cannot independently establish approval. Candidates stay in the Later ledger or an open `ASSUMPTION-*` record, never a Principle Record or `PROMPTKIT.md` §9, and never auto-promote. Adds no artifact, question, slot, or round; size-class limits and seven slots stay unchanged.
+2. **One source of truth and conditional verification.** The Principle Record or referenced authoritative document owns content and canonical schema; `PROMPTKIT.md` §9 is a compact non-authoritative projection and entry point only: Principle ID, Scope, stable Source reference, optional concise Statement, never Rationale, Conflict Handling, or Approval Evidence. When a material decision depends on an applicable principle whose approved meaning or active status is not established by available authoritative context, consult its owner or source before applying it; never infer approved meaning from an identifier alone. Source reads stay conditional, never unconditional; existing evidence requirements and mandatory constraints remain in force.
+3. **Authority, precedence, conflicts, and supersession.** Mandatory constraints, instruction authority, authorization boundaries, Task Record scope, and non-goals always take precedence. Principles guide only: they never authorize actions, widen scope, override mandatory security or architectural constraints, or bypass evidence, approvals, or acceptance criteria. At equal authority a more-specific principle may win; subsystems apply only in scope. Overlapping subsystem or equal-specificity conflicts stay unresolved unless human-approved precedence or supersession applies; supersession names affected principle and scope and retains identity and provenance. Surface unresolved material conflicts with principle IDs and sources; never silently pick one or infer supersession from timestamps. Pause only affected decisions; independent work continues.
+4. **Missing, stale, superseded, and conflicting sources.** The source wins over §9; never treat §9 as approval or reconstruct missing content from assumptions. Surface unresolved, stale, or conflicting conditions with IDs and sources in the response or an existing record (Assumption, Planning, or spike record); never mutate `PROMPTKIT.md` in read-only planning or research; reconciliation needs an authorized edit from verified source or explicit human correction. Missing file or anchor: keep the §9 row unchanged and unresolved with the broken reference, never substitute memory or assumptions, pause only dependent decisions, escalate when material. Stale: surface the mismatch without rewriting approved source or editing §9 read-only; correct only by authorized edit from verified source or explicit correction. Superseded: retain identity and provenance, never apply as active guidance, surface stale §9 entries until an authorized approved update reconciles. Conflict or provenance: escalate with principle IDs and sources; pause only affected decisions while independent work continues.
+5. **Evidence-based challenges.** Research or planning may record evidence challenging an approved principle and recommend reconsideration in existing records (Planning, Assumption, or spike record). Never silently rewrite, retire, or promote a principle; changes need explicit human approval through existing workflows. Preserve mandatory constraints and approval requirements.
+
+**Profile projection.** Fresh profiles retain optional §9 with a compact, non-authoritative empty placeholder when no approved principle exists; add no populated entry. Legacy profiles without §9 stay valid and unchanged during installer updates. Project only after explicit approval through an authorized profile edit; reference externally authoritative principles by stable path and anchor, never copy.
+
 #### Host Documentation Divergence
 
 A detected pre-existing project document (`ARCHITECTURE.md`, `ROADMAP.md`, `RUNBOOK.md`/`OPERATIONS.md`, `STYLE.md`/`STYLEGUIDE.md`) sometimes states what a confirmed intake decision contradicts. The Intake Record owns one divergence row per contradiction. It is the only registry: no second ledger is created, and `docs/STATE.md` never becomes a competing source of truth.
@@ -277,7 +303,8 @@ Rules:
 | :--- | :--- |
 | Intake Record | The interview answers and the unknown list |
 | Goal Record (optional; inside Intake Record) | Human-approved objectives, scopes, observable success signals, known/unknown measures, and source provenance; a referenced authoritative document keeps ownership of its content |
-| Project profile (`PROMPTKIT.md`) | The derived projection of those answers (`size:`, `intake-status:`, `intake-record:`, stack, commands) and of approved goals in optional §8 |
+| Principle Record (optional; inside Intake Record) | Human-approved engineering decision principles, scopes, rationale, conflict handling, provenance, supersession, and approval evidence; referenced authoritative content remains source-owned |
+| Project profile (`PROMPTKIT.md`) | The derived projection of those answers (`size:`, `intake-status:`, `intake-record:`, stack, commands) and of approved goals and principles in optional §8 and §9 |
 | Planning record (`docs/specs/`) | Architecture, contracts, migration, failure modes, and milestones |
 | Task Record (`docs/tasks/`) | Execution authority: scope, acceptance criteria, state, and approval |
 | `docs/STATE.md` | Execution projection owned by `pk:checkpoint` |
@@ -323,6 +350,8 @@ Static checks cannot establish intent, authority, or adequacy. Before declaring 
 - [ ] Derived PromptKit baselines in `PROMPTKIT.md` §7 are still marked derived, not approved.
 - [ ] Every Goal Record cites a confirmed `DECISION-*` or authoritative policy path, names its project or subsystem scope and observable success signal, and leaves unknown baselines, targets, and measurements as `unknown`.
 - [ ] No candidate or agent-proposed goal appears in Goal Records or `PROMPTKIT.md` §8, §8 duplicates no authoritative content beyond the compact projection, and no baseline, target, or measurement is fabricated.
+- [ ] Every Principle Record resolves to a confirmed `DECISION-*` or existing `policy: <project-relative path>#<anchor>`, states scope, rationale, conflict handling, approval evidence, and status/supersession, retains identity and provenance when superseded, and treats workflow records only as approval evidence pointing to that source.
+- [ ] No candidate principle appears in Principle Records or §9; §9 carries only Principle ID, Scope, Source, and optional concise Statement; unresolved, stale, superseded, or conflicting references are surfaced without reconstruction or silent profile edits; reconciliation uses an authorized edit from verified source or explicit human correction.
 - [ ] Every host-document divergence row names its document, line, decision, precedence, designation, owner, and next action, and no generated artifact states a precedence claim without a source reference.
 
 These checks are manual by design. A green static suite does not prove live-agent compliance.
@@ -332,7 +361,7 @@ These checks are manual by design. A green static suite does not prove live-agen
 ## H. Relationship to Other Workflows
 
 - **`pk:onboard`** (user-only) runs this protocol as Phase 0 for greenfield repositories, and continues to use passive discovery for brownfield repositories, only when explicitly invoked by the human.
-- **`pk:plan`** runs a Step 0 preflight that reads intake state: `complete` proceeds unchanged, `incomplete` runs the bounded intake or recommends that the human explicitly invoke `pk:onboard`; inference never starts `pk:onboard` (see `workflows/route.md` Invocation Boundary).
+- **`pk:plan`** runs a Step 0 preflight that reads intake state: `complete` proceeds unchanged, `incomplete` runs the bounded intake or recommends that the human explicitly invoke `pk:onboard`; inference never starts `pk:onboard` (see `workflows/route.md` Invocation Boundary). `pk:plan` and `pk:spike` consult applicable approved principles conditionally, never unconditionally.
 - **`pk:design`** consumes slot 6 outputs (design-tool links, screenshots, token exports) instead of reverse-engineering visual intent later.
 - **`pk:sync`** and **`pk:checkpoint`** apply the §F interception rule.
 - **`pk:tasks`** consumes the MVP floor and Later ledger boundary, so deferred items are not decomposed into implementation work.
@@ -346,4 +375,5 @@ These checks are manual by design. A green static suite does not prove live-agen
 - `close_reason` recorded, with assumptions owned for unknown architecture-affecting slots.
 - No `[e.g. ...]` placeholder remains in the profile sections the intake answered.
 - Approved goals, when any, are recorded as optional Goal Records and projected compactly to `PROMPTKIT.md` §8 (Goal ID, scope, source, optional observable success signal) without duplicating authoritative content; no separate interview, slot, round, artifact, or automatic promotion was added.
+- Approved principles, when any, are recorded as optional Principle Records with provenance, approval, precedence, conflict, supersession, and missing/stale-source rules and projected compactly to `PROMPTKIT.md` §9 (Principle ID, scope, source, optional concise statement); unresolved/stale/conflicting references are surfaced without silent profile mutation, and no separate question, slot, round, workflow, artifact, or automatic promotion was added.
 - MVP floor stated in the human's words, requirement trace satisfied, defaults disclosed and accepted or changed.

@@ -2504,68 +2504,235 @@ for manifest_entry in "${MANIFEST_EXEMPTIONS[@]}"; do
     fi
 done
 
-# v2.14 Batch 1: fresh profiles include the optional goal projection section,
-# while legacy profiles without §8 remain byte-identical and existing approved
-# or externally authoritative entries are preserved by installer updates.
-goal_fresh_root="$TEST_ROOT/goal_fresh_root"
-goal_legacy_root="$TEST_ROOT/goal_legacy_root"
-goal_approved_root="$TEST_ROOT/goal_approved_root"
-mkdir -p "$goal_fresh_root" "$goal_legacy_root" "$goal_approved_root"
-HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_fresh_root" >/dev/null
-goal_fresh_profile="$goal_fresh_root/PROMPTKIT.md"
-grep -qF '## 8. Project Goals & Subsystem Objectives (Optional)' "$goal_fresh_profile" || { echo "Test 43: fresh profile missing optional goal section" >&2; exit 1; }
-grep -qF 'Non-authoritative projection — compact empty placeholder.' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder is not compact and non-authoritative" >&2; exit 1; }
-grep -qF 'Leave this section empty unless a human-approved goal exists.' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder is not empty by default" >&2; exit 1; }
-grep -qF 'Project only: Goal ID | Scope | Source | Observable Success Signal (optional).' "$goal_fresh_profile" || { echo "Test 43: fresh profile goal placeholder missing compact projection fields" >&2; exit 1; }
-grep -qF 'Never add an agent-proposed or unapproved candidate goal.' "$goal_fresh_profile" || { echo "Test 43: fresh profile does not reject unapproved candidates" >&2; exit 1; }
-if grep -qE '^- (\*\*)?Goal ID:|GOAL-[a-z0-9]' "$goal_fresh_profile"; then
-    echo "Test 43: fresh profile seeded a populated or unapproved goal entry" >&2
-    exit 1
-fi
+# v2.14 Batch 2: section-aware Test 43 fixtures cover optional §8 and §9
+# independently. Section boundaries are always the earliest of the next
+# level-two heading, a machine-readable metadata footer, or EOF.
+PRINCIPLE_H8='## 8. Project Goals'
+PRINCIPLE_H9='## 9. Engineering Decision Principles'
 
-# Legacy fixture: remove only the optional §8 block and keep machine lines.
-awk '
-  /^## 8\. Project Goals/ { skip = 1; next }
-  skip && /^profile:/ { skip = 0; print ""; print "<!-- B1_LEGACY_MARKER -->"; print "" }
-  !skip { print }
-' "$goal_fresh_profile" > "$goal_legacy_root/PROMPTKIT.md"
-if grep -qF '## 8. Project Goals' "$goal_legacy_root/PROMPTKIT.md"; then
-    echo "Test 43: legacy fixture still contains goal section before installer run" >&2
-    exit 1
-fi
-cp "$goal_legacy_root/PROMPTKIT.md" "$TEST_ROOT/goal_legacy_before.md"
-HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_legacy_root" >/dev/null
-cmp -s "$TEST_ROOT/goal_legacy_before.md" "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile content changed during installer update" >&2; exit 1; }
-grep -qF '<!-- B1_LEGACY_MARKER -->' "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile marker not preserved" >&2; exit 1; }
-grep -qF '## 7. Non-Negotiable Architecture Rules & Guardrails' "$goal_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile was overwritten" >&2; exit 1; }
+profile_section_slice() { # <file> <heading-prefix>
+    awk -v h="$2" '
+        { probe = $0; sub(/\r$/, "", probe) }
+        !in_sec && index(probe, h) == 1 { in_sec = 1; print; next }
+        in_sec {
+            if (probe ~ /^## / || probe ~ /^[a-z][a-z0-9_-]*:[[:space:]]/) exit
+            print
+        }
+    ' "$1"
+}
 
-# Approved and externally authoritative entries already present stay byte-identical.
-awk '
-  /^## 8\. Project Goals/ { in_goals = 1 }
-  in_goals && /^profile:/ && !inserted {
-    print "- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports"
-    print "- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed"
-    print ""
-    inserted = 1
-  }
-  { print }
-  in_goals && /^profile:/ { in_goals = 0 }
-' "$goal_fresh_profile" > "$goal_approved_root/PROMPTKIT.md"
-if ! grep -qF -- '- GOAL-demo-001 |' "$goal_approved_root/PROMPTKIT.md"; then
-    echo "Test 43: approved fixture entry could not be placed inside section 8" >&2
+profile_section_has() { profile_section_slice "$1" "$2" | grep -qF -- "$3"; }
+
+profile_section_occurrences() {
+    profile_section_slice "$1" "$2" | awk -v needle="$3" 'index($0, needle) { n++ } END { print n + 0 }'
+}
+
+profile_section_remove() { # <src> <dest> <heading-prefix>
+    awk -v h="$3" '
+        { probe = $0; sub(/\r$/, "", probe) }
+        !skip && index(probe, h) == 1 { skip = 1; next }
+        skip {
+            if (probe ~ /^## / || probe ~ /^[a-z][a-z0-9_-]*:[[:space:]]/) { skip = 0 } else { next }
+        }
+        { print }
+    ' "$1" > "$2"
+}
+
+profile_section_insert() { # <src> <dest> <heading-prefix> <newline-separated entries>
+    awk -v h="$3" -v entries="$4" '
+        function add_entries() { if (!done) { printf "%s\n", entries; done = 1 } }
+        { probe = $0; sub(/\r$/, "", probe) }
+        in_sec && (probe ~ /^## / || probe ~ /^[a-z][a-z0-9_-]*:[[:space:]]/) { add_entries(); in_sec = 0 }
+        !in_sec && index(probe, h) == 1 { in_sec = 1 }
+        { print }
+        END { if (in_sec) add_entries() }
+    ' "$1" > "$2"
+}
+
+profile_insert_before_footer() { # <src> <dest> <newline-separated block>
+    awk -v block="$3" '
+        /^profile:[[:space:]]/ && !done { printf "%s\n", block; done = 1 }
+        { print }
+        END { if (!done) exit 1 }
+    ' "$1" > "$2"
+}
+
+goal_fresh_section_content_valid() { # <section-text>
+    local section="$1" needle
+    [ -n "$section" ] || return 1
+    for needle in \
+        '## 8. Project Goals & Subsystem Objectives (Optional)' \
+        'Non-authoritative projection — compact empty placeholder.' \
+        'Leave this section empty unless a human-approved goal exists.' \
+        'Project only: Goal ID | Scope | Source | Observable Success Signal (optional).' \
+        'Never add an agent-proposed or unapproved candidate goal.'; do
+        printf '%s\n' "$section" | grep -qF -- "$needle" || return 1
+    done
+    if printf '%s\n' "$section" | grep -qE '^- (\*\*)?Goal ID(\*\*)?:|GOAL-[a-z0-9]'; then return 1; fi
+    if printf '%s\n' "$section" | grep -qE '^(profile|tracking):'; then return 1; fi
+    return 0
+}
+
+principle_fresh_section_content_valid() { # <section-text>
+    local section="$1" needle
+    [ -n "$section" ] || return 1
+    for needle in \
+        '## 9. Engineering Decision Principles (Optional)' \
+        'Non-authoritative compact placeholder' \
+        'keep empty unless a human-approved principle exists' \
+        'project only Principle ID | Scope | Source | optional concise Statement' \
+        'never seed unapproved candidates' \
+        'legacy profiles remain valid' \
+        'Never reconstruct approved content or edit silently' \
+        'reconcile only by authorized edit from verified source or explicit human correction' \
+        'Rules: protocols/discovery-intake.md §G'; do
+        printf '%s\n' "$section" | grep -qF -- "$needle" || return 1
+    done
+    if printf '%s\n' "$section" | grep -qE '^- (\*\*)?(Principle ID|Statement|Scope|Rationale|Source / Provenance|Conflict Handling|Approval Evidence|Status / Supersession)(\*\*)?:|^- PRINCIPLE-[a-z0-9]'; then return 1; fi
+    if printf '%s\n' "$section" | grep -qE '^(profile|tracking):'; then return 1; fi
+    return 0
+}
+
+principle_fresh_root="$TEST_ROOT/principle_fresh_root"
+mkdir -p "$principle_fresh_root"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_fresh_root" >/dev/null
+principle_fresh_profile="$principle_fresh_root/PROMPTKIT.md"
+profile_section_has "$principle_fresh_profile" "$PRINCIPLE_H8" '## 8. Project Goals & Subsystem Objectives (Optional)' || { echo "Test 43: fresh profile missing optional goal section" >&2; exit 1; }
+profile_section_has "$principle_fresh_profile" "$PRINCIPLE_H9" '## 9. Engineering Decision Principles (Optional)' || { echo "Test 43: fresh profile missing optional principle section" >&2; exit 1; }
+principle_fresh_goal_slice="$(profile_section_slice "$principle_fresh_profile" "$PRINCIPLE_H8")"
+principle_fresh_principle_slice="$(profile_section_slice "$principle_fresh_profile" "$PRINCIPLE_H9")"
+goal_fresh_section_content_valid "$principle_fresh_goal_slice" || { echo "Test 43: fresh profile section 8 failed Batch 1 placeholder/empty guard" >&2; exit 1; }
+principle_fresh_section_content_valid "$principle_fresh_principle_slice" || { echo "Test 43: fresh profile section 9 failed placeholder/empty guard" >&2; exit 1; }
+# Negative controls: the fresh-section guards reject invalid section entries.
+if goal_fresh_section_content_valid "${principle_fresh_goal_slice}"$'\n- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001'; then
+    echo "Test 43: fresh section 8 guard accepted a populated GOAL-* entry" >&2
     exit 1
 fi
-cp "$goal_approved_root/PROMPTKIT.md" "$TEST_ROOT/goal_approved_before.md"
-HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$goal_approved_root" >/dev/null
-cmp -s "$TEST_ROOT/goal_approved_before.md" "$goal_approved_root/PROMPTKIT.md" || { echo "Test 43: approved/external goal entries changed during installer update" >&2; exit 1; }
-awk '
-  /^## 8\. Project Goals/ { in_goals = 1; next }
-  in_goals && /^profile:/ { in_goals = 0 }
-  in_goals && /^- GOAL-demo-00[12] \|/ { found++ }
-  END { exit (found == 2 ? 0 : 1) }
-' "$goal_approved_root/PROMPTKIT.md" || { echo "Test 43: approved/external entries are not inside section 8" >&2; exit 1; }
-[ "$(grep -cF -- '- GOAL-demo-001 |' "$goal_approved_root/PROMPTKIT.md")" -eq 1 ] || { echo "Test 43: approved goal projection duplicated or lost" >&2; exit 1; }
-[ "$(grep -cF -- '- GOAL-demo-002 |' "$goal_approved_root/PROMPTKIT.md")" -eq 1 ] || { echo "Test 43: external authoritative reference duplicated or lost" >&2; exit 1; }
-echo "Goal-section compatibility guard: init.sh fresh/empty/legacy/approved/external-authority profiles ok"
+if goal_fresh_section_content_valid "${principle_fresh_goal_slice}"$'\n- **Goal ID**: GOAL-demo-001'; then
+    echo "Test 43: fresh section 8 guard accepted a populated Goal ID field" >&2
+    exit 1
+fi
+if goal_fresh_section_content_valid "$(printf '%s\n' "$principle_fresh_goal_slice" | grep -vF 'Leave this section empty unless a human-approved goal exists.')"; then
+    echo "Test 43: fresh section 8 guard accepted missing empty-by-default guidance" >&2
+    exit 1
+fi
+if principle_fresh_section_content_valid "${principle_fresh_principle_slice}"$'\n- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001'; then
+    echo "Test 43: fresh section 9 guard accepted a populated PRINCIPLE-* entry" >&2
+    exit 1
+fi
+if principle_fresh_section_content_valid "${principle_fresh_principle_slice}"$'\n- **Principle ID**: PRINCIPLE-demo-001'; then
+    echo "Test 43: fresh section 9 guard accepted a populated Principle ID field" >&2
+    exit 1
+fi
+if principle_fresh_section_content_valid "$(printf '%s\n' "$principle_fresh_principle_slice" | grep -vF 'Non-authoritative compact placeholder')"; then
+    echo "Test 43: fresh section 9 guard accepted missing non-authoritative placeholder text" >&2
+    exit 1
+fi
+cp "$principle_fresh_profile" "$TEST_ROOT/principle_fresh_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_fresh_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_fresh_before.md" "$principle_fresh_profile" || { echo "Test 43: fresh canonical LF profile not byte-identical on no-op rerun" >&2; exit 1; }
+
+# Legacy profile without either optional section stays byte-identical.
+principle_legacy_root="$TEST_ROOT/principle_legacy_root"
+mkdir -p "$principle_legacy_root"
+profile_section_remove "$principle_fresh_profile" "$TEST_ROOT/legacy_step1.md" "$PRINCIPLE_H8"
+profile_section_remove "$TEST_ROOT/legacy_step1.md" "$TEST_ROOT/legacy_step2.md" "$PRINCIPLE_H9"
+awk '/^profile:/ { print "<!-- B2_LEGACY_MARKER -->"; print "" } { print }' "$TEST_ROOT/legacy_step2.md" > "$principle_legacy_root/PROMPTKIT.md"
+grep -qF '## 8. Project Goals' "$principle_legacy_root/PROMPTKIT.md" && { echo "Test 43: legacy fixture still contains goal section" >&2; exit 1; }
+grep -qF '## 9. Engineering Decision Principles' "$principle_legacy_root/PROMPTKIT.md" && { echo "Test 43: legacy fixture still contains principle section" >&2; exit 1; }
+cp "$principle_legacy_root/PROMPTKIT.md" "$TEST_ROOT/principle_legacy_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_legacy_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_legacy_before.md" "$principle_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile bytes changed during installer update" >&2; exit 1; }
+grep -qF '<!-- B2_LEGACY_MARKER -->' "$principle_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy marker not preserved" >&2; exit 1; }
+grep -qF '## 7. Non-Negotiable Architecture Rules & Guardrails' "$principle_legacy_root/PROMPTKIT.md" || { echo "Test 43: legacy profile was overwritten" >&2; exit 1; }
+
+# Approved and externally authoritative entries in §8 only stay byte-identical.
+principle_h8_root="$TEST_ROOT/principle_h8_root"
+mkdir -p "$principle_h8_root"
+profile_section_remove "$principle_fresh_profile" "$TEST_ROOT/h8_base.md" "$PRINCIPLE_H9"
+profile_section_insert "$TEST_ROOT/h8_base.md" "$principle_h8_root/PROMPTKIT.md" "$PRINCIPLE_H8" $'- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports\n- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed\nUser-maintained goal notes stay untouched.'
+cp "$principle_h8_root/PROMPTKIT.md" "$TEST_ROOT/principle_h8_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_h8_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_h8_before.md" "$principle_h8_root/PROMPTKIT.md" || { echo "Test 43: section 8-only profile bytes changed during installer update" >&2; exit 1; }
+[ "$(profile_section_occurrences "$principle_h8_root/PROMPTKIT.md" "$PRINCIPLE_H8" '- GOAL-demo-001 |')" -eq 1 ] || { echo "Test 43: approved goal entry duplicated or lost" >&2; exit 1; }
+[ "$(profile_section_occurrences "$principle_h8_root/PROMPTKIT.md" "$PRINCIPLE_H8" '- GOAL-demo-002 |')" -eq 1 ] || { echo "Test 43: external authoritative goal entry duplicated or lost" >&2; exit 1; }
+profile_section_has "$principle_h8_root/PROMPTKIT.md" "$PRINCIPLE_H8" 'User-maintained goal notes stay untouched.' || { echo "Test 43: user-written section 8 content lost" >&2; exit 1; }
+grep -qF '## 9. Engineering Decision Principles' "$principle_h8_root/PROMPTKIT.md" && { echo "Test 43: installer added section 9 to section 8-only profile" >&2; exit 1; }
+
+# Approved and externally authoritative entries in §9 only stay byte-identical.
+principle_h9_root="$TEST_ROOT/principle_h9_root"
+mkdir -p "$principle_h9_root"
+profile_section_remove "$principle_fresh_profile" "$TEST_ROOT/h9_base.md" "$PRINCIPLE_H8"
+profile_section_insert "$TEST_ROOT/h9_base.md" "$principle_h9_root/PROMPTKIT.md" "$PRINCIPLE_H9" $'- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001 | Statement (optional): extend existing features before automation\n- PRINCIPLE-demo-002 | Scope: auth | Source: policy: docs/ENGINEERING-PRINCIPLES.md#auth | Statement (optional): deny by default\nUser-maintained principle notes stay untouched.'
+cp "$principle_h9_root/PROMPTKIT.md" "$TEST_ROOT/principle_h9_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_h9_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_h9_before.md" "$principle_h9_root/PROMPTKIT.md" || { echo "Test 43: section 9-only profile bytes changed during installer update" >&2; exit 1; }
+[ "$(profile_section_occurrences "$principle_h9_root/PROMPTKIT.md" "$PRINCIPLE_H9" '- PRINCIPLE-demo-001 |')" -eq 1 ] || { echo "Test 43: approved principle entry duplicated or lost" >&2; exit 1; }
+[ "$(profile_section_occurrences "$principle_h9_root/PROMPTKIT.md" "$PRINCIPLE_H9" '- PRINCIPLE-demo-002 |')" -eq 1 ] || { echo "Test 43: external authoritative principle entry duplicated or lost" >&2; exit 1; }
+profile_section_has "$principle_h9_root/PROMPTKIT.md" "$PRINCIPLE_H9" 'User-maintained principle notes stay untouched.' || { echo "Test 43: user-written section 9 content lost" >&2; exit 1; }
+grep -qF '## 8. Project Goals' "$principle_h9_root/PROMPTKIT.md" && { echo "Test 43: installer added section 8 to section 9-only profile" >&2; exit 1; }
+
+# Both sections populated independently plus user-written content, footer, and §10.
+principle_both_root="$TEST_ROOT/principle_both_root"
+mkdir -p "$principle_both_root"
+profile_section_insert "$principle_fresh_profile" "$TEST_ROOT/both_step1.md" "$PRINCIPLE_H8" $'- GOAL-demo-001 | Scope: project | Source: DECISION-demo-001 | Observable Success Signal (optional): reduced manual reports\n- GOAL-demo-002 | Scope: docs | Source: policy: docs/ROADMAP.md#goals | Observable Success Signal (optional): roadmap milestone observed\nUser-maintained goal notes stay untouched.'
+profile_section_insert "$TEST_ROOT/both_step1.md" "$TEST_ROOT/both_step2.md" "$PRINCIPLE_H9" $'- PRINCIPLE-demo-001 | Scope: project | Source: DECISION-demo-001 | Statement (optional): extend existing features before automation\n- PRINCIPLE-demo-002 | Scope: auth | Source: policy: docs/ENGINEERING-PRINCIPLES.md#auth | Statement (optional): deny by default\nUser-maintained principle notes stay untouched.'
+profile_insert_before_footer "$TEST_ROOT/both_step2.md" "$principle_both_root/PROMPTKIT.md" $'---\n\n## 10. Project Notes\n\nUser-authored note with words GOAL-extra-999 and PRINCIPLE-extra-999 that must stay outside sections 8 and 9.' || { echo "Test 43: could not locate profile metadata footer for section 10 fixture" >&2; exit 1; }
+principle_both_h9_line="$(grep -nF '## 9. Engineering Decision Principles' "$principle_both_root/PROMPTKIT.md" | head -n1 | cut -d: -f1)"
+principle_both_h10_line="$(grep -nF '## 10. Project Notes' "$principle_both_root/PROMPTKIT.md" | head -n1 | cut -d: -f1)"
+principle_both_profile_line="$(grep -nE '^profile:[[:space:]]' "$principle_both_root/PROMPTKIT.md" | head -n1 | cut -d: -f1)"
+principle_both_footer_line="$(grep -nE '^tracking:[[:space:]]' "$principle_both_root/PROMPTKIT.md" | head -n1 | cut -d: -f1)"
+[ -n "$principle_both_h9_line" ] && [ -n "$principle_both_h10_line" ] && [ -n "$principle_both_profile_line" ] && [ -n "$principle_both_footer_line" ] && [ "$principle_both_h9_line" -lt "$principle_both_h10_line" ] && [ "$principle_both_h10_line" -lt "$principle_both_profile_line" ] && [ "$principle_both_profile_line" -lt "$principle_both_footer_line" ] || { echo "Test 43: section 10 fixture must follow section 9 and precede profile/tracking metadata footer" >&2; exit 1; }
+cp "$principle_both_root/PROMPTKIT.md" "$TEST_ROOT/principle_both_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_both_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_both_before.md" "$principle_both_root/PROMPTKIT.md" || { echo "Test 43: both-sections profile bytes changed during installer update" >&2; exit 1; }
+for needle in '- GOAL-demo-001 |' '- GOAL-demo-002 |' 'User-maintained goal notes stay untouched.'; do
+    [ "$(profile_section_occurrences "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H8" "$needle")" -eq 1 ] || { echo "Test 43: section 8 entry lost or duplicated" >&2; exit 1; }
+done
+for needle in '- PRINCIPLE-demo-001 |' '- PRINCIPLE-demo-002 |' 'User-maintained principle notes stay untouched.'; do
+    [ "$(profile_section_occurrences "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" "$needle")" -eq 1 ] || { echo "Test 43: section 9 entry lost or duplicated" >&2; exit 1; }
+done
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H8" '- PRINCIPLE-demo-001 |' && { echo "Test 43: section 8 boundary leaked into section 9" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" '- GOAL-demo-001 |' && { echo "Test 43: section 9 boundary leaked into section 8" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" 'PRINCIPLE-extra-999' && { echo "Test 43: section 9 did not stop at the next level-two heading" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" '## 10. Project Notes' && { echo "Test 43: section 9 slice includes the next heading" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" 'profile: balanced' && { echo "Test 43: section 9 did not stop at the machine footer" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H9" 'tracking: local' && { echo "Test 43: section 9 did not stop at the machine footer" >&2; exit 1; }
+profile_section_has "$principle_both_root/PROMPTKIT.md" "$PRINCIPLE_H8" 'profile: balanced' && { echo "Test 43: section 8 did not stop at the machine footer" >&2; exit 1; }
+grep -qF '## 10. Project Notes' "$principle_both_root/PROMPTKIT.md" || { echo "Test 43: subsequent section 10 was lost" >&2; exit 1; }
+grep -qF 'User-authored note with words GOAL-extra-999 and PRINCIPLE-extra-999' "$principle_both_root/PROMPTKIT.md" || { echo "Test 43: user-written section 10 content was lost" >&2; exit 1; }
+
+# EOF delimiter probe (helper-only fixture; canonical profile footer is absent).
+printf '%s\n' '## 9. Engineering Decision Principles (Optional)' '- PRINCIPLE-eof-001 | Scope: project | Source: DECISION-eof-001' > "$TEST_ROOT/principle_eof_probe.md"
+profile_section_has "$TEST_ROOT/principle_eof_probe.md" "$PRINCIPLE_H9" '- PRINCIPLE-eof-001 |' || { echo "Test 43: section helper failed at EOF boundary" >&2; exit 1; }
+
+# CRLF case is exercised separately: existing init.sh normalizes the four
+# profile/tracking metadata lines to LF while preserving CRLF elsewhere. Do not
+# claim arbitrary CRLF byte preservation for the whole file.
+principle_crlf_root="$TEST_ROOT/principle_crlf_root"
+mkdir -p "$principle_crlf_root"
+awk '{ printf "%s\r\n", $0 }' "$principle_both_root/PROMPTKIT.md" > "$principle_crlf_root/PROMPTKIT.md"
+grep -q $'^profile: balanced\r' "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 43: CRLF fixture was not CRLF" >&2; exit 1; }
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "$PRINCIPLE_H8" > "$TEST_ROOT/crlf_h8_before.md"
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "$PRINCIPLE_H9" > "$TEST_ROOT/crlf_h9_before.md"
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "## 10. Project Notes" > "$TEST_ROOT/crlf_h10_before.md"
+cp "$principle_crlf_root/PROMPTKIT.md" "$TEST_ROOT/principle_crlf_before.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_crlf_root" >/dev/null
+if cmp -s "$TEST_ROOT/principle_crlf_before.md" "$principle_crlf_root/PROMPTKIT.md"; then
+    echo "Test 43: CRLF fixture unexpectedly byte-identical; expected metadata normalization" >&2
+    exit 1
+fi
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "$PRINCIPLE_H8" > "$TEST_ROOT/crlf_h8_after.md"
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "$PRINCIPLE_H9" > "$TEST_ROOT/crlf_h9_after.md"
+profile_section_slice "$principle_crlf_root/PROMPTKIT.md" "## 10. Project Notes" > "$TEST_ROOT/crlf_h10_after.md"
+cmp -s "$TEST_ROOT/crlf_h8_before.md" "$TEST_ROOT/crlf_h8_after.md" || { echo "Test 43: CRLF section 8 bytes changed beyond metadata normalization" >&2; exit 1; }
+cmp -s "$TEST_ROOT/crlf_h9_before.md" "$TEST_ROOT/crlf_h9_after.md" || { echo "Test 43: CRLF section 9 bytes changed beyond metadata normalization" >&2; exit 1; }
+cmp -s "$TEST_ROOT/crlf_h10_before.md" "$TEST_ROOT/crlf_h10_after.md" || { echo "Test 43: CRLF section 10 bytes changed beyond metadata normalization" >&2; exit 1; }
+grep -q '^profile: balanced$' "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 43: CRLF profile metadata was not normalized to LF" >&2; exit 1; }
+grep -q '^tracking: local$' "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 43: CRLF tracking metadata was not normalized to LF" >&2; exit 1; }
+cp "$principle_crlf_root/PROMPTKIT.md" "$TEST_ROOT/principle_crlf_after1.md"
+HOME="$FAKE_HOME" PATH="/usr/bin:/bin" bash "$REPO_ROOT/init.sh" --balanced --host=agents "$principle_crlf_root" >/dev/null
+cmp -s "$TEST_ROOT/principle_crlf_after1.md" "$principle_crlf_root/PROMPTKIT.md" || { echo "Test 43: normalized CRLF profile is not stable on second rerun" >&2; exit 1; }
+echo "Section-aware goal/principle projection guard: init.sh fresh/empty/legacy/section8-only/section9-only/both/section10/footer/EOF/LF/CRLF profiles ok (CRLF metadata normalization disclosed)"
 
 echo "init.sh non-destructive update, fail-closed CLI parser (unknown flag, unknown tracking, two project roots; nothing created), byte-identical --help/-h with the full option list and option-token parity against init.ps1's Show-InitHelp, CRLF/LF compatibility, duplicate/malformed/reversed markers, literal $, awk failure, UTF-8, directory targets, file permissions, byte-idempotency, kit-reference path-bounding (sibling prefix, root equality), GitHub-template tracking gate, freshness-aware hint (empty, busy, courier-staged, submodule-staged), dangling-kit warning (unstaged, complete, partial, two-file, missing-manifest-row, empty-scripts, missing-lite-workflow, deinitialized-submodule, deleted-submodule-directory, drifted-submodule, obstructed-untracked-file, nested-project-root) with install-door-matched recovery advice (courier replace with a data-loss warning, submodule in-place restore EXECUTED and verified in all four submodule states, deinitialized and deleted-directory submodules restored in place, drifted checkout returned to the recorded commit, nested project root classified from the toplevel index), install-door structural-assert (courier, partial-copy, direct-clone, submodule, standalone, opt-out, incomplete), manifest coverage guard (every engine-relative reference is a manifest row or a reasoned exemption), and QUICKSTART removal recipe (commands extracted from QUICKSTART.md's Removing section bash fence and EXECUTED against a submodule registered under a name containing a space and holding a detached-only commit plus an ignored file: the name resolved before removal where the old awk lookup returns nothing, the quoted module path where the unquoted expansion dies, --all finding the detached commit where --branches finds nothing, --ignored reporting the ignored file where a plain status reports nothing, a non-forced deinit exiting 0 and DELETING that ignored file, the module repository inspected directly instead of through the deinitialized work tree, deinit/rm/commit leaving no gitlink and an empty .gitmodules, the leftover module repository making a plain re-add fail while --force reuses it, the PowerShell twin pinned by shape), directive-block strip mode (complete-block removal preserving custom prose, CRLF and no-final-newline EOF state, whitespace-only host files deleted, --dry-run writing nothing, malformed and reversed markers refused before any write, door-matched .promptkit/ removal hints, user-owned PROMPTKIT.md and docs/STATE.md untouched, canonical protected-path aliases (./PROMPTKIT.md, docs/./STATE.md, docs//STATE.md, and an in-repo symlink to PROMPTKIT.md) refused without mutation, hard-link candidates to PROMPTKIT.md, docs/STATE.md and .promptkit/ refused by file identity with the protected files byte-identical, one inode reachable under two candidate names planned and stripped once, the engine identity of a git-less courier install preserved across a later direct run without an explicit --engine-version= while an explicit value still overrides it, and the init.ps1 twin compared byte for byte whenever pwsh is available) tests passed."
