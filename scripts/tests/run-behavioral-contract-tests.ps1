@@ -3367,14 +3367,32 @@ function Get-PrincipleAuthorityRulesVerdict {
     return 'PASS'
 }
 
+function Get-LfNormalizedFileSha256 {
+    param([string]$Path)
+    # Windows checkouts may materialize * text=auto files with CRLF; hash the
+    # LF-normalized bytes so the invariant still covers every other byte.
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $normalized = [System.Collections.Generic.List[byte]]::new()
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if ($bytes[$i] -eq 13 -and ($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) { continue }
+        $normalized.Add($bytes[$i])
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($normalized.ToArray())) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Get-PrincipleContextEconomyVerdict {
     $workflowCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'workflows') -File -Filter '*.md').Count
     $protocolCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'protocols') -File).Count
     $templateCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'templates') -File).Count
     $templateMdCount = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'templates') -File -Filter '*.md').Count
     if ($workflowCount -ne 26 -or $protocolCount -ne 9 -or $templateCount -ne 32 -or $templateMdCount -ne 31) { return 'FAIL:surface-counts' }
-    $balancedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RepoRoot 'templates/agent-directive-template.md')).Hash.ToLowerInvariant()
-    $liteHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RepoRoot 'templates/agent-directive-lite-template.md')).Hash.ToLowerInvariant()
+    $balancedHash = Get-LfNormalizedFileSha256 (Join-Path $RepoRoot 'templates/agent-directive-template.md')
+    $liteHash = Get-LfNormalizedFileSha256 (Join-Path $RepoRoot 'templates/agent-directive-lite-template.md')
     if ($balancedHash -ne 'ccd0993ebcce13b04f01417cc5b25536d23d723fad2ecfe044060330b8259a6d' -or $liteHash -ne '27d462d7b3af95c1ec437219e18e46c0a838dd2882859f97a762bbd6c1932acd') { return 'FAIL:directive-bytes-changed' }
     if ((Test-Path -LiteralPath (Join-Path $RepoRoot 'PRINCIPLES.md')) -or @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'workflows'), (Join-Path $RepoRoot 'protocols'), (Join-Path $RepoRoot 'templates') -File | Where-Object { $_.Name -match 'principle' }).Count -gt 0) { return 'FAIL:new-principle-artifact' }
     return 'PASS'
