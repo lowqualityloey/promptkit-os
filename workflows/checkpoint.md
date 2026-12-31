@@ -55,9 +55,9 @@ Structure the session's vital signals:
 1. **Core Objective**: primary problem solved.
 2. **Completed Milestones**: implemented and verified this session (files, endpoints, schemas).
 3. **Locked Architectural Invariants**: decisions the next session must not undo (e.g. UUIDv7 keys, HttpOnly sessions not localStorage, Zod boundary schemas).
-4. **Active Blockers & Open Questions**: unresolved, failing, or awaiting input.
+4. **Active Blockers & Open Questions**: unresolved, failing, or awaiting input; when relevant, include open proposals, provisional assumptions, rejected candidates, decision/research status, and pending outcome observations; none of these are approved guidance or measured outcomes. Never mark any outcome measured without evidence.
 5. **Immediate Next Step**: what the very next turn must accomplish.
-6. **Delegated & Assumed Decisions**: "you decide" / Decision-Budget Assumption Records (slug, choice, one-line rationale); batch review beats interrupt review.
+6. **Delegated & Assumed Decisions**: "you decide" / Decision-Budget Assumption Records (slug, choice, one-line rationale); batch review beats interrupt review. When relevant, carry existing approved goal/principle references and decision/research status into existing invariant, blocker, verification, or next-action fields only; add no mandatory field.
 
 ---
 

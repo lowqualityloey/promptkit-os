@@ -227,6 +227,8 @@ Audit the diff against documented project standards (`PROMPTKIT.md`, active `doc
 
 *(Conditional for material goal/research claims: verify evidence, revision/scope, and goal/principle applicability; flag unsupported success/performance claims, unresolved assumptions, contradictions, and recommendations presented as approvals.)*
 
+*(Conditional for goal/outcome claims: keep implementation/functional acceptance separate from goal achievement; treat a pending external outcome as pending only when it is outside approved acceptance criteria; flag any silent waiver of explicitly required outcome measurement and any unverified outcome claim.)*
+
 ## Claims & Docs Reconciliation
 *(Required for Level 2 / Level 3; record `N/A - Level 0/1 review` for L0/L1.)*
 - **Task Record / PR Claims**: `[Verified against diff & exit codes | Discrepancy: <detail> | N/A - Level 0/1 review]`

@@ -138,6 +138,10 @@ Build a minimal sandbox or branch targeting exclusively the **sharpest risk**:
 
 ## Completion Criteria
 - Sharpest risk empirically tested in a minimal sandbox.
+- **Alternatives, Baseline & Evidence (conditional)**: Viable alternatives, baseline retention, source/method/revision/environment, limitations, and evidence labels are recorded; a sufficient existing solution may be retained, and inconclusive or no-decision outcomes remain valid.
+- **Missing or Inconclusive Evidence (conditional)**: Missing, stale, inaccessible, insufficient, or contradictory evidence is deferred, targeted-spiked, or recorded as an explicitly accepted assumption with a named decision maker, impact-if-wrong, and validation action; unsupported claims are never marked verified.
+- **Goal & Principle Applicability (conditional)**: Applicable approved goals and active principles are checked against the existing source links, with conflicts, justified deviations, and challenges recorded as recommendations only; no silent goal/principle change or profile edit occurs. Technical feasibility is distinct from demonstrated customer demand and goal achievement.
+- **Authorization (conditional)**: The authorization gate is satisfied before empirical execution; starting `pk:spike` grants no authority, and missing authorization leaves the spike Blocked or Deferred, never Completed.
 - Multi-vector comparison matrix completed with real benchmark data — or disqualified candidates recorded with their remaining measures marked `N/A`.
 - License and maintenance longevity verified.
 - Research spike saved to `./docs/spikes/`.

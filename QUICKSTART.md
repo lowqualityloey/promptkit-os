@@ -101,6 +101,9 @@ Migrating from the pre-2.0.0 Jev/System One assisted router? See the [migration 
 
 ## Step 2: Your First Workflow (1 minute)
 
+> [!NOTE]
+> **Optional goals and engineering principles (v2.14):** Approved `GOAL-*` and active `PRINCIPLE-*` entries are optional; nothing is approved, promoted, researched, or written to `PROMPTKIT.md` automatically, and rejected candidates stay out of active guidance. Fresh installs include empty optional §8/§9 placeholders; existing projects and legacy profiles without §8/§9 remain valid and preserved. Adoption needs no reinstall, no mandatory interview, and no unconditional migration — an explicitly authorized profile edit may add only the compact projection while preserving user-owned content. Lite advertises only its six utility triggers (`pk:route`, `pk:debug`, `pk:commit`, `pk:checkpoint`, `pk:sync`, `pk:profile`), Balanced provides the full guided workflow experience, and Turbo remains experimental behind its existing `--experimental` and authorization requirements, including human Level 3 approval. Ready-to-copy read-only inspection, approval/rejection, selective recording, and planning/research/review prompts are in [Optional goals and principles adoption](./docs/ADOPTION-GUIDE.md#optional-goals-and-principles-adoption).
+
 ### Scenario: "I want to understand how to use this system"
 
 **Command**: `pk:route`
