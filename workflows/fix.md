@@ -57,6 +57,8 @@ Before applying any fix, classify the task using the PromptKit OS ceremony model
    Scope the current change set to **one load-bearing root cause**. Do not combine unrelated code refactoring, styling tweaks, or multi-feature edits into a single fix.
 3. **Validate Seam**:
    Identify the target file, module, or component where the fix belongs.
+4. **Verify Review Feedback**:
+   Before acting on a material suggestion, check revision, implementation/contracts/tests, reproducibility, and conflicts with approved requirements/goals/principles/authorization. Conceptual dispositions: Confirmed; Already addressed; Duplicate; Unsupported by available evidence; Conflicts with an existing requirement; Outside authorized scope. Never silently dismiss; evidence-based disagreement allowed. Unreproducible safety-critical issues are not evidence of safety; keep open. Minor suggestions stay lightweight.
 
 ---
 
@@ -130,6 +132,7 @@ Before writing or editing code:
      - *Level 2/3 (Controlled/Release)*: `fast` + `required` + `extended` verification tiers (full suite, schema validation, lint).
    - **Strict Completion Claim Invariant**: Completion claims strictly require executed evidence with `exit code 0`. You are forbidden from emitting a green Quality Gate card until this evidence exists in the current turn.
    - **Bounded Repair**: If verification fails (`exit code != 0`), apply a maximum of 2 automated repair attempts. If the 3rd attempt fails, HALT immediately with the canonical `> [!WARNING]` `### 🚫BLOCKED:` callout per `protocols/telemetry-cards.md`.
+   - **Premise Reassessment**: repeated verification failures sharing an assumption → `protocols/code-quality-gate.md` before final permitted repair.
 3. **Deterministic Verification Escape Hatch**:
    - If an environment prerequisite is genuinely unavailable (e.g. missing Docker daemon, live database credentials, mobile emulator):
    - The assistant is **strictly prohibited from looping in blind auto-repair attempts**.
