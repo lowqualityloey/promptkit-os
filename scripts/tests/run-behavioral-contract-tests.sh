@@ -4461,7 +4461,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 BATCH4_ASSERTIONS
@@ -4588,7 +4588,7 @@ batch4_contract_verdict() {
         ) ;;
         faq) required=(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)'
-            'current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens'
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens'
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) ;;
         *) printf 'FAIL:unknown-contract'; return 0 ;;
@@ -4720,10 +4720,388 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 140,805 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,105 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 BATCH4_MUTATIONS
 
 rm -rf -- "$batch4_dir"
+
+# ==============================================================================
+# v2.15 Batch 1: Engineering Judgment and Decision Quality
+# ==============================================================================
+
+echo ""
+echo "🧠 v2.15 Batch 1: Engineering Judgment and Decision Quality"
+
+v215_batch1_section() {
+    local file="$1" start="$2" end="$3"
+    awk -v start="$start" -v end="$end" '
+        BEGIN { started = 0; ended = 0; invalid = 0 }
+        {
+            if (!started) {
+                if (index($0, start)) {
+                    if (index($0, end)) { invalid = 1; exit }
+                    started = 1
+                    print
+                }
+                next
+            }
+            if (index($0, end)) { ended = 1; exit }
+            if (index($0, start)) { invalid = 1; exit }
+            print
+        }
+        END {
+            if (invalid) exit 43
+            if (!started) exit 41
+            if (!ended) exit 42
+        }
+    ' "$file"
+}
+
+v215_batch1_section_reason() {
+    case "$1" in
+        41) printf 'FAIL:missing-start-boundary' ;;
+        42) printf 'FAIL:missing-end-boundary' ;;
+        43) printf 'FAIL:invalid-section-boundary' ;;
+        *) printf 'FAIL:section-extraction-error' ;;
+    esac
+}
+
+v215_batch1_contains() {
+    grep -Fiq -- "$2" <<< "$1"
+}
+
+v215_batch1_contract_verdict() {
+    local contract="$1" file="$2" start end section needle rc=0
+    [ -f "$file" ] || { printf 'FAIL:missing-file'; return 0; }
+    local -a required=() forbidden=()
+    case "$contract" in
+        premise-gate)
+            start='**Bounded Repair Rule**'; end='**Aggregate Round Budget'
+            required=(
+                '2 automated self-repair attempts'
+                '3rd consecutive verification attempt fails'
+                'MUST halt execution'
+                'Premise reassessment (conditional)'
+                'Repeated verification failures sharing an assumption'
+                'reassess before final permitted repair'
+                'never a disguised repair/verification'
+                'distinguish observations from inference'
+                'consider a plausible alternative'
+                'seek disconfirming evidence'
+                'narrowly authorized check'
+                'remaining budget'
+                'Contradicted → change strategy'
+                'insufficient evidence → state uncertainty, same budget'
+                'Hypothesis changes never reset counts'
+            )
+            forbidden=( 'separate investigation workflow' 'additional repair attempt' 'fourth automated refinement' )
+            ;;
+        type-a)
+            start='### Decision routing (presentation follows decision type)'; end='### Decision Budget (caps Type B volume per session)'
+            required=(
+                'Type A — discoverable right answer exists'
+                'available authoritative evidence'
+                'decide and report'
+                'unavailable/uncertain evidence'
+                'human-owned decisions'
+                'Type B — taste among acceptable options'
+                'Type C — consequences the human owns'
+                'Type D — accountability'
+            )
+            forbidden=( 'before asking' 'asking is offloading' )
+            ;;
+        premise-debug)
+            start='4. **Verify Loop Resolution (Tiered)**:'; end='5. **Resource Teardown & Listener Leak Verification**'
+            required=(
+                'Verify Loop Resolution (Tiered)'
+                'Run the automated regression test'
+                'Repeated verification failures sharing an assumption'
+                'reassess premise'
+                'protocols/code-quality-gate.md'
+                'before final permitted repair'
+            )
+            ;;
+        premise-fix)
+            start='### Step 6: Evidence-Gated Verification & Escape Hatch'; end='### Step 7: Handoff to Review & Commit'
+            required=(
+                'Bounded Repair'
+                'maximum of 2 automated repair attempts'
+                '3rd attempt fails, HALT immediately'
+                'protocols/telemetry-cards.md'
+                'Premise Reassessment'
+                'repeated verification failures sharing an assumption'
+                '`protocols/code-quality-gate.md`'
+                'before final permitted repair'
+            )
+            forbidden=( 'maximum of 3 automated repair' 'maximum of 4 automated repair' )
+            ;;
+        premise-auto)
+            start='**3-Strike Circuit Breaker**'; end='**Execution Timeouts & Step Caps**'
+            required=(
+                'Strike 1 = initial verification failure'
+                'Strike 2 = refine attempt #1 + re-verify'
+                'Strike 3 = refine attempt #2 + re-verify'
+                'no fourth automated refinement is permitted'
+                'After Strike 3'
+                'halt immediately'
+            )
+            forbidden=( 'a fourth automated refinement is permitted' )
+            ;;
+        feedback-fix)
+            start='### Step 1: Finding Review & Scope Lock'; end='### Step 2: Security-First Priority Check'
+            required=(
+                'Verify Review Feedback'
+                'Before acting on a material suggestion'
+                'check revision'
+                'implementation/contracts/tests'
+                'reproducibility'
+                'conflicts with approved requirements/goals/principles/authorization'
+                'Conceptual dispositions:'
+                'Confirmed;'
+                'Already addressed'
+                'Duplicate'
+                'Unsupported by available evidence'
+                'Conflicts with an existing requirement'
+                'Outside authorized scope'
+                'Never silently dismiss'
+                'evidence-based disagreement allowed'
+                'Unreproducible safety-critical issues are not evidence of safety'
+                'keep open'
+                'Minor suggestions stay lightweight'
+                'Single Root Cause Rule'
+                'Validate Seam'
+            )
+            forbidden=( 'mandatory schema' 'new reviewer' 'new review round' 'new approval' 'new artifact' )
+            ;;
+        term-plan)
+            start='### Step 1: Define Problem Statement, Metrics & Explicit Non-Goals'; end='### Step 2: System Context & Deep Module Architecture'
+            required=(
+                'Terminology (conditional)'
+                'materially affects implementation/acceptance criteria'
+                'smallest relevant authoritative source'
+                'prefer established terms'
+                'conflicting/overloaded meanings'
+                'resolve Type A'
+                'one focused clarification'
+                'remaining material human-owned ambiguity'
+                'implementation consequence'
+                'Assumption-conversion rule'
+                'legacy projects stay valid'
+                'omit on Type C/D — human decision required, no delegation'
+                'Planning interrogation bound'
+                'Decision-budget overflow'
+            )
+            forbidden=( 'every model' 'every schema' 'mandatory glossary' 'new intake slot' 'automatic terminology rewrite' )
+            ;;
+        *) printf 'FAIL:unknown-contract'; return 0 ;;
+    esac
+    section="$(v215_batch1_section "$file" "$start" "$end")" || rc=$?
+    if [ "$rc" -ne 0 ]; then v215_batch1_section_reason "$rc"; return 0; fi
+    [ -n "$section" ] || { printf 'FAIL:empty-section'; return 0; }
+    for needle in "${required[@]}"; do
+        v215_batch1_contains "$section" "$needle" || { printf 'FAIL:missing-clause'; return 0; }
+    done
+    for needle in "${forbidden[@]}"; do
+        if v215_batch1_contains "$section" "$needle"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    done
+    printf 'PASS'
+}
+
+v215_batch1_mutate_replace() {
+    local src="$1" dst="$2" old="$3" new="$4"
+    [ -f "$src" ] || return 21
+    [ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ] || return 22
+    if ! grep -Fq -- "$old" "$src"; then
+        return 23
+    fi
+    awk -v old="$old" -v new="$new" '
+        {
+            out = ""
+            rest = $0
+            changed = 0
+            while ((idx = index(rest, old)) > 0) {
+                changed = 1
+                out = out substr(rest, 1, idx - 1) new
+                rest = substr(rest, idx + length(old))
+            }
+            if (changed) {
+                replaced++
+                $0 = out rest
+            }
+            print
+        }
+        END { if (replaced == 0) exit 3 }
+    ' "$src" > "$dst" || return 24
+    cmp -s "$src" "$dst" && return 25
+    return 0
+}
+
+v215_batch1_mutation_fields_ok() {
+    local line="$1" pipes name source contract old new desc
+    [ -n "$line" ] || return 1
+    pipes="${line//[^|]/}"
+    [ "${#pipes}" -eq 5 ] || return 1
+    IFS='|' read -r name source contract old new desc <<< "$line"
+    [ -n "$name" ] && [ -n "$source" ] && [ -n "$contract" ] && [ -n "$old" ] && [ -n "$new" ] && [ -n "$desc" ] || return 1
+    [ "$old" != "$new" ] || return 1
+}
+
+v215_batch1_assert_rejected() {
+    case "$1" in
+        FAIL:*)
+            echo "  ✅ PASS: $2 (rejected: $1)"
+            PASS_COUNT=$((PASS_COUNT + 1))
+            ;;
+        *)
+            echo "  ❌ FAIL: $2 (mutated input was not rejected: $1)"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            ;;
+    esac
+}
+
+v215_batch1_assert_verdict() {
+    if [ "$1" = "$2" ]; then
+        echo "  ✅ PASS: $3"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: $3 (expected $2, got $1)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+for v215_contract in premise-gate type-a premise-debug premise-fix premise-auto feedback-fix term-plan; do
+    case "$v215_contract" in
+        premise-gate|type-a) v215_path="$REPO_ROOT/protocols/code-quality-gate.md" ;;
+        premise-debug) v215_path="$REPO_ROOT/workflows/debug.md" ;;
+        premise-fix|feedback-fix) v215_path="$REPO_ROOT/workflows/fix.md" ;;
+        premise-auto) v215_path="$REPO_ROOT/workflows/auto.md" ;;
+        term-plan) v215_path="$REPO_ROOT/workflows/plan.md" ;;
+    esac
+    v215_verdict="$(v215_batch1_contract_verdict "$v215_contract" "$v215_path")"
+    if [ "$v215_verdict" = "PASS" ]; then
+        echo "  ✅ PASS: v2.15 Batch 1 contract fixture ($v215_contract): repository file passes"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: v2.15 Batch 1 contract fixture ($v215_contract) failed ($v215_verdict)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+done
+
+v215_dir="$BEHAVIORAL_TMP/v215-batch1-controls"
+rm -rf -- "$v215_dir"
+mkdir -p "$v215_dir"
+printf 'body only\n' > "$v215_dir/missing-start.md"
+printf '**Bounded Repair Rule**\nbody without end\n' > "$v215_dir/missing-end.md"
+printf '### Decision routing (presentation follows decision type) ### Decision Budget (caps Type B volume per session)\n' > "$v215_dir/invalid-boundaries.md"
+v215_batch1_assert_verdict "$(v215_batch1_contract_verdict premise-gate "$v215_dir/missing-start.md")" "FAIL:missing-start-boundary" "v2.15 Batch 1 section extraction fails closed on missing start boundary"
+v215_batch1_assert_verdict "$(v215_batch1_contract_verdict premise-gate "$v215_dir/missing-end.md")" "FAIL:missing-end-boundary" "v2.15 Batch 1 section extraction fails closed on missing end boundary"
+v215_batch1_assert_verdict "$(v215_batch1_contract_verdict type-a "$v215_dir/invalid-boundaries.md")" "FAIL:invalid-section-boundary" "v2.15 Batch 1 section extraction fails closed on invalid boundaries"
+printf 'alpha beta\n' > "$v215_dir/probe-source.txt"
+if v215_batch1_mutate_replace "$v215_dir/probe-source.txt" "$v215_dir/probe-out.txt" 'missing' 'x' 2>/dev/null; then
+    echo "  ❌ FAIL: v2.15 Batch 1 mutation helper did not reject missing source text"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+else
+    echo "  ✅ PASS: v2.15 Batch 1 mutation helper rejects missing source text"
+    PASS_COUNT=$((PASS_COUNT + 1))
+fi
+if v215_batch1_mutate_replace "$v215_dir/probe-source.txt" "$v215_dir/probe-out.txt" 'alpha' 'omega' && grep -Fq -- 'omega' "$v215_dir/probe-out.txt" && ! cmp -s "$v215_dir/probe-source.txt" "$v215_dir/probe-out.txt"; then
+    echo "  ✅ PASS: v2.15 Batch 1 mutation helper changes its intended source"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: v2.15 Batch 1 mutation helper did not change its intended source"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+printf 'alpha alpha\n' > "$v215_dir/repeat-source.txt"
+if v215_batch1_mutate_replace "$v215_dir/repeat-source.txt" "$v215_dir/repeat-out.txt" 'alpha' 'omega' && [ "$(cat "$v215_dir/repeat-out.txt")" = 'omega omega' ]; then
+    echo "  ✅ PASS: v2.15 Batch 1 mutation helper replaces repeated target text consistently"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: v2.15 Batch 1 mutation helper did not replace repeated target text consistently"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+if v215_batch1_mutation_fields_ok 'only|four|fields|here'; then
+    echo "  ❌ FAIL: v2.15 Batch 1 mutation parser accepted a malformed fixture line"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+else
+    echo "  ✅ PASS: v2.15 Batch 1 mutation parser rejects a malformed fixture line"
+    PASS_COUNT=$((PASS_COUNT + 1))
+fi
+if v215_batch1_mutation_fields_ok 'name|protocols/code-quality-gate.md|type-a|old text|new text|description'; then
+    echo "  ✅ PASS: v2.15 Batch 1 mutation parser accepts a well-formed fixture line"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: v2.15 Batch 1 mutation parser rejected a well-formed fixture line"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+v215_mut_dir="$v215_dir/mutations"
+mkdir -p "$v215_mut_dir"
+
+while IFS= read -r v215_line || [ -n "$v215_line" ]; do
+    v215_line="${v215_line%$'\r'}"
+    case "$v215_line" in *[![:space:]]*) ;; *) continue ;; esac
+    if ! v215_batch1_mutation_fields_ok "$v215_line"; then
+        echo "  ❌ FAIL: malformed v2.15 Batch 1 mutation fixture line was not skipped: $v215_line"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    IFS='|' read -r v215_mut_name v215_source v215_contract v215_old v215_new v215_desc <<< "$v215_line"
+    v215_src_path="$REPO_ROOT/$v215_source"
+    v215_mut_path="$v215_mut_dir/$v215_mut_name"
+    if ! v215_batch1_mutate_replace "$v215_src_path" "$v215_mut_path" "$v215_old" "$v215_new"; then
+        echo "  ❌ FAIL: v2.15 Batch 1 mutation fixture ($v215_mut_name) did not change its source"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    v215_batch1_assert_rejected "$(v215_batch1_contract_verdict "$v215_contract" "$v215_mut_path")" "$v215_desc"
+done <<'V215_BATCH1_MUTATIONS'
+premise-gate-shared.md|protocols/code-quality-gate.md|premise-gate|Repeated verification failures sharing an assumption|Any verification failure without a shared assumption|v2.15 Batch 1 negative control: dropping the shared-assumption premise condition is rejected
+premise-gate-contradicted.md|protocols/code-quality-gate.md|premise-gate|Contradicted → change strategy|Contradicted → repeat the same strategy|v2.15 Batch 1 negative control: refusing to change strategy on a contradicted premise is rejected
+premise-gate-insufficient.md|protocols/code-quality-gate.md|premise-gate|insufficient evidence → state uncertainty, same budget|insufficient evidence → permit an extra repair attempt|v2.15 Batch 1 negative control: widening the budget on insufficient evidence is rejected
+premise-gate-final-repair.md|protocols/code-quality-gate.md|premise-gate|reassess before final permitted repair|reassess after final permitted repair|v2.15 Batch 1 negative control: delaying premise reassessment past the final permitted repair is rejected
+premise-gate-halt.md|protocols/code-quality-gate.md|premise-gate|If the 3rd consecutive verification attempt fails, you MUST halt execution|If the 3rd consecutive verification attempt fails, you MAY continue one more repair|v2.15 Batch 1 negative control: weakening the third-strike HALT is rejected
+premise-gate-reset.md|protocols/code-quality-gate.md|premise-gate|Hypothesis changes never reset counts|Hypothesis changes reset the attempt count|v2.15 Batch 1 negative control: resetting attempt counts through hypothesis changes is rejected
+premise-gate-routine.md|protocols/code-quality-gate.md|premise-gate|Premise reassessment (conditional)|Premise reassessment (every fix)|v2.15 Batch 1 negative control: adding premise overhead to routine fixes is rejected
+premise-gate-disguise.md|protocols/code-quality-gate.md|premise-gate|never a disguised repair/verification|a disguised extra verification attempt is allowed|v2.15 Batch 1 negative control: disguising an extra repair or verification attempt is rejected
+premise-gate-workflow.md|protocols/code-quality-gate.md|premise-gate|Repeated verification failures sharing an assumption|Create a separate investigation workflow. Repeated verification failures sharing an assumption|v2.15 Batch 1 negative control: creating a separate investigation workflow is rejected
+premise-gate-observation.md|protocols/code-quality-gate.md|premise-gate|distinguish observations from inference|treat inferred causes as observed facts|v2.15 Batch 1 negative control: treating inferred causes as observed facts is rejected
+premise-gate-alternative.md|protocols/code-quality-gate.md|premise-gate|consider a plausible alternative|assume the first explanation is correct|v2.15 Batch 1 negative control: skipping a plausible alternative explanation is rejected
+premise-gate-disconfirm.md|protocols/code-quality-gate.md|premise-gate|seek disconfirming evidence through existing observations or a narrowly authorized check within the remaining budget|seek confirming evidence without budget or authorization|v2.15 Batch 1 negative control: removing bounded disconfirming evidence is rejected
+type-a-ask-first.md|protocols/code-quality-gate.md|type-a|resolve from available authoritative evidence|ask the user before checking existing evidence|v2.15 Batch 1 negative control: asking before resolving discoverable evidence is rejected
+type-a-human-owned.md|protocols/code-quality-gate.md|type-a|Type C — consequences the human owns|Type C — agent-owned choices|v2.15 Batch 1 negative control: converting human-owned Type C decisions to agent-owned choices is rejected
+type-a-ambiguity.md|protocols/code-quality-gate.md|type-a|ask only for unavailable/uncertain evidence or human-owned decisions|resolve from existing authoritative evidence before asking; decide and report — asking is offloading|v2.15 Batch 1 negative control: restoring ambiguous before-asking/offloading Type A wording is rejected
+premise-debug-timing.md|workflows/debug.md|premise-debug|before final permitted repair|after final permitted repair|v2.15 Batch 1 negative control: debug reassessment after the final permitted repair is rejected
+premise-debug-shared.md|workflows/debug.md|premise-debug|Repeated verification failures sharing an assumption|Repeated failures without a shared assumption|v2.15 Batch 1 negative control: debug pointer without the shared-assumption condition is rejected
+premise-fix-widen.md|workflows/fix.md|premise-fix|maximum of 2 automated repair attempts|maximum of 3 automated repair attempts|v2.15 Batch 1 negative control: widening fix repair attempts beyond two is rejected
+premise-fix-pointer.md|workflows/fix.md|premise-fix|`protocols/code-quality-gate.md`|skip premise reassessment and continue repairing.|v2.15 Batch 1 negative control: removing the fix premise-reassessment canonical pointer is rejected
+premise-fix-shared.md|workflows/fix.md|premise-fix|repeated verification failures sharing an assumption|repeated failures without a shared assumption|v2.15 Batch 1 negative control: fix pointer without the shared-assumption condition is rejected
+premise-auto-strike4.md|workflows/auto.md|premise-auto|no fourth automated refinement is permitted|a fourth automated refinement is permitted|v2.15 Batch 1 negative control: permitting a fourth automated refinement is rejected
+feedback-fix-silent.md|workflows/fix.md|feedback-fix|Never silently dismiss; evidence-based disagreement allowed.|Ignore all reviewer findings; disagreement is not allowed.|v2.15 Batch 1 negative control: silently dismissing findings and banning evidence-based disagreement is rejected
+feedback-fix-unsupported.md|workflows/fix.md|feedback-fix|reproducibility|assumption that every suggestion is valid|v2.15 Batch 1 negative control: accepting unsupported suggestions without evidence checks is rejected
+feedback-fix-already.md|workflows/fix.md|feedback-fix|Already addressed; Duplicate|Reopen regardless of revision; Duplicate|v2.15 Batch 1 negative control: dropping the Already addressed disposition is rejected
+feedback-fix-duplicate.md|workflows/fix.md|feedback-fix|Duplicate; Unsupported by available evidence|Repeated; Unsupported by available evidence|v2.15 Batch 1 negative control: dropping the Duplicate disposition is rejected
+feedback-fix-stale.md|workflows/fix.md|feedback-fix|check revision|ignore revision history|v2.15 Batch 1 negative control: ignoring stale-revision applicability is rejected
+feedback-fix-conflict.md|workflows/fix.md|feedback-fix|conflicts with approved requirements/goals/principles/authorization|ignore approved requirements/goals/principles/authorization conflicts|v2.15 Batch 1 negative control: ignoring conflicts with approved requirements is rejected
+feedback-fix-scope.md|workflows/fix.md|feedback-fix|Outside authorized scope.|Automatically widen authorized scope.|v2.15 Batch 1 negative control: widening authorized scope instead of an outside-scope disposition is rejected
+feedback-fix-safety.md|workflows/fix.md|feedback-fix|Unreproducible safety-critical issues are not evidence of safety; keep open.|Unreproducible safety-critical issues are safe to close.|v2.15 Batch 1 negative control: treating an unreproducible safety-critical issue as safe is rejected
+feedback-fix-round.md|workflows/fix.md|feedback-fix|Minor suggestions stay lightweight.|Require a new reviewer, review round, report, approval checkpoint, and artifact; formally investigate minor suggestions.|v2.15 Batch 1 negative control: adding a mandatory reviewer, round, report, approval, or artifact is rejected
+feedback-fix-valid.md|workflows/fix.md|feedback-fix|Before acting on a material suggestion|Before any suggestion, reject it without checking the concern|v2.15 Batch 1 negative control: rejecting valid reviewer findings without understanding the concern is rejected
+feedback-fix-schema.md|workflows/fix.md|feedback-fix|Conceptual dispositions:|Mandatory schema dispositions:|v2.15 Batch 1 negative control: making dispositions a mandatory schema is rejected
+feedback-fix-implementation.md|workflows/fix.md|feedback-fix|implementation/contracts/tests|ignore implementation and contract tests|v2.15 Batch 1 negative control: skipping implementation and contract test inspection is rejected
+term-plan-existing.md|workflows/plan.md|term-plan|consult the smallest relevant authoritative source|ask the user to define every term without inspecting existing evidence|v2.15 Batch 1 negative control: skipping the smallest authoritative sources before asking is rejected
+term-plan-conflict.md|workflows/plan.md|term-plan|flag conflicting/overloaded meanings|ignore overloaded term conflicts|v2.15 Batch 1 negative control: ignoring conflicting or overloaded terminology is rejected
+term-plan-material.md|workflows/plan.md|term-plan|one focused clarification for remaining material human-owned ambiguity|every ambiguity must be resolved by the agent without clarifying implementation consequences|v2.15 Batch 1 negative control: removing focused human clarification and its implementation consequence is rejected
+term-plan-trivial.md|workflows/plan.md|term-plan|materially affects implementation/acceptance criteria|every term requires a clarification round regardless of implementation consequence|v2.15 Batch 1 negative control: requiring clarification for trivial terminology with no consequence is rejected
+term-plan-type-a.md|workflows/plan.md|term-plan|resolve Type A|ask before resolving any discoverable question|v2.15 Batch 1 negative control: asking instead of resolving discoverable Type A questions is rejected
+term-plan-human-owned.md|workflows/plan.md|term-plan|omit on Type C/D — human decision required, no delegation|delegate Type C/D human decisions to the agent|v2.15 Batch 1 negative control: delegating human-owned consequential decisions to the agent is rejected
+term-plan-every-source.md|workflows/plan.md|term-plan|smallest relevant authoritative source|inspect every model, schema, interface, contract, test, document, and policy|v2.15 Batch 1 negative control: requiring inspection of every source type is rejected
+term-plan-intake.md|workflows/plan.md|term-plan|Decision-budget overflow|New intake slot. Decision-budget overflow|v2.15 Batch 1 negative control: adding a new intake slot is rejected
+term-plan-glossary.md|workflows/plan.md|term-plan|one focused clarification for remaining material human-owned ambiguity|Create a mandatory glossary, domain-model artifact, and automatic rewrite.|v2.15 Batch 1 negative control: adding a mandatory glossary, artifact, or automatic rewrite is rejected
+term-plan-legacy.md|workflows/plan.md|term-plan|legacy projects stay valid|legacy projects without goals or principles become invalid|v2.15 Batch 1 negative control: breaking legacy projects without goals or principles is rejected
+term-plan-limits.md|workflows/plan.md|term-plan|Planning interrogation bound|Unlimited planning questions|v2.15 Batch 1 negative control: removing existing planning question limits is rejected
+V215_BATCH1_MUTATIONS
+
+rm -rf -- "$v215_dir"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

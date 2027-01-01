@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Engineering judgment and decision quality (v2.15 Batch 1)**: strengthens existing workflows with conditional premise reassessment before the final permitted repair when repeated verification failures share an assumption, including concise reasoning to distinguish observations from inference, consider a plausible alternative explanation, and seek disconfirming evidence through existing observations or a narrowly authorized check within the remaining budget, preserving the exact 2-repair/3rd-failure HALT breaker and attempt counts; evidence-based review-feedback verification in `pk:fix` with concise conceptual dispositions, safe handling of unreproducible safety-critical findings, and no new reviewer, round, report, approval checkpoint, or artifact; conditional domain-terminology clarification in planning that consults the smallest relevant authoritative sources, clarifies Type A routing (resolve discoverable answers from available authoritative evidence, decide and report; ask only for unavailable/uncertain evidence or human-owned decisions), and defers only remaining material human-owned ambiguity to one focused clarification with its implementation consequence. Adds matched Bash/PowerShell behavioral controls and restates directly affected current measurements in `docs/BENCHMARKS.md` and `FAQ.md`; no new workflow, protocol, template, dependency, intake slot, glossary, or mandatory context read, and Balanced/Lite directives remain byte-identical. (Batch 1)
+
 ## [2.14.0] - 2026-12-31
 
 > **Published on 2026-12-31 under Evaluation ID `REL-2026-12-31-v2.14.0`.** Originally published on GitHub as a prerelease; subsequently corrected by the maintainer to stable/latest. npm published `promptkit-os@2.14.0` under `latest`. [GitHub Release](https://github.com/lowqualityloey/promptkit-os/releases/tag/v2.14.0)

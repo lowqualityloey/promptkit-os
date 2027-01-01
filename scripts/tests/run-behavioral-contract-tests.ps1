@@ -4159,7 +4159,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 '@
@@ -4300,7 +4300,7 @@ function Get-Batch4ContractVerdict {
         ) }
         'faq' { @(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)',
-            'current core-six baseline is 33,300 tokens / ~33.3k, full 26-workflow set is 140,805 tokens',
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens',
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) }
         default { return 'FAIL:unknown-contract' }
@@ -4422,7 +4422,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 140,805 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,105 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 '@
     foreach ($line in ($batch4MutationBlock -split "`n")) {
         $trimmed = $line.TrimEnd("`r")
@@ -4437,6 +4437,359 @@ faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 140,805 tokens|full 26-w
     }
 } finally {
     Remove-Item -LiteralPath $batch4Dir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ==============================================================================
+# v2.15 Batch 1: Engineering Judgment and Decision Quality
+# ==============================================================================
+
+Write-Host "`nv2.15 Batch 1: Engineering Judgment and Decision Quality" -ForegroundColor Yellow
+
+function Get-V215Batch1FileText {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    return [System.IO.File]::ReadAllText($Path).Replace("`r", "")
+}
+
+function Get-V215Batch1SectionResult {
+    param([string]$Path, [string]$Start, [string]$End)
+    $text = Get-V215Batch1FileText -Path $Path
+    if ($null -eq $text) { return @{ Ok = $false; Reason = 'missing-file'; Text = $null } }
+    $lines = $text -split "`n"
+    $started = $false
+    $ended = $false
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
+        if (-not $started) {
+            if ($line.Contains($Start)) {
+                if ($line.Contains($End)) { return @{ Ok = $false; Reason = 'invalid-section-boundary'; Text = $null } }
+                $started = $true
+                $out.Add($line)
+            }
+            continue
+        }
+        if ($line.Contains($End)) { $ended = $true; break }
+        if ($line.Contains($Start)) { return @{ Ok = $false; Reason = 'invalid-section-boundary'; Text = $null } }
+        $out.Add($line)
+    }
+    if (-not $started) { return @{ Ok = $false; Reason = 'missing-start-boundary'; Text = $null } }
+    if (-not $ended) { return @{ Ok = $false; Reason = 'missing-end-boundary'; Text = $null } }
+    return @{ Ok = $true; Reason = ''; Text = ($out -join "`n") }
+}
+
+function Test-V215Batch1Contains {
+    param([string]$Section, [string]$Needle)
+    return ($Section.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+
+function Get-V215Batch1ContractVerdict {
+    param([string]$Contract, [string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'FAIL:missing-file' }
+    $start = ''
+    $end = ''
+    $required = @()
+    $forbidden = @()
+    switch ($Contract) {
+        'premise-gate' {
+            $start = '**Bounded Repair Rule**'; $end = '**Aggregate Round Budget'
+            $required = @(
+                '2 automated self-repair attempts',
+                '3rd consecutive verification attempt fails',
+                'MUST halt execution',
+                'Premise reassessment (conditional)',
+                'Repeated verification failures sharing an assumption',
+                'reassess before final permitted repair',
+                'never a disguised repair/verification',
+                'distinguish observations from inference',
+                'consider a plausible alternative',
+                'seek disconfirming evidence',
+                'narrowly authorized check',
+                'remaining budget',
+                'Contradicted → change strategy',
+                'insufficient evidence → state uncertainty, same budget',
+                'Hypothesis changes never reset counts'
+            )
+            $forbidden = @('separate investigation workflow', 'additional repair attempt', 'fourth automated refinement')
+        }
+        'type-a' {
+            $start = '### Decision routing (presentation follows decision type)'; $end = '### Decision Budget (caps Type B volume per session)'
+            $required = @(
+                'Type A — discoverable right answer exists',
+                'available authoritative evidence',
+                'decide and report',
+                'unavailable/uncertain evidence',
+                'human-owned decisions',
+                'Type B — taste among acceptable options',
+                'Type C — consequences the human owns',
+                'Type D — accountability'
+            )
+            $forbidden = @('before asking', 'asking is offloading')
+        }
+        'premise-debug' {
+            $start = '4. **Verify Loop Resolution (Tiered)**:'; $end = '5. **Resource Teardown & Listener Leak Verification**'
+            $required = @(
+                'Verify Loop Resolution (Tiered)',
+                'Run the automated regression test',
+                'Repeated verification failures sharing an assumption',
+                'reassess premise',
+                'protocols/code-quality-gate.md',
+                'before final permitted repair'
+            )
+        }
+        'premise-fix' {
+            $start = '### Step 6: Evidence-Gated Verification & Escape Hatch'; $end = '### Step 7: Handoff to Review & Commit'
+            $required = @(
+                'Bounded Repair',
+                'maximum of 2 automated repair attempts',
+                '3rd attempt fails, HALT immediately',
+                'protocols/telemetry-cards.md',
+                'Premise Reassessment',
+                'repeated verification failures sharing an assumption',
+                '`protocols/code-quality-gate.md`',
+                'before final permitted repair'
+            )
+            $forbidden = @('maximum of 3 automated repair', 'maximum of 4 automated repair')
+        }
+        'premise-auto' {
+            $start = '**3-Strike Circuit Breaker**'; $end = '**Execution Timeouts & Step Caps**'
+            $required = @(
+                'Strike 1 = initial verification failure',
+                'Strike 2 = refine attempt #1 + re-verify',
+                'Strike 3 = refine attempt #2 + re-verify',
+                'no fourth automated refinement is permitted',
+                'After Strike 3',
+                'halt immediately'
+            )
+            $forbidden = @('a fourth automated refinement is permitted')
+        }
+        'feedback-fix' {
+            $start = '### Step 1: Finding Review & Scope Lock'; $end = '### Step 2: Security-First Priority Check'
+            $required = @(
+                'Verify Review Feedback',
+                'Before acting on a material suggestion',
+                'check revision',
+                'implementation/contracts/tests',
+                'reproducibility',
+                'conflicts with approved requirements/goals/principles/authorization',
+                'Conceptual dispositions:',
+                'Confirmed;',
+                'Already addressed',
+                'Duplicate',
+                'Unsupported by available evidence',
+                'Conflicts with an existing requirement',
+                'Outside authorized scope',
+                'Never silently dismiss',
+                'evidence-based disagreement allowed',
+                'Unreproducible safety-critical issues are not evidence of safety',
+                'keep open',
+                'Minor suggestions stay lightweight',
+                'Single Root Cause Rule',
+                'Validate Seam'
+            )
+            $forbidden = @('mandatory schema', 'new reviewer', 'new review round', 'new approval', 'new artifact')
+        }
+        'term-plan' {
+            $start = '### Step 1: Define Problem Statement, Metrics & Explicit Non-Goals'; $end = '### Step 2: System Context & Deep Module Architecture'
+            $required = @(
+                'Terminology (conditional)',
+                'materially affects implementation/acceptance criteria',
+                'smallest relevant authoritative source',
+                'prefer established terms',
+                'conflicting/overloaded meanings',
+                'resolve Type A',
+                'one focused clarification',
+                'remaining material human-owned ambiguity',
+                'implementation consequence',
+                'Assumption-conversion rule',
+                'legacy projects stay valid',
+                'omit on Type C/D — human decision required, no delegation',
+                'Planning interrogation bound',
+                'Decision-budget overflow'
+            )
+            $forbidden = @('every model', 'every schema', 'mandatory glossary', 'new intake slot', 'automatic terminology rewrite')
+        }
+        default { return 'FAIL:unknown-contract' }
+    }
+    $result = Get-V215Batch1SectionResult -Path $Path -Start $start -End $end
+    if (-not $result.Ok) { return "FAIL:$($result.Reason)" }
+    $section = $result.Text
+    if ([string]::IsNullOrWhiteSpace($section)) { return 'FAIL:empty-section' }
+    foreach ($needle in $required) {
+        if (-not (Test-V215Batch1Contains -Section $section -Needle $needle)) { return 'FAIL:missing-clause' }
+    }
+    foreach ($needle in $forbidden) {
+        if (Test-V215Batch1Contains -Section $section -Needle $needle) { return 'FAIL:forbidden-clause' }
+    }
+    return 'PASS'
+}
+
+function Split-V215Batch1MutationLine {
+    param([string]$Line)
+    if ([string]::IsNullOrWhiteSpace($Line)) { return @{ Ok = $false; Parts = $null } }
+    $fields = @($Line -split '\|')
+    if ($fields.Count -ne 6) { return @{ Ok = $false; Parts = $null } }
+    foreach ($field in $fields) {
+        if ([string]::IsNullOrWhiteSpace($field)) { return @{ Ok = $false; Parts = $null } }
+    }
+    if ($fields[3] -ceq $fields[4]) { return @{ Ok = $false; Parts = $null } }
+    return @{ Ok = $true; Parts = $fields }
+}
+
+function Get-V215Batch1MutatedText {
+    param([string]$Path, [string]$Old, [string]$New)
+    $text = Get-V215Batch1FileText -Path $Path
+    if ($null -eq $text) { throw 'missing-source' }
+    if ([string]::IsNullOrEmpty($Old) -or [string]::IsNullOrEmpty($New) -or $Old -ceq $New) { throw 'invalid-mutation' }
+    if (-not $text.Contains($Old)) { throw 'source-unchanged' }
+    $mutated = $text.Replace($Old, $New)
+    if ($mutated -ceq $text) { throw 'source-unchanged' }
+    return $mutated
+}
+
+function Assert-V215Batch1Rejected {
+    param([string]$Verdict, [string]$Description)
+    if ($Verdict -like 'FAIL:*') {
+        Write-Host "  ✅ PASS: $Description (rejected: $Verdict)" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: $Description (mutated input was not rejected: $Verdict)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+
+function Assert-V215Batch1Condition {
+    param([bool]$Condition, [string]$Description, [string]$Failure)
+    if ($Condition) {
+        Write-Host "  ✅ PASS: $Description" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: $Description ($Failure)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+
+$v215Contracts = @(
+    @{ Contract = 'premise-gate'; Path = (Join-Path $RepoRoot 'protocols/code-quality-gate.md') },
+    @{ Contract = 'type-a'; Path = (Join-Path $RepoRoot 'protocols/code-quality-gate.md') },
+    @{ Contract = 'premise-debug'; Path = (Join-Path $RepoRoot 'workflows/debug.md') },
+    @{ Contract = 'premise-fix'; Path = (Join-Path $RepoRoot 'workflows/fix.md') },
+    @{ Contract = 'premise-auto'; Path = (Join-Path $RepoRoot 'workflows/auto.md') },
+    @{ Contract = 'feedback-fix'; Path = (Join-Path $RepoRoot 'workflows/fix.md') },
+    @{ Contract = 'term-plan'; Path = (Join-Path $RepoRoot 'workflows/plan.md') }
+)
+foreach ($spec in $v215Contracts) {
+    $verdict = Get-V215Batch1ContractVerdict -Contract $spec.Contract -Path $spec.Path
+    if ($verdict -eq 'PASS') {
+        Write-Host "  ✅ PASS: v2.15 Batch 1 contract fixture ($($spec.Contract)): repository file passes" -ForegroundColor Green
+        $script:PassCount++
+    } else {
+        Write-Host "  ❌ FAIL: v2.15 Batch 1 contract fixture ($($spec.Contract)) failed ($verdict)" -ForegroundColor Red
+        $script:FailCount++
+    }
+}
+
+$v215Dir = Join-Path ([System.IO.Path]::GetTempPath()) ('promptkit-v215-batch1-controls-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $v215Dir -Force | Out-Null
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$missingStartPath = Join-Path $v215Dir 'missing-start.md'
+$missingEndPath = Join-Path $v215Dir 'missing-end.md'
+$invalidBoundariesPath = Join-Path $v215Dir 'invalid-boundaries.md'
+[System.IO.File]::WriteAllText($missingStartPath, "body only`n", $utf8NoBom)
+[System.IO.File]::WriteAllText($missingEndPath, "**Bounded Repair Rule**`nbody without end`n", $utf8NoBom)
+[System.IO.File]::WriteAllText($invalidBoundariesPath, "### Decision routing (presentation follows decision type) ### Decision Budget (caps Type B volume per session)`n", $utf8NoBom)
+Assert-V215Batch1Condition -Condition ((Get-V215Batch1ContractVerdict -Contract 'premise-gate' -Path $missingStartPath) -eq 'FAIL:missing-start-boundary') -Description 'v2.15 Batch 1 section extraction fails closed on missing start boundary' -Failure 'missing start boundary was not rejected'
+Assert-V215Batch1Condition -Condition ((Get-V215Batch1ContractVerdict -Contract 'premise-gate' -Path $missingEndPath) -eq 'FAIL:missing-end-boundary') -Description 'v2.15 Batch 1 section extraction fails closed on missing end boundary' -Failure 'missing end boundary was not rejected'
+Assert-V215Batch1Condition -Condition ((Get-V215Batch1ContractVerdict -Contract 'type-a' -Path $invalidBoundariesPath) -eq 'FAIL:invalid-section-boundary') -Description 'v2.15 Batch 1 section extraction fails closed on invalid boundaries' -Failure 'invalid boundaries were not rejected'
+$probeSource = Join-Path $v215Dir 'probe-source.txt'
+[System.IO.File]::WriteAllText($probeSource, "alpha beta`n", $utf8NoBom)
+$missingRejected = $false
+try { [void](Get-V215Batch1MutatedText -Path $probeSource -Old 'missing' -New 'x') } catch { $missingRejected = $true }
+Assert-V215Batch1Condition -Condition $missingRejected -Description 'v2.15 Batch 1 mutation helper rejects missing source text' -Failure 'missing source text was not rejected'
+$changedText = ''
+try { $changedText = Get-V215Batch1MutatedText -Path $probeSource -Old 'alpha' -New 'omega' } catch { $changedText = '' }
+Assert-V215Batch1Condition -Condition ($changedText.Contains('omega') -and $changedText -cne (Get-V215Batch1FileText -Path $probeSource)) -Description 'v2.15 Batch 1 mutation helper changes its intended source' -Failure 'mutation helper did not change its intended source'
+$repeatSource = Join-Path $v215Dir 'repeat-source.txt'
+[System.IO.File]::WriteAllText($repeatSource, "alpha alpha`n", $utf8NoBom)
+$repeatText = ''
+try { $repeatText = Get-V215Batch1MutatedText -Path $repeatSource -Old 'alpha' -New 'omega' } catch { $repeatText = '' }
+Assert-V215Batch1Condition -Condition ($repeatText -ceq "omega omega`n") -Description 'v2.15 Batch 1 mutation helper replaces repeated target text consistently' -Failure 'mutation helper did not replace repeated target text consistently'
+$malformedParsed = Split-V215Batch1MutationLine -Line 'only|four|fields|here'
+Assert-V215Batch1Condition -Condition (-not $malformedParsed.Ok) -Description 'v2.15 Batch 1 mutation parser rejects a malformed fixture line' -Failure 'malformed fixture line was accepted'
+$wellFormedParsed = Split-V215Batch1MutationLine -Line 'name|protocols/code-quality-gate.md|type-a|old text|new text|description'
+Assert-V215Batch1Condition -Condition $wellFormedParsed.Ok -Description 'v2.15 Batch 1 mutation parser accepts a well-formed fixture line' -Failure 'well-formed fixture line was rejected'
+
+$v215MutDir = Join-Path $v215Dir 'mutations'
+New-Item -ItemType Directory -Path $v215MutDir -Force | Out-Null
+try {
+    $v215MutationBlock = @'
+premise-gate-shared.md|protocols/code-quality-gate.md|premise-gate|Repeated verification failures sharing an assumption|Any verification failure without a shared assumption|v2.15 Batch 1 negative control: dropping the shared-assumption premise condition is rejected
+premise-gate-contradicted.md|protocols/code-quality-gate.md|premise-gate|Contradicted → change strategy|Contradicted → repeat the same strategy|v2.15 Batch 1 negative control: refusing to change strategy on a contradicted premise is rejected
+premise-gate-insufficient.md|protocols/code-quality-gate.md|premise-gate|insufficient evidence → state uncertainty, same budget|insufficient evidence → permit an extra repair attempt|v2.15 Batch 1 negative control: widening the budget on insufficient evidence is rejected
+premise-gate-final-repair.md|protocols/code-quality-gate.md|premise-gate|reassess before final permitted repair|reassess after final permitted repair|v2.15 Batch 1 negative control: delaying premise reassessment past the final permitted repair is rejected
+premise-gate-halt.md|protocols/code-quality-gate.md|premise-gate|If the 3rd consecutive verification attempt fails, you MUST halt execution|If the 3rd consecutive verification attempt fails, you MAY continue one more repair|v2.15 Batch 1 negative control: weakening the third-strike HALT is rejected
+premise-gate-reset.md|protocols/code-quality-gate.md|premise-gate|Hypothesis changes never reset counts|Hypothesis changes reset the attempt count|v2.15 Batch 1 negative control: resetting attempt counts through hypothesis changes is rejected
+premise-gate-routine.md|protocols/code-quality-gate.md|premise-gate|Premise reassessment (conditional)|Premise reassessment (every fix)|v2.15 Batch 1 negative control: adding premise overhead to routine fixes is rejected
+premise-gate-disguise.md|protocols/code-quality-gate.md|premise-gate|never a disguised repair/verification|a disguised extra verification attempt is allowed|v2.15 Batch 1 negative control: disguising an extra repair or verification attempt is rejected
+premise-gate-workflow.md|protocols/code-quality-gate.md|premise-gate|Repeated verification failures sharing an assumption|Create a separate investigation workflow. Repeated verification failures sharing an assumption|v2.15 Batch 1 negative control: creating a separate investigation workflow is rejected
+premise-gate-observation.md|protocols/code-quality-gate.md|premise-gate|distinguish observations from inference|treat inferred causes as observed facts|v2.15 Batch 1 negative control: treating inferred causes as observed facts is rejected
+premise-gate-alternative.md|protocols/code-quality-gate.md|premise-gate|consider a plausible alternative|assume the first explanation is correct|v2.15 Batch 1 negative control: skipping a plausible alternative explanation is rejected
+premise-gate-disconfirm.md|protocols/code-quality-gate.md|premise-gate|seek disconfirming evidence through existing observations or a narrowly authorized check within the remaining budget|seek confirming evidence without budget or authorization|v2.15 Batch 1 negative control: removing bounded disconfirming evidence is rejected
+type-a-ask-first.md|protocols/code-quality-gate.md|type-a|resolve from available authoritative evidence|ask the user before checking existing evidence|v2.15 Batch 1 negative control: asking before resolving discoverable evidence is rejected
+type-a-human-owned.md|protocols/code-quality-gate.md|type-a|Type C — consequences the human owns|Type C — agent-owned choices|v2.15 Batch 1 negative control: converting human-owned Type C decisions to agent-owned choices is rejected
+type-a-ambiguity.md|protocols/code-quality-gate.md|type-a|ask only for unavailable/uncertain evidence or human-owned decisions|resolve from existing authoritative evidence before asking; decide and report — asking is offloading|v2.15 Batch 1 negative control: restoring ambiguous before-asking/offloading Type A wording is rejected
+premise-debug-timing.md|workflows/debug.md|premise-debug|before final permitted repair|after final permitted repair|v2.15 Batch 1 negative control: debug reassessment after the final permitted repair is rejected
+premise-debug-shared.md|workflows/debug.md|premise-debug|Repeated verification failures sharing an assumption|Repeated failures without a shared assumption|v2.15 Batch 1 negative control: debug pointer without the shared-assumption condition is rejected
+premise-fix-widen.md|workflows/fix.md|premise-fix|maximum of 2 automated repair attempts|maximum of 3 automated repair attempts|v2.15 Batch 1 negative control: widening fix repair attempts beyond two is rejected
+premise-fix-pointer.md|workflows/fix.md|premise-fix|`protocols/code-quality-gate.md`|skip premise reassessment and continue repairing.|v2.15 Batch 1 negative control: removing the fix premise-reassessment canonical pointer is rejected
+premise-fix-shared.md|workflows/fix.md|premise-fix|repeated verification failures sharing an assumption|repeated failures without a shared assumption|v2.15 Batch 1 negative control: fix pointer without the shared-assumption condition is rejected
+premise-auto-strike4.md|workflows/auto.md|premise-auto|no fourth automated refinement is permitted|a fourth automated refinement is permitted|v2.15 Batch 1 negative control: permitting a fourth automated refinement is rejected
+feedback-fix-silent.md|workflows/fix.md|feedback-fix|Never silently dismiss; evidence-based disagreement allowed.|Ignore all reviewer findings; disagreement is not allowed.|v2.15 Batch 1 negative control: silently dismissing findings and banning evidence-based disagreement is rejected
+feedback-fix-unsupported.md|workflows/fix.md|feedback-fix|reproducibility|assumption that every suggestion is valid|v2.15 Batch 1 negative control: accepting unsupported suggestions without evidence checks is rejected
+feedback-fix-already.md|workflows/fix.md|feedback-fix|Already addressed; Duplicate|Reopen regardless of revision; Duplicate|v2.15 Batch 1 negative control: dropping the Already addressed disposition is rejected
+feedback-fix-duplicate.md|workflows/fix.md|feedback-fix|Duplicate; Unsupported by available evidence|Repeated; Unsupported by available evidence|v2.15 Batch 1 negative control: dropping the Duplicate disposition is rejected
+feedback-fix-stale.md|workflows/fix.md|feedback-fix|check revision|ignore revision history|v2.15 Batch 1 negative control: ignoring stale-revision applicability is rejected
+feedback-fix-conflict.md|workflows/fix.md|feedback-fix|conflicts with approved requirements/goals/principles/authorization|ignore approved requirements/goals/principles/authorization conflicts|v2.15 Batch 1 negative control: ignoring conflicts with approved requirements is rejected
+feedback-fix-scope.md|workflows/fix.md|feedback-fix|Outside authorized scope.|Automatically widen authorized scope.|v2.15 Batch 1 negative control: widening authorized scope instead of an outside-scope disposition is rejected
+feedback-fix-safety.md|workflows/fix.md|feedback-fix|Unreproducible safety-critical issues are not evidence of safety; keep open.|Unreproducible safety-critical issues are safe to close.|v2.15 Batch 1 negative control: treating an unreproducible safety-critical issue as safe is rejected
+feedback-fix-round.md|workflows/fix.md|feedback-fix|Minor suggestions stay lightweight.|Require a new reviewer, review round, report, approval checkpoint, and artifact; formally investigate minor suggestions.|v2.15 Batch 1 negative control: adding a mandatory reviewer, round, report, approval, or artifact is rejected
+feedback-fix-valid.md|workflows/fix.md|feedback-fix|Before acting on a material suggestion|Before any suggestion, reject it without checking the concern|v2.15 Batch 1 negative control: rejecting valid reviewer findings without understanding the concern is rejected
+feedback-fix-schema.md|workflows/fix.md|feedback-fix|Conceptual dispositions:|Mandatory schema dispositions:|v2.15 Batch 1 negative control: making dispositions a mandatory schema is rejected
+feedback-fix-implementation.md|workflows/fix.md|feedback-fix|implementation/contracts/tests|ignore implementation and contract tests|v2.15 Batch 1 negative control: skipping implementation and contract test inspection is rejected
+term-plan-existing.md|workflows/plan.md|term-plan|consult the smallest relevant authoritative source|ask the user to define every term without inspecting existing evidence|v2.15 Batch 1 negative control: skipping the smallest authoritative sources before asking is rejected
+term-plan-conflict.md|workflows/plan.md|term-plan|flag conflicting/overloaded meanings|ignore overloaded term conflicts|v2.15 Batch 1 negative control: ignoring conflicting or overloaded terminology is rejected
+term-plan-material.md|workflows/plan.md|term-plan|one focused clarification for remaining material human-owned ambiguity|every ambiguity must be resolved by the agent without clarifying implementation consequences|v2.15 Batch 1 negative control: removing focused human clarification and its implementation consequence is rejected
+term-plan-trivial.md|workflows/plan.md|term-plan|materially affects implementation/acceptance criteria|every term requires a clarification round regardless of implementation consequence|v2.15 Batch 1 negative control: requiring clarification for trivial terminology with no consequence is rejected
+term-plan-type-a.md|workflows/plan.md|term-plan|resolve Type A|ask before resolving any discoverable question|v2.15 Batch 1 negative control: asking instead of resolving discoverable Type A questions is rejected
+term-plan-human-owned.md|workflows/plan.md|term-plan|omit on Type C/D — human decision required, no delegation|delegate Type C/D human decisions to the agent|v2.15 Batch 1 negative control: delegating human-owned consequential decisions to the agent is rejected
+term-plan-every-source.md|workflows/plan.md|term-plan|smallest relevant authoritative source|inspect every model, schema, interface, contract, test, document, and policy|v2.15 Batch 1 negative control: requiring inspection of every source type is rejected
+term-plan-intake.md|workflows/plan.md|term-plan|Decision-budget overflow|New intake slot. Decision-budget overflow|v2.15 Batch 1 negative control: adding a new intake slot is rejected
+term-plan-glossary.md|workflows/plan.md|term-plan|one focused clarification for remaining material human-owned ambiguity|Create a mandatory glossary, domain-model artifact, and automatic rewrite.|v2.15 Batch 1 negative control: adding a mandatory glossary, artifact, or automatic rewrite is rejected
+term-plan-legacy.md|workflows/plan.md|term-plan|legacy projects stay valid|legacy projects without goals or principles become invalid|v2.15 Batch 1 negative control: breaking legacy projects without goals or principles is rejected
+term-plan-limits.md|workflows/plan.md|term-plan|Planning interrogation bound|Unlimited planning questions|v2.15 Batch 1 negative control: removing existing planning question limits is rejected
+'@
+    foreach ($line in ($v215MutationBlock -split "`n")) {
+        $trimmed = $line.TrimEnd("`r")
+        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+        $parsed = Split-V215Batch1MutationLine -Line $trimmed
+        if (-not $parsed.Ok) {
+            Write-Host "  ❌ FAIL: malformed v2.15 Batch 1 mutation fixture line was not skipped: $trimmed" -ForegroundColor Red
+            $script:FailCount++
+            continue
+        }
+        $parts = $parsed.Parts
+        $sourcePath = Join-Path $RepoRoot $parts[1]
+        $mutatedPath = Join-Path $v215MutDir $parts[0]
+        try {
+            $mutatedText = Get-V215Batch1MutatedText -Path $sourcePath -Old $parts[3] -New $parts[4]
+            [System.IO.File]::WriteAllText($mutatedPath, $mutatedText, $utf8NoBom)
+            Assert-V215Batch1Rejected -Verdict (Get-V215Batch1ContractVerdict -Contract $parts[2] -Path $mutatedPath) -Description $parts[5]
+        } catch {
+            Write-Host "  ❌ FAIL: v2.15 Batch 1 mutation fixture ($($parts[0])) did not change its source ($($_.Exception.Message))" -ForegroundColor Red
+            $script:FailCount++
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $v215Dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan
