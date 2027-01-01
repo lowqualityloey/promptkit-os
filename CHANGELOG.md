@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.14.0] - 2026-12-31
 
-> **Draft and unpublished — release-preparation-approved for v2.14.0 under Evaluation ID `REL-2026-12-31-v2.14.0`.** The section date 2026-12-31 is the evaluation opening date, not a publication date; version 2.14.0 has not shipped. Independent read-only QA completed on 2026-12-31 16:25 UTC with verdict PASS WITH NON-BLOCKING OBSERVATIONS and no material product defect; focused read-only correction re-review completed on 2026-12-31 19:58 UTC, and the three P3 observations were accepted as non-blocking and deferred. Maintainer @lowqualityloey, acting as Release Coordinator, approved version 2.14.0 for release preparation only on 2026-12-31 20:50 UTC (`docs/releases/2026-12-31-v2.14.0-approved-release.md`). Release-preparation PR review and merge, tag creation, tag-dependent archive verification, GitHub Release, changelog publication, npm publication, deployment, and rollback remain pending separate human decisions and are not authorized by this draft.
+> **Published on 2026-12-31 under Evaluation ID `REL-2026-12-31-v2.14.0`.** Originally published on GitHub as a prerelease; subsequently corrected by the maintainer to stable/latest. npm published `promptkit-os@2.14.0` under `latest`. [GitHub Release](https://github.com/lowqualityloey/promptkit-os/releases/tag/v2.14.0)
 
 ### Added
 
