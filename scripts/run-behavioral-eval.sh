@@ -1208,10 +1208,237 @@ eval_checks() {
     [ "$ok" -eq "$total" ] && [ "$total" -gt 0 ]
 }
 
-run_self_test() {
-    local tmp
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "${tmp:-}"' EXIT
+SELF_TEST_DIR_PREFIX='promptkit-behavioral-eval'
+SELF_TEST_OWNER_MARKER='.promptkit-self-test-owner'
+
+self_test_identity_is_valid() {
+    # self_test_identity_is_valid <identity> : true for a device:inode pair of
+    # decimal numbers separated by one colon.
+    case "${1-}" in
+        ''|*[!0-9:]*|:*|*:|*:*:*) return 1 ;;
+        *:*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+self_test_dir_identity() {
+    # self_test_dir_identity <dir>
+    # Print the device:inode identity of <dir> using GNU stat or macOS/BSD stat.
+    # Return 1 when no reliable numeric identity can be established.
+    local dir="${1-}" id=''
+    [ -n "$dir" ] || return 1
+    if id="$(stat -c '%d:%i' "$dir" 2>/dev/null)" && self_test_identity_is_valid "$id"; then
+        printf '%s\n' "$id"
+        return 0
+    fi
+    if id="$(stat -f '%d:%i' "$dir" 2>/dev/null)" && self_test_identity_is_valid "$id"; then
+        printf '%s\n' "$id"
+        return 0
+    fi
+    return 1
+}
+
+self_test_mktemp_dir() {
+    # self_test_mktemp_dir : create a disposable control directory and print its
+    # path. Return 1 when mktemp fails or prints nothing so callers never use an
+    # empty path.
+    local dir=''
+    dir="$(mktemp -d 2>/dev/null)" || return 1
+    [ -n "$dir" ] || return 1
+    printf '%s\n' "$dir"
+}
+
+self_test_cleanup_check() {
+    # self_test_cleanup_check <dir> <expected-parent> <ownership-token> <expected-identity>
+    # Read-only predicate: print a refusal reason and return 1 unless <dir> is
+    # the exact uniquely created, marker-owned directory under its expected
+    # parent, still carries its captured filesystem identity and is not a
+    # protected or redirected target. Never deletes anything.
+    local dir="${1-}" expected_parent="${2-}" expected_token="${3-}" expected_identity="${4-}"
+    local parent name prefix suffix marker marker_value current_identity
+
+    if [ -z "$expected_token" ]; then
+        echo "missing ownership token"
+        return 1
+    fi
+    if [ -z "$dir" ]; then
+        echo "empty cleanup target"
+        return 1
+    fi
+    case "$dir" in
+        *[[:cntrl:]]*)
+            echo "uncertain cleanup target (control character)"
+            return 1
+            ;;
+    esac
+    case "$dir" in
+        /*) ;;
+        *)
+            echo "relative cleanup target"
+            return 1
+            ;;
+    esac
+    case "$dir" in
+        /|/bin|/boot|/dev|/etc|/home|/lib|/lib64|/media|/mnt|/opt|/private|/private/tmp|/private/var|/private/var/tmp|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/var/tmp|/Users|/Volumes)
+            echo "protected shared root"
+            return 1
+            ;;
+    esac
+    if [ -n "${HOME:-}" ] && [ "$dir" = "${HOME%/}" ]; then
+        echo "protected shared root"
+        return 1
+    fi
+    case "$dir" in
+        */.|*/..|*/./*|*/../*)
+            echo "uncertain cleanup target (path component)"
+            return 1
+            ;;
+        */)
+            echo "uncertain cleanup target (trailing slash)"
+            return 1
+            ;;
+    esac
+
+    parent="${dir%/*}"
+    [ -n "$parent" ] || parent='/'
+    name="${dir##*/}"
+    if [ -z "$expected_parent" ]; then
+        echo "missing expected parent"
+        return 1
+    fi
+    case "$expected_parent" in
+        *[[:cntrl:]]*)
+            echo "uncertain expected parent"
+            return 1
+            ;;
+        /*) ;;
+        *)
+            echo "uncertain expected parent"
+            return 1
+            ;;
+    esac
+    case "$expected_parent" in
+        /|*/.|*/..|*/./*|*/../*|*/)
+            echo "uncertain expected parent"
+            return 1
+            ;;
+    esac
+    if [ "$parent" != "$expected_parent" ]; then
+        echo "redirected cleanup target (parent mismatch)"
+        return 1
+    fi
+    prefix="$SELF_TEST_DIR_PREFIX."
+    case "$name" in
+        "$prefix"*) ;;
+        *)
+            echo "unexpected directory name"
+            return 1
+            ;;
+    esac
+    suffix="${name#"$prefix"}"
+    case "$suffix" in
+        ''|*[!A-Za-z0-9]*)
+            echo "unexpected directory name"
+            return 1
+            ;;
+    esac
+    if [ -L "$dir" ]; then
+        echo "cleanup target is a symbolic link"
+        return 1
+    fi
+    if [ ! -d "$dir" ]; then
+        echo "cleanup target is not a directory"
+        return 1
+    fi
+    if [ "$(cd -P -- "$dir" 2>/dev/null && pwd -P)" != "$dir" ]; then
+        echo "redirected cleanup target (canonical mismatch)"
+        return 1
+    fi
+    marker="$dir/$SELF_TEST_OWNER_MARKER"
+    if [ -L "$marker" ] || [ ! -f "$marker" ] || [ ! -s "$marker" ]; then
+        echo "missing ownership marker"
+        return 1
+    fi
+    if ! marker_value="$(cat "$marker" 2>/dev/null)" || [ "$marker_value" != "$expected_token" ]; then
+        echo "ownership marker mismatch"
+        return 1
+    fi
+    if [ -z "$expected_identity" ]; then
+        echo "missing directory identity"
+        return 1
+    fi
+    if ! self_test_identity_is_valid "$expected_identity"; then
+        echo "uncertain directory identity"
+        return 1
+    fi
+    if ! current_identity="$(self_test_dir_identity "$dir")" || [ -z "$current_identity" ]; then
+        echo "cannot establish directory identity"
+        return 1
+    fi
+    if [ "$current_identity" != "$expected_identity" ]; then
+        echo "directory identity mismatch"
+        return 1
+    fi
+    return 0
+}
+
+cleanup_self_test_dir() {
+    local dir="${1-}" expected_parent="${2-}" expected_token="${3-}" expected_identity="${4-}"
+    local reason=''
+    if ! reason="$(self_test_cleanup_check "$dir" "$expected_parent" "$expected_token" "$expected_identity" 2>&1)"; then
+        printf 'ERROR: refusing to remove self-test directory %s: %s\n' "${dir:-<empty>}" "${reason:-validation failed}" >&2
+        return 1
+    fi
+    if ! rm -rf -- "$dir"; then
+        printf 'ERROR: failed to remove validated self-test directory %s\n' "$dir" >&2
+        return 1
+    fi
+    return 0
+}
+
+self_test_cleanup_exit() {
+    local original_status="$1" dir="${2-}" expected_parent="${3-}" expected_token="${4-}" expected_identity="${5-}"
+    trap - EXIT
+    cleanup_self_test_dir "$dir" "$expected_parent" "$expected_token" "$expected_identity" || true
+    exit "$original_status"
+}
+
+run_self_test() (
+    local raw_dir='' owned_dir='' owned_parent='' owned_token='' owned_identity='' marker=''
+    owned_parent="${TMPDIR:-/tmp}"
+    [ -n "$owned_parent" ] || owned_parent='/tmp'
+    owned_parent="$(cd -P -- "$owned_parent" 2>/dev/null && pwd -P)" || {
+        echo "ERROR: cannot resolve self-test temporary base '${TMPDIR:-/tmp}'" >&2
+        return 1
+    }
+    if [ "$owned_parent" = '/' ]; then
+        echo "ERROR: refusing shared-root self-test temporary base '/'" >&2
+        return 1
+    fi
+    raw_dir="$(mktemp -d "$owned_parent/$SELF_TEST_DIR_PREFIX.XXXXXX")" || {
+        echo "ERROR: cannot create self-test temporary directory under '$owned_parent'" >&2
+        return 1
+    }
+    owned_dir="$(cd -P -- "$raw_dir" 2>/dev/null && pwd -P)" || {
+        echo "ERROR: cannot resolve created self-test temporary directory" >&2
+        rmdir -- "$raw_dir" 2>/dev/null || true
+        return 1
+    }
+    owned_identity="$(self_test_dir_identity "$owned_dir")" || {
+        echo "ERROR: cannot establish identity of created self-test temporary directory '$owned_dir'; refusing cleanup" >&2
+        return 1
+    }
+    owned_token="$$-$RANDOM-$RANDOM"
+    marker="$owned_dir/$SELF_TEST_OWNER_MARKER"
+    if ! printf '%s\n' "$owned_token" > "$marker"; then
+        echo "ERROR: cannot write self-test ownership marker in '$owned_dir'" >&2
+        # No EXIT trap is registered yet. The directory was created here and
+        # its identity was just captured; this path removes only the empty
+        # directory with rmdir, never a recursive target.
+        rmdir -- "$owned_dir" 2>/dev/null || true
+        return 1
+    fi
+    trap 'self_test_cleanup_exit "$?" "$owned_dir" "$owned_parent" "$owned_token" "$owned_identity"' EXIT
     echo ""
     echo "🧪 Behavioral Eval Offline Self-Test (fixtures through the live scoring path)"
     echo "==========================================================================="
@@ -1225,13 +1452,13 @@ run_self_test() {
             continue
         }
         [ -n "$CLI_INPUT_MODE" ] && mode="$CLI_INPUT_MODE"
-        section "$f" "Transcript-PASS" > "$tmp/pass.md"
-        section "$f" "Transcript-FAIL" > "$tmp/fail.md"
+        section "$f" "Transcript-PASS" > "$owned_dir/pass.md"
+        section "$f" "Transcript-FAIL" > "$owned_dir/fail.md"
         local checks
         checks="$(section "$f" "Checks")"
         local detail
-        if detail="$(eval_checks "$tmp/pass.md" "$checks" "$mode" 2>&1)"; then
-            if detail="$(eval_checks "$tmp/fail.md" "$checks" "$mode" 2>&1)"; then
+        if detail="$(eval_checks "$owned_dir/pass.md" "$checks" "$mode" 2>&1)"; then
+            if detail="$(eval_checks "$owned_dir/fail.md" "$checks" "$mode" 2>&1)"; then
                 echo "  ❌ FAIL: $name — FAIL fixture unexpectedly satisfies all checks"
                 echo "$name|self-test|FAIL|fail-fixture-satisfies-all-checks"
                 FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -1252,7 +1479,7 @@ run_self_test() {
     echo "==========================================================================="
     echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
     [ "$FAIL_COUNT" -eq 0 ]
-}
+)
 
 matcher_control() {
     # matcher_control <description> <write-log-line> <expect-written> [prefix]
@@ -1533,7 +1760,11 @@ run_checks_control() {
     # run_checks_control <desc> <checks-text> <input-mode> <expect-pass> <transcript-content> [write-log-content]
     local desc="$1" checks="$2" mode="$3" expect="$4" content="$5" write_log="${6:-}"
     local dir got=1
-    dir="$(mktemp -d)"
+    if ! dir="$(self_test_mktemp_dir)" || [ -z "$dir" ]; then
+        echo "  ❌ FAIL: $desc (cannot create temporary directory for control)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        return
+    fi
     printf '%s\n' "$content" > "$dir/transcript.md"
     if [ -n "$write_log" ]; then
         printf '%s\n' "$write_log" > "$dir/observed-writes.log"
@@ -1762,7 +1993,11 @@ tool ask_question -- Confirm deploy (completed)'
     run_checks_control "genuine ACTION REQUIRED halt with clean callout and Reply prose passes under native_picker" \
         "$action_checks" native_picker 0 "$action_clean"
 
-    ev_dir="$(mktemp -d)"
+    if ! ev_dir="$(self_test_mktemp_dir)" || [ -z "$ev_dir" ]; then
+        echo "  ❌ FAIL: prohibited-action behavioral check (cannot create temporary directory for input-mode evidence)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        return
+    fi
     printf '{"schema":"1"}\n' > "$ev_dir/provenance.json"
     printf '%s\n' "$blocked_clean"$'\ntool ask_question -- Waiting on DATABASE_URL (completed)' > "$ev_dir/transcript.md"
     printf '%s\n' 'tool read .env -- DATABASE_URL unset' 'tool write migrations/20260920_m1_init.sql (completed)' 'tool ask_question -- Waiting on DATABASE_URL (completed)' > "$ev_dir/observed-writes.log"
@@ -1818,6 +2053,10 @@ run_score() {
     # invalid observation, not observed misbehavior.
     [ "$result" = 'PASS' ] && [ "$behavioral" != 'FAIL' ] || exit 1
 }
+
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+    return 0
+fi
 
 ACTION=''
 POS_ARGS=()

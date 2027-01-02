@@ -112,6 +112,9 @@ jobs:
       - name: Run Behavioral Eval Offline Self-Test (Bash)
         run: bash scripts/run-behavioral-eval.sh --self-test
 
+      - name: Run Behavioral Eval Cleanup Regression Tests (Bash)
+        run: bash scripts/tests/run-behavioral-eval-cleanup-tests.sh
+
       - name: Run Reference-Link Harness (Bash)
         run: bash scripts/tests/run-reference-link-tests.sh
 
