@@ -5444,14 +5444,41 @@ v215_batch4a_contains() {
 
 v215_batch4a_completion_section() {
     local count
-    count="$(awk '/^## Completion Criteria[ \t]*$/ { count++ } END { print count + 0 }' "$1")"
+    count="$(awk '{ sub(/\r$/, "") } /^## Completion Criteria[ \t]*$/ { count++ } END { print count + 0 }' "$1")"
     if [ "$count" -eq 0 ]; then return 2; fi
     if [ "$count" -gt 1 ]; then return 3; fi
     awk '
+        { sub(/\r$/, "") }
         /^## Completion Criteria[ \t]*$/ { started = 1; next }
         started && /^## / { exit 0 }
         started { print }
     ' "$1"
+}
+
+v215_batch4a_to_lf() {
+    awk '{ sub(/\r$/, ""); print }' "$1" > "$2"
+}
+
+v215_batch4a_to_crlf() {
+    awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$1" > "$2"
+}
+
+v215_batch4a_move_outside() {
+    awk '
+        {
+            line = $0
+            normalized = line
+            eol = ""
+            if (sub(/\r$/, "", normalized)) { eol = "\r" }
+            if (normalized ~ /^## Completion Criteria[ \t]*$/) {
+                print line
+                print eol
+                print "## Other Section" eol
+                next
+            }
+            print line
+        }
+    ' "$1" > "$2"
 }
 
 v215_batch4a_verdict() {
@@ -5575,6 +5602,15 @@ v215_batch4a_verdict() {
     printf 'PASS\n'
 }
 
+v215_batch4a_assert_crlf_verdict() {
+    local fixture="$1" contract="$2" expected="$3" description="$4"
+    if ! awk '{ lines++; if ($0 !~ /\r$/) bad = 1 } END { exit ((lines > 0 && !bad) ? 0 : 1) }' "$fixture"; then
+        v215_batch1_assert_verdict "FAIL:fixture-not-crlf" "$expected" "$description"
+        return
+    fi
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$contract" "$fixture")" "$expected" "$description"
+}
+
 for v215_b4a_spec in fix:workflows/fix.md plan:workflows/plan.md tasks:workflows/tasks.md test:workflows/test.md data:workflows/data.md quality-gate:protocols/code-quality-gate.md; do
     v215_b4a_contract="${v215_b4a_spec%%:*}"
     v215_b4a_path="${v215_b4a_spec#*:}"
@@ -5595,6 +5631,23 @@ assert_not_contains "protocols/code-quality-gate.md" "│                  SENIO
 v215_b4a_dir="$BEHAVIORAL_TMP/v215-batch4a-controls"
 v215_b4a_mut_dir="$v215_b4a_dir/mutations"
 mkdir -p "$v215_b4a_mut_dir"
+
+for v215_b4a_spec in fix:workflows/fix.md plan:workflows/plan.md tasks:workflows/tasks.md test:workflows/test.md data:workflows/data.md; do
+    v215_b4a_contract="${v215_b4a_spec%%:*}"
+    v215_b4a_path="${v215_b4a_spec#*:}"
+    v215_b4a_lf_fixture="$v215_b4a_dir/b4a-lf-$v215_b4a_contract.md"
+    v215_b4a_crlf_fixture="$v215_b4a_dir/b4a-crlf-$v215_b4a_contract.md"
+    v215_batch4a_to_lf "$REPO_ROOT/$v215_b4a_path" "$v215_b4a_lf_fixture"
+    v215_batch4a_to_crlf "$REPO_ROOT/$v215_b4a_path" "$v215_b4a_crlf_fixture"
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$v215_b4a_contract" "$v215_b4a_lf_fixture")" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract LF): repository workflow completion section passes"
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$v215_b4a_contract" "$v215_b4a_crlf_fixture")" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract CRLF): equivalent completion section passes"
+    if awk '{ raw = $0; line = raw; sub(/\r$/, "", line); if (line ~ /^## Completion Criteria[ \t]*$/ && raw != line) crlf_headings++ } END { exit (crlf_headings == 1 ? 0 : 1) }' "$v215_b4a_crlf_fixture" && awk '{ if ($0 ~ /\r$/) crlf_lines++ } END { exit (crlf_lines == 0 ? 0 : 1) }' "$v215_b4a_lf_fixture"; then
+        v215_b4a_shape="PASS"
+    else
+        v215_b4a_shape="FAIL"
+    fi
+    v215_batch1_assert_verdict "$v215_b4a_shape" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract): CRLF heading uses CRLF and LF fixture has no trailing CR"
+done
 
 while IFS= read -r v215_b4a_line || [ -n "$v215_b4a_line" ]; do
     v215_b4a_line="${v215_b4a_line%$'\r'}"
@@ -5666,7 +5719,7 @@ b4a-gate-banner.md|protocols/code-quality-gate.md|quality-gate|## The 8 Pillars 
 V215_BATCH4A_MUTATIONS
 
 v215_b4a_outside_file="$v215_b4a_dir/b4a-moved-outside.md"
-awk '{ if ($0 ~ /^## Completion Criteria[ \t]*$/) { print; print ""; print "## Other Section"; next } print }' "$REPO_ROOT/workflows/fix.md" > "$v215_b4a_outside_file"
+v215_batch4a_move_outside "$REPO_ROOT/workflows/fix.md" "$v215_b4a_outside_file"
 v215_batch1_assert_verdict "$(v215_batch4a_verdict "fix" "$v215_b4a_outside_file")" "FAIL:missing-status-bullet" "v2.15 Batch 4A section-aware negative control: valid telemetry moved outside Completion Criteria is rejected"
 
 v215_b4a_missing_file="$v215_b4a_dir/b4a-missing-bullet.md"
@@ -5676,6 +5729,30 @@ v215_batch1_assert_verdict "$(v215_batch4a_verdict "tasks" "$v215_b4a_missing_fi
 v215_b4a_duplicate_file="$v215_b4a_dir/b4a-duplicate-bullet.md"
 awk '{ print; if ($0 ~ /Dual-Compatible Telemetry Status Card/) print }' "$REPO_ROOT/workflows/plan.md" > "$v215_b4a_duplicate_file"
 v215_batch1_assert_verdict "$(v215_batch4a_verdict "plan" "$v215_b4a_duplicate_file")" "FAIL:duplicate-status-bullet" "v2.15 Batch 4A section-aware negative control: duplicate telemetry completion bullets are rejected"
+
+v215_b4a_crlf_missing_section="$v215_b4a_dir/b4a-crlf-missing-section.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); if (normalized !~ /^## Completion Criteria[ \t]*$/) print line }' "$v215_b4a_dir/b4a-crlf-fix.md" > "$v215_b4a_crlf_missing_section"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_missing_section" "fix" "FAIL:missing-completion-section" "v2.15 Batch 4A CRLF negative control: missing Completion Criteria section is rejected"
+
+v215_b4a_crlf_duplicate_section="$v215_b4a_dir/b4a-crlf-duplicate-section.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); print line; if (normalized ~ /^## Completion Criteria[ \t]*$/) print line }' "$v215_b4a_dir/b4a-crlf-plan.md" > "$v215_b4a_crlf_duplicate_section"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_duplicate_section" "plan" "FAIL:duplicate-completion-section" "v2.15 Batch 4A CRLF negative control: duplicate Completion Criteria sections are rejected"
+
+v215_b4a_crlf_missing_bullet="$v215_b4a_dir/b4a-crlf-missing-bullet.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); if (normalized !~ /Dual-Compatible Telemetry Status Card/) print line }' "$v215_b4a_dir/b4a-crlf-tasks.md" > "$v215_b4a_crlf_missing_bullet"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_missing_bullet" "tasks" "FAIL:missing-status-bullet" "v2.15 Batch 4A CRLF negative control: missing telemetry completion bullet is rejected"
+
+v215_b4a_crlf_duplicate_bullet="$v215_b4a_dir/b4a-crlf-duplicate-bullet.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); print line; if (normalized ~ /Dual-Compatible Telemetry Status Card/) print line }' "$v215_b4a_dir/b4a-crlf-data.md" > "$v215_b4a_crlf_duplicate_bullet"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_duplicate_bullet" "data" "FAIL:duplicate-status-bullet" "v2.15 Batch 4A CRLF negative control: duplicate telemetry completion bullets are rejected"
+
+v215_b4a_crlf_outside_file="$v215_b4a_dir/b4a-crlf-moved-outside.md"
+v215_batch4a_move_outside "$v215_b4a_dir/b4a-crlf-fix.md" "$v215_b4a_crlf_outside_file"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_outside_file" "fix" "FAIL:missing-status-bullet" "v2.15 Batch 4A CRLF negative control: valid telemetry moved outside Completion Criteria is rejected"
+
+v215_b4a_crlf_order_file="$v215_b4a_dir/b4a-crlf-order-removed.md"
+awk '{ line = $0; eol = ""; if (line ~ /\r$/) { sub(/\r$/, "", line); eol = "\r" }; gsub(/as the final tool call/, "before the final response", line); printf "%s%s\n", line, eol }' "$v215_b4a_dir/b4a-crlf-test.md" > "$v215_b4a_crlf_order_file"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_order_file" "test" "FAIL:missing-clause" "v2.15 Batch 4A CRLF negative control: removed final-tool-call ordering is rejected"
 
 rm -rf -- "$v215_b4a_dir"
 

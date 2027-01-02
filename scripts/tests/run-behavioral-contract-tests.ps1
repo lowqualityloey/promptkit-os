@@ -5155,9 +5155,54 @@ function Test-V215Batch4aContains {
     return ($Text.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 
+function Get-V215Batch4aNormalizedText {
+    param([string]$Text)
+    $lines = @($Text -split "`n")
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].EndsWith("`r")) {
+            $lines[$i] = $lines[$i].Substring(0, $lines[$i].Length - 1)
+        }
+    }
+    return ($lines -join "`n")
+}
+
+function Get-V215Batch4aFileText {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    return (Get-V215Batch4aNormalizedText -Text ([System.IO.File]::ReadAllText($Path)))
+}
+
+function New-V215Batch4aLineEndingFixture {
+    param([string]$SourcePath, [string]$DestinationPath, [string]$Newline)
+    $normalized = Get-V215Batch4aNormalizedText -Text ([System.IO.File]::ReadAllText($SourcePath))
+    $content = if ($Newline -eq "`r`n") { $normalized.Replace("`n", "`r`n") } else { $normalized }
+    [System.IO.File]::WriteAllText($DestinationPath, $content, [System.Text.UTF8Encoding]::new($false))
+}
+
+function New-V215Batch4aMovedOutsideFixture {
+    param([string]$SourcePath, [string]$DestinationPath)
+    $raw = [System.IO.File]::ReadAllText($SourcePath)
+    $lines = $raw -split "`n"
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
+        $normalized = $line
+        $eol = ''
+        if ($normalized.EndsWith("`r")) {
+            $normalized = $normalized.Substring(0, $normalized.Length - 1)
+            $eol = "`r"
+        }
+        $out.Add($line)
+        if ($normalized -match '^## Completion Criteria[ \t]*$') {
+            $out.Add($eol)
+            $out.Add("## Other Section$eol")
+        }
+    }
+    [System.IO.File]::WriteAllText($DestinationPath, ($out -join "`n"), [System.Text.UTF8Encoding]::new($false))
+}
+
 function Get-V215Batch4aCompletionSectionResult {
     param([string]$Path)
-    $text = Get-V215Batch1FileText -Path $Path
+    $text = Get-V215Batch4aFileText -Path $Path
     if ($null -eq $text) { return @{ Ok = $false; Reason = 'missing-file'; Text = $null } }
     $lines = $text -split "`n"
     $headings = @($lines | Where-Object { $_ -match '^## Completion Criteria[ \t]*$' })
@@ -5179,7 +5224,7 @@ function Get-V215Batch4aCompletionSectionResult {
 function Get-V215Batch4aVerdict {
     param([string]$Contract, [string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return 'FAIL:missing-file' }
-    $text = Get-V215Batch1FileText -Path $Path
+    $text = Get-V215Batch4aFileText -Path $Path
     if ($null -eq $text) { return 'FAIL:missing-file' }
     $required = @()
     $forbidden = @()
@@ -5290,6 +5335,16 @@ function Get-V215Batch4aVerdict {
     return 'PASS'
 }
 
+function Assert-V215Batch4aCrlfRejected {
+    param([string]$Contract, [string]$Path, [string]$Expected, [string]$Description, [string]$Failure)
+    $raw = [System.IO.File]::ReadAllText($Path)
+    if (-not [regex]::IsMatch($raw, '\A(?:[^\r\n]*\r\n)+\z')) {
+        Assert-V215Batch1Condition -Condition $false -Description $Description -Failure "$Failure (fixture line endings were not CRLF)"
+        return
+    }
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $Contract -Path $Path) -eq $Expected) -Description $Description -Failure $Failure
+}
+
 $v215B4aSpecs = @(
     @{ Contract = 'fix'; Path = (Join-Path $RepoRoot 'workflows/fix.md') },
     @{ Contract = 'plan'; Path = (Join-Path $RepoRoot 'workflows/plan.md') },
@@ -5321,6 +5376,21 @@ $v215B4aUtf8 = [System.Text.UTF8Encoding]::new($false)
 try {
     $v215B4aMutDir = Join-Path $v215B4aDir 'mutations'
     New-Item -ItemType Directory -Path $v215B4aMutDir -Force | Out-Null
+
+    foreach ($spec in $v215B4aSpecs) {
+        if ($spec.Contract -eq 'quality-gate') { continue }
+        $lfFixture = Join-Path $v215B4aMutDir ("b4a-lf-$($spec.Contract).md")
+        $crlfFixture = Join-Path $v215B4aMutDir ("b4a-crlf-$($spec.Contract).md")
+        New-V215Batch4aLineEndingFixture -SourcePath $spec.Path -DestinationPath $lfFixture -Newline "`n"
+        New-V215Batch4aLineEndingFixture -SourcePath $spec.Path -DestinationPath $crlfFixture -Newline "`r`n"
+        Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $spec.Contract -Path $lfFixture) -eq 'PASS') -Description "v2.15 Batch 4A portability fixture ($($spec.Contract) LF): repository workflow completion section passes" -Failure 'LF fixture failed'
+        Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $spec.Contract -Path $crlfFixture) -eq 'PASS') -Description "v2.15 Batch 4A portability fixture ($($spec.Contract) CRLF): equivalent completion section passes" -Failure 'CRLF fixture failed'
+        $crlfRaw = [System.IO.File]::ReadAllText($crlfFixture)
+        $lfRaw = [System.IO.File]::ReadAllText($lfFixture)
+        $shapeOk = [regex]::IsMatch($crlfRaw, '(?m)^## Completion Criteria[ \t]*\r\n') -and (-not [regex]::IsMatch($lfRaw, '\r'))
+        Assert-V215Batch1Condition -Condition $shapeOk -Description "v2.15 Batch 4A portability fixture ($($spec.Contract)): CRLF heading uses CRLF and LF fixture has no CR" -Failure 'fixture line endings were not as expected'
+    }
+
     $v215B4aMutationBlock = @'
 b4a-format-fix.md|workflows/fix.md|fix|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: restoring duplicated completion formatting without canonical authority is rejected
 b4a-format-plan.md|workflows/plan.md|plan|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: plan without canonical telemetry authority is rejected
@@ -5394,9 +5464,8 @@ b4a-gate-banner.md|protocols/code-quality-gate.md|quality-gate|## The 8 Pillars 
         }
     }
 
-    $outsideSource = Get-V215Batch1FileText -Path (Join-Path $RepoRoot 'workflows/fix.md')
     $outsidePath = Join-Path $v215B4aMutDir 'b4a-moved-outside.md'
-    [System.IO.File]::WriteAllText($outsidePath, $outsideSource.Replace("## Completion Criteria", "## Completion Criteria`n`n## Other Section"), $v215B4aUtf8)
+    New-V215Batch4aMovedOutsideFixture -SourcePath (Join-Path $RepoRoot 'workflows/fix.md') -DestinationPath $outsidePath
     Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract 'fix' -Path $outsidePath) -eq 'FAIL:missing-status-bullet') -Description 'v2.15 Batch 4A section-aware negative control: valid telemetry moved outside Completion Criteria is rejected' -Failure 'moved-outside telemetry was not rejected'
 
     $missingSource = Get-V215Batch1FileText -Path (Join-Path $RepoRoot 'workflows/tasks.md')
@@ -5414,6 +5483,52 @@ b4a-gate-banner.md|protocols/code-quality-gate.md|quality-gate|## The 8 Pillars 
     }
     [System.IO.File]::WriteAllText($duplicatePath, ($duplicateOut -join "`n"), $v215B4aUtf8)
     Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract 'plan' -Path $duplicatePath) -eq 'FAIL:duplicate-status-bullet') -Description 'v2.15 Batch 4A section-aware negative control: duplicate telemetry completion bullets are rejected' -Failure 'duplicate completion bullets were not rejected'
+
+    $crlfFixPath = Join-Path $v215B4aMutDir 'b4a-crlf-fix.md'
+    $crlfFixRaw = [System.IO.File]::ReadAllText($crlfFixPath)
+    $crlfMissingSectionPath = Join-Path $v215B4aMutDir 'b4a-crlf-missing-section.md'
+    $crlfMissingSectionText = ((@($crlfFixRaw -split "`n") | Where-Object { $_ -notmatch '^## Completion Criteria[ \t]*\r?$' }) -join "`n")
+    [System.IO.File]::WriteAllText($crlfMissingSectionPath, $crlfMissingSectionText, $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'fix' -Path $crlfMissingSectionPath -Expected 'FAIL:missing-completion-section' -Description 'v2.15 Batch 4A CRLF negative control: missing Completion Criteria section is rejected' -Failure 'CRLF missing section was not rejected'
+
+    $crlfPlanPath = Join-Path $v215B4aMutDir 'b4a-crlf-plan.md'
+    $crlfPlanRaw = [System.IO.File]::ReadAllText($crlfPlanPath)
+    $crlfDuplicateSectionPath = Join-Path $v215B4aMutDir 'b4a-crlf-duplicate-section.md'
+    $crlfDuplicateSectionOut = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($crlfPlanRaw -split "`n")) {
+        $crlfDuplicateSectionOut.Add($line)
+        if ($line -match '^## Completion Criteria[ \t]*\r?$') { $crlfDuplicateSectionOut.Add($line) }
+    }
+    [System.IO.File]::WriteAllText($crlfDuplicateSectionPath, ($crlfDuplicateSectionOut -join "`n"), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'plan' -Path $crlfDuplicateSectionPath -Expected 'FAIL:duplicate-completion-section' -Description 'v2.15 Batch 4A CRLF negative control: duplicate Completion Criteria sections are rejected' -Failure 'CRLF duplicate sections were not rejected'
+
+    $crlfTasksPath = Join-Path $v215B4aMutDir 'b4a-crlf-tasks.md'
+    $crlfTasksRaw = [System.IO.File]::ReadAllText($crlfTasksPath)
+    $crlfMissingBulletPath = Join-Path $v215B4aMutDir 'b4a-crlf-missing-bullet.md'
+    $crlfMissingBulletText = ((@($crlfTasksRaw -split "`n") | Where-Object { -not $_.Contains('Dual-Compatible Telemetry Status Card') }) -join "`n")
+    [System.IO.File]::WriteAllText($crlfMissingBulletPath, $crlfMissingBulletText, $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'tasks' -Path $crlfMissingBulletPath -Expected 'FAIL:missing-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: missing telemetry completion bullet is rejected' -Failure 'CRLF missing completion bullet was not rejected'
+
+    $crlfDataPath = Join-Path $v215B4aMutDir 'b4a-crlf-data.md'
+    $crlfDataRaw = [System.IO.File]::ReadAllText($crlfDataPath)
+    $crlfDuplicateBulletPath = Join-Path $v215B4aMutDir 'b4a-crlf-duplicate-bullet.md'
+    $crlfDuplicateBulletOut = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($crlfDataRaw -split "`n")) {
+        $crlfDuplicateBulletOut.Add($line)
+        if ($line.Contains('Dual-Compatible Telemetry Status Card')) { $crlfDuplicateBulletOut.Add($line) }
+    }
+    [System.IO.File]::WriteAllText($crlfDuplicateBulletPath, ($crlfDuplicateBulletOut -join "`n"), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'data' -Path $crlfDuplicateBulletPath -Expected 'FAIL:duplicate-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: duplicate telemetry completion bullets are rejected' -Failure 'CRLF duplicate completion bullets were not rejected'
+
+    $crlfOutsidePath = Join-Path $v215B4aMutDir 'b4a-crlf-moved-outside.md'
+    New-V215Batch4aMovedOutsideFixture -SourcePath $crlfFixPath -DestinationPath $crlfOutsidePath
+    Assert-V215Batch4aCrlfRejected -Contract 'fix' -Path $crlfOutsidePath -Expected 'FAIL:missing-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: valid telemetry moved outside Completion Criteria is rejected' -Failure 'CRLF moved-outside telemetry was not rejected'
+
+    $crlfTestPath = Join-Path $v215B4aMutDir 'b4a-crlf-test.md'
+    $crlfTestRaw = [System.IO.File]::ReadAllText($crlfTestPath)
+    $crlfOrderPath = Join-Path $v215B4aMutDir 'b4a-crlf-order-removed.md'
+    [System.IO.File]::WriteAllText($crlfOrderPath, $crlfTestRaw.Replace('as the final tool call', 'before the final response'), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'test' -Path $crlfOrderPath -Expected 'FAIL:missing-clause' -Description 'v2.15 Batch 4A CRLF negative control: removed final-tool-call ordering is rejected' -Failure 'CRLF removed final-tool-call ordering was not rejected'
 } finally {
     Remove-Item -LiteralPath $v215B4aDir -Recurse -Force -ErrorAction SilentlyContinue
 }
