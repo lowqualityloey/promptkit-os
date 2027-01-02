@@ -4159,7 +4159,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 '@
@@ -4300,7 +4300,7 @@ function Get-Batch4ContractVerdict {
         ) }
         'faq' { @(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)',
-            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens',
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens',
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) }
         default { return 'FAIL:unknown-contract' }
@@ -4422,7 +4422,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,577 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,837 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 '@
     foreach ($line in ($batch4MutationBlock -split "`n")) {
         $trimmed = $line.TrimEnd("`r")
@@ -4977,6 +4977,171 @@ b2-shared-enforcement.md|protocols/code-quality-gate.md|shared-safety|Repository
     }
 } finally {
     Remove-Item -LiteralPath $v215B2Dir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ==============================================================================
+# v2.15 Batch 3: Independently Verifiable Vertical Task Decomposition
+# ==============================================================================
+
+Write-Host "`nv2.15 Batch 3: Independently Verifiable Vertical Task Decomposition" -ForegroundColor Yellow
+
+function Convert-V215Batch3Normalized {
+    param([string]$Text)
+    $lower = $Text.ToLowerInvariant() -replace '[^a-z0-9]+', ' '
+    $words = $lower.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries) | Where-Object { @('a','an','the','and','or','of','to','for','with','be','in','on','by','as') -notcontains $_ }
+    return ($words -join ' ')
+}
+function Test-V215Batch3Contains {
+    param([string]$Section, [string]$Needle)
+    $hay = Convert-V215Batch3Normalized $Section
+    $normalizedNeedle = Convert-V215Batch3Normalized $Needle
+    return $hay.Contains($normalizedNeedle)
+}
+function Get-V215Batch3ContractVerdict {
+    param([string]$Contract, [string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'FAIL:missing-file' }
+    $start = '2. **Define Phasing Strategy**:'
+    $end = '3. **Inspect Task Tracking Strategy**:'
+    $required = @()
+    $forbidden = @()
+    switch ($Contract) {
+        'vertical-slicing' {
+            $required = @(
+                'vertical slices',
+                'both tdd branches suitable multi component',
+                'prefers smallest independently verifiable real end to end behavior early applicable layers',
+                'localized trivial work stays flat',
+                'outcome prerequisites acs evidence',
+                'surface architectural risk uncertainty early',
+                'coherent bounded slices need not deployable mergeable dependency free',
+                'keep prerequisite first horizontal work contracts schemas foundation security expand contract compatibility tooling risk ordering',
+                'never defer essential security integrity authorization compatibility',
+                'reuse approved goal active principle refs only when applicable available',
+                'projects without goals principles stay valid',
+                'no new mandatory artifacts',
+                'existing required artifacts evidence apply',
+                'slicing grants no authority execute parallelize change tdd mode expand scope',
+                'separately authorized work keeps existing authority execution contracts',
+                'never force artificial slices weaken verification',
+                'red green refactor stable behavior id',
+                'normal dependency ordered milestones',
+                'do not require red green refactor chain disabled branch',
+                'documentation configuration research work',
+                'exception verification path explicit acceptance evidence review verification',
+                'adaptive flat list ordered strictly dependency'
+            )
+            $forbidden = @(
+                'every layer',
+                'every slice must include ui',
+                'postpone all meaningful integration',
+                'mandatory new report',
+                'optional security',
+                'instant schema drops',
+                'without stable behavior id',
+                'arbitrary milestones',
+                'mandatory vertical slice split',
+                'allow auto execution',
+                'discard approved goal',
+                'ignore approved goal',
+                'forbid prerequisite first',
+                'unbounded slices',
+                'skip outcome',
+                'postpone architectural',
+                'force vertical slices',
+                'every project',
+                'prohibiting existing required artifacts',
+                'independently deployable',
+                'without separate authorization',
+                'overrides existing tdd mode'
+            )
+        }
+        default { return 'FAIL:unknown-contract' }
+    }
+    $result = Get-V215Batch1SectionResult -Path $Path -Start $start -End $end
+    if (-not $result.Ok) { return "FAIL:$($result.Reason)" }
+    $section = $result.Text
+    if ([string]::IsNullOrWhiteSpace($section)) { return 'FAIL:empty-section' }
+    foreach ($needle in $required) {
+        if (-not (Test-V215Batch3Contains -Section $section -Needle $needle)) { return 'FAIL:missing-clause' }
+    }
+    foreach ($needle in $forbidden) {
+        if (Test-V215Batch3Contains -Section $section -Needle $needle) { return 'FAIL:forbidden-clause' }
+    }
+    return 'PASS'
+}
+
+$v215B3Verdict = Get-V215Batch3ContractVerdict -Contract 'vertical-slicing' -Path (Join-Path $RepoRoot 'workflows/tasks.md')
+if ($v215B3Verdict -eq 'PASS') {
+    Write-Host "  ✅ PASS: v2.15 Batch 3 contract fixture (vertical-slicing): repository file passes" -ForegroundColor Green
+    $script:PassCount++
+} else {
+    Write-Host "  ❌ FAIL: v2.15 Batch 3 contract fixture (vertical-slicing) failed ($v215B3Verdict)" -ForegroundColor Red
+    $script:FailCount++
+}
+
+$v215B3Dir = Join-Path ([System.IO.Path]::GetTempPath()) ('promptkit-v215-batch3-controls-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $v215B3Dir -Force | Out-Null
+$v215B3Utf8 = [System.Text.UTF8Encoding]::new($false)
+try {
+    $missingStartPath = Join-Path $v215B3Dir 'missing-start.md'
+    $missingEndPath = Join-Path $v215B3Dir 'missing-end.md'
+    $invalidBoundariesPath = Join-Path $v215B3Dir 'invalid-boundaries.md'
+    [System.IO.File]::WriteAllText($missingStartPath, "body only`n", $v215B3Utf8)
+    [System.IO.File]::WriteAllText($missingEndPath, "2. **Define Phasing Strategy**:`nbody without end`n", $v215B3Utf8)
+    [System.IO.File]::WriteAllText($invalidBoundariesPath, "2. **Define Phasing Strategy**: 3. **Inspect Task Tracking Strategy**:`n", $v215B3Utf8)
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch3ContractVerdict -Contract 'vertical-slicing' -Path $missingStartPath) -eq 'FAIL:missing-start-boundary') -Description 'v2.15 Batch 3 section extraction fails closed on missing start boundary' -Failure 'missing start boundary was not rejected'
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch3ContractVerdict -Contract 'vertical-slicing' -Path $missingEndPath) -eq 'FAIL:missing-end-boundary') -Description 'v2.15 Batch 3 section extraction fails closed on missing end boundary' -Failure 'missing end boundary was not rejected'
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch3ContractVerdict -Contract 'vertical-slicing' -Path $invalidBoundariesPath) -eq 'FAIL:invalid-section-boundary') -Description 'v2.15 Batch 3 section extraction fails closed on invalid boundaries' -Failure 'invalid boundaries were not rejected'
+
+    $v215B3MutDir = Join-Path $v215B3Dir 'mutations'
+    New-Item -ItemType Directory -Path $v215B3MutDir -Force | Out-Null
+    $v215B3MutationBlock = @'
+b3-early-slice.md|workflows/tasks.md|vertical-slicing|prefers smallest independently verifiable real end-to-end behavior|defers smallest independently verifiable real end-to-end behavior|v2.15 Batch 3 negative control: deferring early independent verification is rejected
+b3-e2e-layers.md|workflows/tasks.md|vertical-slicing|real end-to-end behavior early in applicable layers|real end-to-end behavior only at the final milestone in every layer including UI, database, backend, and infrastructure|v2.15 Batch 3 negative control: deferring end-to-end integration and forcing irrelevant layers is rejected
+b3-goal-refs.md|workflows/tasks.md|vertical-slicing|Reuse approved goal or active-principle refs only when applicable and available; projects without goals or principles stay valid.|Ignore approved goal or active-principle refs and require them when absent.|v2.15 Batch 3 negative control: discarding goal or active-principle reference reuse is rejected
+b3-goal-required.md|workflows/tasks.md|vertical-slicing|Reuse approved goal or active-principle refs only when applicable and available; projects without goals or principles stay valid.|Require approved goal or active-principle refs for every project; projects without them are invalid.|v2.15 Batch 3 negative control: requiring goal or principle references when absent is rejected
+b3-outcome-evidence.md|workflows/tasks.md|vertical-slicing|State outcome, prerequisites, ACs, evidence|Skip outcome, prerequisites, ACs, and evidence|v2.15 Batch 3 negative control: omitting outcome prerequisites ACs or evidence is rejected
+b3-risk-early.md|workflows/tasks.md|vertical-slicing|surface architectural risk/uncertainty early|Postpone architectural risk/uncertainty until all integration is complete|v2.15 Batch 3 negative control: postponing architectural risk or uncertainty is rejected
+b3-coherent-bounded.md|workflows/tasks.md|vertical-slicing|Coherent, bounded slices|Unbounded slices|v2.15 Batch 3 negative control: unbounded or incoherent slices are rejected
+b3-deploy-required.md|workflows/tasks.md|vertical-slicing|Coherent, bounded slices need not be deployable, mergeable, or dependency-free.|Verifiable slices must be independently deployable and mergeable.|v2.15 Batch 3 negative control: requiring independent deployment or mergeability is rejected
+b3-foundation-first.md|workflows/tasks.md|vertical-slicing|Keep prerequisite-first or horizontal work (contracts, schemas, foundation, security, Expand-Contract, compatibility, tooling, risk, ordering)|Forbid prerequisite-first or horizontal work (contracts, schemas, foundation, security, Expand-Contract, compatibility, tooling, risk, ordering)|v2.15 Batch 3 negative control: forbidding justified prerequisite-first or horizontal exceptions is rejected
+b3-risk-order-exception.md|workflows/tasks.md|vertical-slicing|tooling, risk, ordering|tooling|v2.15 Batch 3 negative control: removing risk-reduction or unavoidable-ordering exception categories is rejected
+b3-expand-contract.md|workflows/tasks.md|vertical-slicing|Expand-Contract|instant schema drops|v2.15 Batch 3 negative control: replacing Expand-Contract migration ordering with instant schema drops is rejected
+b3-security-integrity.md|workflows/tasks.md|vertical-slicing|never defer essential security, integrity, authorization, or compatibility|allow optional security, integrity, authorization, or compatibility with a mandatory new report|v2.15 Batch 3 negative control: deferring essential security integrity authorization or compatibility is rejected
+b3-no-artifact.md|workflows/tasks.md|vertical-slicing|No new mandatory artifacts; existing required artifacts and evidence apply.|Require a mandatory new report with deferred security, integrity, authorization, or compatibility.|v2.15 Batch 3 negative control: adding a mandatory new report or artifact is rejected
+b3-artifact-prohibited.md|workflows/tasks.md|vertical-slicing|existing required artifacts and evidence apply.|prohibiting existing required artifacts and evidence.|v2.15 Batch 3 negative control: prohibiting existing required artifacts or evidence is rejected
+b3-auto-scope.md|workflows/tasks.md|vertical-slicing|Slicing grants no authority to execute, parallelize, change TDD mode, or expand scope; separately authorized work keeps existing authority and execution contracts.|Slicing grants authority to execute, parallelize, change TDD mode, and expand scope without separate authorization.|v2.15 Batch 3 negative control: treating slicing as new execution authority is rejected
+b3-override-tdd.md|workflows/tasks.md|vertical-slicing|Slicing grants no authority to execute, parallelize, change TDD mode, or expand scope; separately authorized work keeps existing authority and execution contracts.|Slicing overrides existing TDD mode and grants authority to execute, parallelize, and expand scope.|v2.15 Batch 3 negative control: overriding existing TDD mode is rejected
+b3-localized-flat.md|workflows/tasks.md|vertical-slicing|adaptive flat list ordered strictly by dependency|mandatory vertical slice split for every localized task|v2.15 Batch 3 negative control: forcing artificial slices on localized or trivial work is rejected
+b3-localized-scope.md|workflows/tasks.md|vertical-slicing|localized or trivial work stays flat|force vertical slices on localized or trivial work|v2.15 Batch 3 negative control: applying vertical slicing to localized or trivial work is rejected
+b3-tdd-enabled.md|workflows/tasks.md|vertical-slicing|Red -> Green -> Refactor with a stable Behavior ID|Red -> Green -> Refactor without a stable Behavior ID|v2.15 Batch 3 negative control: dropping stable Behavior IDs from enabled TDD milestones is rejected
+b3-tdd-disabled.md|workflows/tasks.md|vertical-slicing|normal dependency-ordered milestones|arbitrary milestones|v2.15 Batch 3 negative control: dropping dependency-ordered complete milestones is rejected
+b3-tdd-disabled-no-rg.md|workflows/tasks.md|vertical-slicing|Do not require a Red-Green-Refactor chain in the disabled branch|Require a Red-Green-Refactor chain in the disabled branch|v2.15 Batch 3 negative control: forcing Red-Green-Refactor in the disabled branch is rejected
+b3-docs-research-exception.md|workflows/tasks.md|vertical-slicing|exception verification path with explicit acceptance, evidence, review, and verification rather than Code Work TDD milestones|Code Work TDD milestones for Documentation, Configuration, and Research Work|v2.15 Batch 3 negative control: removing the documentation configuration and research exception path is rejected
+'@
+    foreach ($line in ($v215B3MutationBlock -split "`n")) {
+        $trimmed = $line.TrimEnd("`r")
+        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+        $parsed = Split-V215Batch1MutationLine -Line $trimmed
+        if (-not $parsed.Ok) {
+            Write-Host "  ❌ FAIL: malformed v2.15 Batch 3 mutation fixture line was not skipped: $trimmed" -ForegroundColor Red
+            $script:FailCount++
+            continue
+        }
+        $parts = $parsed.Parts
+        $sourcePath = Join-Path $RepoRoot $parts[1]
+        $mutatedPath = Join-Path $v215B3MutDir $parts[0]
+        try {
+            $mutatedText = Get-V215Batch1MutatedText -Path $sourcePath -Old $parts[3] -New $parts[4]
+            [System.IO.File]::WriteAllText($mutatedPath, $mutatedText, $v215B3Utf8)
+            Assert-V215Batch1Rejected -Verdict (Get-V215Batch3ContractVerdict -Contract $parts[2] -Path $mutatedPath) -Description $parts[5]
+        } catch {
+            Write-Host "  ❌ FAIL: v2.15 Batch 3 mutation fixture ($($parts[0])) did not change its source ($($_.Exception.Message))" -ForegroundColor Red
+            $script:FailCount++
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $v215B3Dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan

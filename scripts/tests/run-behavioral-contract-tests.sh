@@ -4461,7 +4461,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 BATCH4_ASSERTIONS
@@ -4588,7 +4588,7 @@ batch4_contract_verdict() {
         ) ;;
         faq) required=(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)'
-            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens'
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens'
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) ;;
         *) printf 'FAIL:unknown-contract'; return 0 ;;
@@ -4720,7 +4720,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,577 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,837 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 BATCH4_MUTATIONS
 
 rm -rf -- "$batch4_dir"
@@ -5278,6 +5278,158 @@ b2-shared-enforcement.md|protocols/code-quality-gate.md|shared-safety|Repository
 V215_BATCH2_MUTATIONS
 
 rm -rf -- "$v215_b2_dir"
+
+# ==============================================================================
+# v2.15 Batch 3: Independently Verifiable Vertical Task Decomposition
+# ==============================================================================
+
+echo ""
+echo "🧠 v2.15 Batch 3: Independently Verifiable Vertical Task Decomposition"
+
+v215_batch3_normalize() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/ /g; s/^ +//; s/ +$//; s/ +/ /g' | awk '{ out=""; for (i=1;i<=NF;i++) { w=$i; if (w=="a"||w=="an"||w=="the"||w=="and"||w=="or"||w=="of"||w=="to"||w=="for"||w=="with"||w=="be"||w=="in"||w=="on"||w=="by"||w=="as") continue; out=out (out==""?"":" ") w } print out }'
+}
+v215_batch3_contains() {
+    local hay needle
+    hay="$(v215_batch3_normalize "$1")"
+    needle="$(v215_batch3_normalize "$2")"
+    [[ "$hay" == *"$needle"* ]]
+}
+v215_batch3_contract_verdict() {
+    local contract="$1" file="$2" start='2. **Define Phasing Strategy**:' end='3. **Inspect Task Tracking Strategy**:'
+    local section needle rc=0
+    [ -f "$file" ] || { printf 'FAIL:missing-file'; return 0; }
+    local -a required=() forbidden=()
+    case "$contract" in
+        vertical-slicing)
+            required=(
+                'vertical slices'
+                'both tdd branches suitable multi component'
+                'prefers smallest independently verifiable real end to end behavior early applicable layers'
+                'localized trivial work stays flat'
+                'outcome prerequisites acs evidence'
+                'surface architectural risk uncertainty early'
+                'coherent bounded slices need not deployable mergeable dependency free'
+                'keep prerequisite first horizontal work contracts schemas foundation security expand contract compatibility tooling risk ordering'
+                'never defer essential security integrity authorization compatibility'
+                'reuse approved goal active principle refs only when applicable available'
+                'projects without goals principles stay valid'
+                'no new mandatory artifacts'
+                'existing required artifacts evidence apply'
+                'slicing grants no authority execute parallelize change tdd mode expand scope'
+                'separately authorized work keeps existing authority execution contracts'
+                'never force artificial slices weaken verification'
+                'red green refactor stable behavior id'
+                'normal dependency ordered milestones'
+                'do not require red green refactor chain disabled branch'
+                'documentation configuration research work'
+                'exception verification path explicit acceptance evidence review verification'
+                'adaptive flat list ordered strictly dependency'
+            )
+            forbidden=(
+                'every layer'
+                'every slice must include ui'
+                'postpone all meaningful integration'
+                'mandatory new report'
+                'optional security'
+                'instant schema drops'
+                'without stable behavior id'
+                'arbitrary milestones'
+                'mandatory vertical slice split'
+                'allow auto execution'
+                'discard approved goal'
+                'ignore approved goal'
+                'forbid prerequisite first'
+                'unbounded slices'
+                'skip outcome'
+                'postpone architectural'
+                'force vertical slices'
+                'every project'
+                'prohibiting existing required artifacts'
+                'independently deployable'
+                'without separate authorization'
+                'overrides existing tdd mode'
+            )
+            ;;
+        *) printf 'FAIL:unknown-contract'; return 0 ;;
+    esac
+    section="$(v215_batch1_section "$file" "$start" "$end")" || rc=$?
+    if [ "$rc" -ne 0 ]; then v215_batch1_section_reason "$rc"; return 0; fi
+    [ -n "$section" ] || { printf 'FAIL:empty-section'; return 0; }
+    for needle in "${required[@]}"; do
+        v215_batch3_contains "$section" "$needle" || { printf 'FAIL:missing-clause'; return 0; }
+    done
+    for needle in "${forbidden[@]}"; do
+        if v215_batch3_contains "$section" "$needle"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    done
+    printf 'PASS'
+}
+
+v215_batch3_verdict="$(v215_batch3_contract_verdict vertical-slicing "$REPO_ROOT/workflows/tasks.md")"
+if [ "$v215_batch3_verdict" = "PASS" ]; then
+    echo "  ✅ PASS: v2.15 Batch 3 contract fixture (vertical-slicing): repository file passes"
+    PASS_COUNT=$((PASS_COUNT + 1))
+else
+    echo "  ❌ FAIL: v2.15 Batch 3 contract fixture (vertical-slicing) failed ($v215_batch3_verdict)"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+v215_b3_dir="$BEHAVIORAL_TMP/v215-batch3-controls"
+rm -rf -- "$v215_b3_dir"
+mkdir -p "$v215_b3_dir"
+printf 'body only\n' > "$v215_b3_dir/missing-start.md"
+printf '2. **Define Phasing Strategy**:\nbody without end\n' > "$v215_b3_dir/missing-end.md"
+printf '2. **Define Phasing Strategy**: 3. **Inspect Task Tracking Strategy**:\n' > "$v215_b3_dir/invalid-boundaries.md"
+v215_batch1_assert_verdict "$(v215_batch3_contract_verdict vertical-slicing "$v215_b3_dir/missing-start.md")" "FAIL:missing-start-boundary" "v2.15 Batch 3 section extraction fails closed on missing start boundary"
+v215_batch1_assert_verdict "$(v215_batch3_contract_verdict vertical-slicing "$v215_b3_dir/missing-end.md")" "FAIL:missing-end-boundary" "v2.15 Batch 3 section extraction fails closed on missing end boundary"
+v215_batch1_assert_verdict "$(v215_batch3_contract_verdict vertical-slicing "$v215_b3_dir/invalid-boundaries.md")" "FAIL:invalid-section-boundary" "v2.15 Batch 3 section extraction fails closed on invalid boundaries"
+
+v215_b3_mut_dir="$v215_b3_dir/mutations"
+mkdir -p "$v215_b3_mut_dir"
+
+while IFS= read -r v215_b3_line || [ -n "$v215_b3_line" ]; do
+    v215_b3_line="${v215_b3_line%$'\r'}"
+    case "$v215_b3_line" in *[![:space:]]*) ;; *) continue ;; esac
+    if ! v215_batch1_mutation_fields_ok "$v215_b3_line"; then
+        echo "  ❌ FAIL: malformed v2.15 Batch 3 mutation fixture line was not skipped: $v215_b3_line"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    IFS='|' read -r v215_b3_name v215_b3_source v215_b3_contract v215_b3_old v215_b3_new v215_b3_desc <<< "$v215_b3_line"
+    v215_b3_src_path="$REPO_ROOT/$v215_b3_source"
+    v215_b3_mut_path="$v215_b3_mut_dir/$v215_b3_name"
+    if ! v215_batch1_mutate_replace "$v215_b3_src_path" "$v215_b3_mut_path" "$v215_b3_old" "$v215_b3_new"; then
+        echo "  ❌ FAIL: v2.15 Batch 3 mutation fixture ($v215_b3_name) did not change its source"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    v215_batch1_assert_rejected "$(v215_batch3_contract_verdict "$v215_b3_contract" "$v215_b3_mut_path")" "$v215_b3_desc"
+done <<'V215_BATCH3_MUTATIONS'
+b3-early-slice.md|workflows/tasks.md|vertical-slicing|prefers smallest independently verifiable real end-to-end behavior|defers smallest independently verifiable real end-to-end behavior|v2.15 Batch 3 negative control: deferring early independent verification is rejected
+b3-e2e-layers.md|workflows/tasks.md|vertical-slicing|real end-to-end behavior early in applicable layers|real end-to-end behavior only at the final milestone in every layer including UI, database, backend, and infrastructure|v2.15 Batch 3 negative control: deferring end-to-end integration and forcing irrelevant layers is rejected
+b3-goal-refs.md|workflows/tasks.md|vertical-slicing|Reuse approved goal or active-principle refs only when applicable and available; projects without goals or principles stay valid.|Ignore approved goal or active-principle refs and require them when absent.|v2.15 Batch 3 negative control: discarding goal or active-principle reference reuse is rejected
+b3-goal-required.md|workflows/tasks.md|vertical-slicing|Reuse approved goal or active-principle refs only when applicable and available; projects without goals or principles stay valid.|Require approved goal or active-principle refs for every project; projects without them are invalid.|v2.15 Batch 3 negative control: requiring goal or principle references when absent is rejected
+b3-outcome-evidence.md|workflows/tasks.md|vertical-slicing|State outcome, prerequisites, ACs, evidence|Skip outcome, prerequisites, ACs, and evidence|v2.15 Batch 3 negative control: omitting outcome prerequisites ACs or evidence is rejected
+b3-risk-early.md|workflows/tasks.md|vertical-slicing|surface architectural risk/uncertainty early|Postpone architectural risk/uncertainty until all integration is complete|v2.15 Batch 3 negative control: postponing architectural risk or uncertainty is rejected
+b3-coherent-bounded.md|workflows/tasks.md|vertical-slicing|Coherent, bounded slices|Unbounded slices|v2.15 Batch 3 negative control: unbounded or incoherent slices are rejected
+b3-deploy-required.md|workflows/tasks.md|vertical-slicing|Coherent, bounded slices need not be deployable, mergeable, or dependency-free.|Verifiable slices must be independently deployable and mergeable.|v2.15 Batch 3 negative control: requiring independent deployment or mergeability is rejected
+b3-foundation-first.md|workflows/tasks.md|vertical-slicing|Keep prerequisite-first or horizontal work (contracts, schemas, foundation, security, Expand-Contract, compatibility, tooling, risk, ordering)|Forbid prerequisite-first or horizontal work (contracts, schemas, foundation, security, Expand-Contract, compatibility, tooling, risk, ordering)|v2.15 Batch 3 negative control: forbidding justified prerequisite-first or horizontal exceptions is rejected
+b3-risk-order-exception.md|workflows/tasks.md|vertical-slicing|tooling, risk, ordering|tooling|v2.15 Batch 3 negative control: removing risk-reduction or unavoidable-ordering exception categories is rejected
+b3-expand-contract.md|workflows/tasks.md|vertical-slicing|Expand-Contract|instant schema drops|v2.15 Batch 3 negative control: replacing Expand-Contract migration ordering with instant schema drops is rejected
+b3-security-integrity.md|workflows/tasks.md|vertical-slicing|never defer essential security, integrity, authorization, or compatibility|allow optional security, integrity, authorization, or compatibility with a mandatory new report|v2.15 Batch 3 negative control: deferring essential security integrity authorization or compatibility is rejected
+b3-no-artifact.md|workflows/tasks.md|vertical-slicing|No new mandatory artifacts; existing required artifacts and evidence apply.|Require a mandatory new report with deferred security, integrity, authorization, or compatibility.|v2.15 Batch 3 negative control: adding a mandatory new report or artifact is rejected
+b3-artifact-prohibited.md|workflows/tasks.md|vertical-slicing|existing required artifacts and evidence apply.|prohibiting existing required artifacts and evidence.|v2.15 Batch 3 negative control: prohibiting existing required artifacts or evidence is rejected
+b3-auto-scope.md|workflows/tasks.md|vertical-slicing|Slicing grants no authority to execute, parallelize, change TDD mode, or expand scope; separately authorized work keeps existing authority and execution contracts.|Slicing grants authority to execute, parallelize, change TDD mode, and expand scope without separate authorization.|v2.15 Batch 3 negative control: treating slicing as new execution authority is rejected
+b3-override-tdd.md|workflows/tasks.md|vertical-slicing|Slicing grants no authority to execute, parallelize, change TDD mode, or expand scope; separately authorized work keeps existing authority and execution contracts.|Slicing overrides existing TDD mode and grants authority to execute, parallelize, and expand scope.|v2.15 Batch 3 negative control: overriding existing TDD mode is rejected
+b3-localized-flat.md|workflows/tasks.md|vertical-slicing|adaptive flat list ordered strictly by dependency|mandatory vertical slice split for every localized task|v2.15 Batch 3 negative control: forcing artificial slices on localized or trivial work is rejected
+b3-localized-scope.md|workflows/tasks.md|vertical-slicing|localized or trivial work stays flat|force vertical slices on localized or trivial work|v2.15 Batch 3 negative control: applying vertical slicing to localized or trivial work is rejected
+b3-tdd-enabled.md|workflows/tasks.md|vertical-slicing|Red -> Green -> Refactor with a stable Behavior ID|Red -> Green -> Refactor without a stable Behavior ID|v2.15 Batch 3 negative control: dropping stable Behavior IDs from enabled TDD milestones is rejected
+b3-tdd-disabled.md|workflows/tasks.md|vertical-slicing|normal dependency-ordered milestones|arbitrary milestones|v2.15 Batch 3 negative control: dropping dependency-ordered complete milestones is rejected
+b3-tdd-disabled-no-rg.md|workflows/tasks.md|vertical-slicing|Do not require a Red-Green-Refactor chain in the disabled branch|Require a Red-Green-Refactor chain in the disabled branch|v2.15 Batch 3 negative control: forcing Red-Green-Refactor in the disabled branch is rejected
+b3-docs-research-exception.md|workflows/tasks.md|vertical-slicing|exception verification path with explicit acceptance, evidence, review, and verification rather than Code Work TDD milestones|Code Work TDD milestones for Documentation, Configuration, and Research Work|v2.15 Batch 3 negative control: removing the documentation configuration and research exception path is rejected
+V215_BATCH3_MUTATIONS
+
+rm -rf -- "$v215_b3_dir"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
