@@ -105,6 +105,12 @@ Build a minimal sandbox or branch targeting exclusively the **sharpest risk**:
    - What happens when network disconnects?
    - How clear and actionable are error messages during misconfiguration?
 
+#### Quantitative Evidence Interpretation
+- Set decision-relevant success signals/thresholds before measuring; missing/unavailable thresholds remain unknown—never invent them for pass/fail outcomes; post-hoc thresholds are exploratory, not predeclared.
+- Record provenance and comparable baselines/workloads/conditions; justify and document incompatible-evidence normalization; report missing/contradictory/inconclusive evidence; preserve inconclusive conclusions when evidence is insufficient; avoid unsupported causal claims.
+- Deterministic exact checks: one exact result suffices; no mandatory repeated measurements/statistics or unauthorized experiments; preserve exact checks and all mandatory gate/failure/acceptance/rollback outcomes; never weaken thresholds, validation failures, rollback rules or acceptance criteria.
+- Noisy empirical measurements: report variability/uncertainty; one noisy observation or a difference indistinguishable from noise cannot independently establish reliable comparative improvement or regression.
+
 ---
 
 ### Step 5: Document Findings & Verify Claims
