@@ -73,6 +73,11 @@ If the session involved debugging a critical defect, race condition, or producti
   - Why was the failure mode possible in our system design?
 - Record the preventative action item in `./docs/rca/` (e.g., new lint rule, integration test, or schema constraint).
 
+For recurring corrections/material first-time incidents, use a lightweight safeguard assessment (deeper RCA where applicable based on materiality; no automatic full 5 Whys for routine repeated corrections):
+- Classify the relevant safeguard or its absence as **Missing**, **Ineffective**, **Not executed**, or **Insufficient evidence to determine**; distinguish missing from unexecuted safeguards.
+- Prefer improving existing tests/types/validations/architecture/enforcement mechanisms; validate the final affected tree as applicable, without unconditional full-suite requirements.
+- Record recommendations under existing applicable recording requirements; recording does not authorize implementation, and preventative actions/recommendations are proposals: never automatically create policy, memory, rules, profiles, ADRs, artifacts or approvals.
+
 ### Step 5: Update Progress Journal
 Draft a rich, tagged entry for the host-owned `./notes/progress-journal.md` (never `<kit>/notes/` — kit paths are read-only sources):
 

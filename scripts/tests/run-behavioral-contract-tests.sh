@@ -4461,7 +4461,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 BATCH4_ASSERTIONS
@@ -4588,7 +4588,7 @@ batch4_contract_verdict() {
         ) ;;
         faq) required=(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)'
-            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,105 tokens'
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,577 tokens'
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) ;;
         *) printf 'FAIL:unknown-contract'; return 0 ;;
@@ -4720,7 +4720,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,105 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,577 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 BATCH4_MUTATIONS
 
 rm -rf -- "$batch4_dir"
@@ -5102,6 +5102,182 @@ term-plan-limits.md|workflows/plan.md|term-plan|Planning interrogation bound|Unl
 V215_BATCH1_MUTATIONS
 
 rm -rf -- "$v215_dir"
+
+# ==============================================================================
+# v2.15 Batch 2: Quantitative Evidence and Structural Prevention
+# ==============================================================================
+
+echo ""
+echo "🧠 v2.15 Batch 2: Quantitative Evidence and Structural Prevention"
+
+v215_batch2_contract_verdict() {
+    local contract="$1" file="$2" start end section needle rc=0
+    [ -f "$file" ] || { printf 'FAIL:missing-file'; return 0; }
+    local -a required=() forbidden=()
+    case "$contract" in
+        quant-research)
+            start='#### Quantitative Evidence Interpretation'; end='### Step 5: Document Findings & Verify Claims'
+            required=(
+                'decision-relevant success signals/thresholds before measuring'
+                'missing/unavailable thresholds remain unknown'
+                'never invent them for pass/fail outcomes'
+                'post-hoc thresholds are exploratory, not predeclared'
+                'Record provenance and comparable baselines/workloads/conditions'
+                'justify and document incompatible-evidence normalization'
+                'report missing/contradictory/inconclusive evidence'
+                'preserve inconclusive conclusions when evidence is insufficient'
+                'avoid unsupported causal claims'
+                'Deterministic exact checks'
+                'one exact result suffices'
+                'no mandatory repeated measurements/statistics or unauthorized experiments'
+                'preserve exact checks and all mandatory gate/failure/acceptance/rollback outcomes'
+                'never weaken thresholds, validation failures, rollback rules or acceptance criteria'
+                'Noisy empirical measurements'
+                'report variability/uncertainty'
+                'one noisy observation or a difference indistinguishable from noise cannot independently establish reliable comparative improvement or regression'
+            )
+            forbidden=( 'lower mandatory thresholds' 'always require repeated measurements' 'hide contradictory evidence' 'require repeated measurements' )
+            ;;
+        safeguard-reflect)
+            start='### Step 4: Extract Bug Root Cause Analysis (RCA Check)'; end='### Step 5: Update Progress Journal'
+            required=(
+                'critical defect, race condition, or production issue'
+                '5 Whys'
+                'Record the preventative action item in `./docs/rca/`'
+                'For recurring corrections/material first-time incidents, use a lightweight safeguard assessment'
+                'deeper RCA where applicable based on materiality'
+                'no automatic full 5 Whys for routine repeated corrections'
+                'Missing'
+                'Ineffective'
+                'Not executed'
+                'Insufficient evidence to determine'
+                'distinguish missing from unexecuted safeguards'
+                'Prefer improving existing tests/types/validations/architecture/enforcement mechanisms'
+                'validate the final affected tree as applicable, without unconditional full-suite requirements'
+                'Record recommendations under existing applicable recording requirements'
+                'recording does not authorize implementation'
+                'preventative actions/recommendations are proposals'
+                'never automatically create policy, memory, rules, profiles, ADRs, artifacts or approvals'
+            )
+            forbidden=( 'always require the full suite' 'always require full 5 Whys' 'treat missing and unexecuted safeguards as the same' )
+            ;;
+        shared-safety)
+            start='## Evidence and Agent Shell Safety'; end='## Protocol Execution in Pair-Programming'
+            required=(
+                'workflows/research.md'
+                'Quantitative Evidence Interpretation'
+                'For material quantitative comparisons'
+                'routine test counts/exact checks/incidental numbers need no full workflow read'
+                'workflows/reflect.md'
+                'Step 4'
+                'dedicated uniquely created working directory'
+                'independent ownership variable'
+                'TMP'
+                'TEMP'
+                'TMPDIR'
+                'work-directory variable'
+                'Scope environment overrides to child processes'
+                'validate the exact created target before cleanup'
+                'refuse to delete empty, shared-root, uncertain, redirected, or unexpected targets'
+                'leave them intact, and report them'
+                'Repository tests cannot enforce arbitrary external agent commands'
+            )
+            forbidden=( 'overrides globally' 'delete uncertain or shared-root targets' 'Repository tests enforce arbitrary external agent commands' 'always load the full workflow' 'for all quantitative evidence' )
+            ;;
+        *) printf 'FAIL:unknown-contract'; return 0 ;;
+    esac
+    section="$(v215_batch1_section "$file" "$start" "$end")" || rc=$?
+    if [ "$rc" -ne 0 ]; then v215_batch1_section_reason "$rc"; return 0; fi
+    [ -n "$section" ] || { printf 'FAIL:empty-section'; return 0; }
+    for needle in "${required[@]}"; do
+        v215_batch1_contains "$section" "$needle" || { printf 'FAIL:missing-clause'; return 0; }
+    done
+    for needle in "${forbidden[@]}"; do
+        if v215_batch1_contains "$section" "$needle"; then printf 'FAIL:forbidden-clause'; return 0; fi
+    done
+    printf 'PASS'
+}
+
+for v215_b2_contract in quant-research safeguard-reflect shared-safety; do
+    case "$v215_b2_contract" in
+        quant-research) v215_b2_path="$REPO_ROOT/workflows/research.md" ;;
+        safeguard-reflect) v215_b2_path="$REPO_ROOT/workflows/reflect.md" ;;
+        shared-safety) v215_b2_path="$REPO_ROOT/protocols/code-quality-gate.md" ;;
+    esac
+    v215_b2_verdict="$(v215_batch2_contract_verdict "$v215_b2_contract" "$v215_b2_path")"
+    if [ "$v215_b2_verdict" = "PASS" ]; then
+        echo "  ✅ PASS: v2.15 Batch 2 contract fixture ($v215_b2_contract): repository file passes"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "  ❌ FAIL: v2.15 Batch 2 contract fixture ($v215_b2_contract) failed ($v215_b2_verdict)"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+done
+
+v215_b2_dir="$BEHAVIORAL_TMP/v215-batch2-controls"
+rm -rf -- "$v215_b2_dir"
+mkdir -p "$v215_b2_dir"
+printf 'body only\n' > "$v215_b2_dir/missing-start.md"
+printf '#### Quantitative Evidence Interpretation\nbody without end\n' > "$v215_b2_dir/missing-end.md"
+printf '## Evidence and Agent Shell Safety ## Protocol Execution in Pair-Programming\n' > "$v215_b2_dir/invalid-boundaries.md"
+v215_batch1_assert_verdict "$(v215_batch2_contract_verdict quant-research "$v215_b2_dir/missing-start.md")" "FAIL:missing-start-boundary" "v2.15 Batch 2 section extraction fails closed on missing start boundary"
+v215_batch1_assert_verdict "$(v215_batch2_contract_verdict quant-research "$v215_b2_dir/missing-end.md")" "FAIL:missing-end-boundary" "v2.15 Batch 2 section extraction fails closed on missing end boundary"
+v215_batch1_assert_verdict "$(v215_batch2_contract_verdict shared-safety "$v215_b2_dir/invalid-boundaries.md")" "FAIL:invalid-section-boundary" "v2.15 Batch 2 section extraction fails closed on invalid boundaries"
+
+v215_b2_mut_dir="$v215_b2_dir/mutations"
+mkdir -p "$v215_b2_mut_dir"
+
+while IFS= read -r v215_b2_line || [ -n "$v215_b2_line" ]; do
+    v215_b2_line="${v215_b2_line%$'\r'}"
+    case "$v215_b2_line" in *[![:space:]]*) ;; *) continue ;; esac
+    if ! v215_batch1_mutation_fields_ok "$v215_b2_line"; then
+        echo "  ❌ FAIL: malformed v2.15 Batch 2 mutation fixture line was not skipped: $v215_b2_line"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    IFS='|' read -r v215_b2_name v215_b2_source v215_b2_contract v215_b2_old v215_b2_new v215_b2_desc <<< "$v215_b2_line"
+    v215_b2_src_path="$REPO_ROOT/$v215_b2_source"
+    v215_b2_mut_path="$v215_b2_mut_dir/$v215_b2_name"
+    if ! v215_batch1_mutate_replace "$v215_b2_src_path" "$v215_b2_mut_path" "$v215_b2_old" "$v215_b2_new"; then
+        echo "  ❌ FAIL: v2.15 Batch 2 mutation fixture ($v215_b2_name) did not change its source"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    v215_batch1_assert_rejected "$(v215_batch2_contract_verdict "$v215_b2_contract" "$v215_b2_mut_path")" "$v215_b2_desc"
+done <<'V215_BATCH2_MUTATIONS'
+b2-quant-thresholds.md|workflows/research.md|quant-research|Set decision-relevant success signals/thresholds before measuring|Choose thresholds after seeing data and treat them as fixed gates|v2.15 Batch 2 negative control: removing predeclared versus exploratory threshold distinction is rejected
+b2-quant-unknown-thresholds.md|workflows/research.md|quant-research|missing/unavailable thresholds remain unknown|treat missing/unavailable thresholds as known pass thresholds|v2.15 Batch 2 negative control: treating unknown thresholds as known is rejected
+b2-quant-invent-thresholds.md|workflows/research.md|quant-research|never invent them for pass/fail outcomes|invent them for pass/fail outcomes|v2.15 Batch 2 negative control: inventing thresholds to manufacture pass/fail outcomes is rejected
+b2-quant-provenance.md|workflows/research.md|quant-research|Record provenance and comparable baselines/workloads/conditions|Ignore provenance and compare any available numbers across conditions|v2.15 Batch 2 negative control: dropping provenance and comparable conditions is rejected
+b2-quant-method.md|workflows/research.md|quant-research|justify and document incompatible-evidence normalization|normalize incompatible evidence using any convenient method|v2.15 Batch 2 negative control: normalizing incompatible evidence without a justified documented method is rejected
+b2-quant-deterministic.md|workflows/research.md|quant-research|Deterministic exact checks: one exact result suffices; no mandatory repeated measurements/statistics or unauthorized experiments|Treat all checks as noisy empirical measurements; require repeated measurements and statistics even for deterministic checks|v2.15 Batch 2 negative control: requiring repeated measurements or statistics for deterministic checks is rejected
+b2-quant-experiments.md|workflows/research.md|quant-research|no mandatory repeated measurements/statistics or unauthorized experiments|require repeated measurements/statistics and allow unauthorized experiments|v2.15 Batch 2 negative control: requiring unauthorized experiments is rejected
+b2-quant-gates.md|workflows/research.md|quant-research|preserve exact checks and all mandatory gate/failure/acceptance/rollback outcomes|treat gate, failure, acceptance and rollback outcomes as optional|v2.15 Batch 2 negative control: weakening mandatory gate, failure, acceptance or rollback outcomes is rejected
+b2-quant-weak.md|workflows/research.md|quant-research|never weaken thresholds, validation failures, rollback rules or acceptance criteria|thresholds, validation failures and acceptance criteria may be relaxed when results are inconvenient|v2.15 Batch 2 negative control: weakening thresholds or acceptance criteria is rejected
+b2-quant-incomplete.md|workflows/research.md|quant-research|report missing/contradictory/inconclusive evidence; preserve inconclusive conclusions when evidence is insufficient; avoid unsupported causal claims|report only confirming results and assert likely causes as fact|v2.15 Batch 2 negative control: hiding incomplete evidence and asserting unsupported causes is rejected
+b2-quant-inconclusive.md|workflows/research.md|quant-research|preserve inconclusive conclusions when evidence is insufficient|force a pass/fail conclusion despite insufficient evidence|v2.15 Batch 2 negative control: dropping inconclusive conclusions is rejected
+b2-quant-noisy.md|workflows/research.md|quant-research|one noisy observation or a difference indistinguishable from noise cannot independently establish reliable comparative improvement or regression|one noisy observation establishes reliable comparative improvement or regression|v2.15 Batch 2 negative control: unsupported comparative conclusions from noisy measurements are rejected
+b2-quant-variability.md|workflows/research.md|quant-research|report variability/uncertainty|omit variability and uncertainty|v2.15 Batch 2 negative control: omitting variability and uncertainty is rejected
+b2-reflect-critical-trigger.md|workflows/reflect.md|safeguard-reflect|If the session involved debugging a critical defect, race condition, or production issue:|If the session involved debugging a critical defect only:|v2.15 Batch 2 negative control: dropping original critical-defect, race-condition and production-issue RCA trigger is rejected
+b2-reflect-record.md|workflows/reflect.md|safeguard-reflect|Record the preventative action item in `./docs/rca/`|Skip recording preventative actions|v2.15 Batch 2 negative control: dropping preventative-action recording is rejected
+b2-reflect-routine-rca.md|workflows/reflect.md|safeguard-reflect|no automatic full 5 Whys for routine repeated corrections|always require full 5 Whys for routine repeated corrections|v2.15 Batch 2 negative control: requiring full 5 Whys for routine repeated corrections is rejected
+b2-reflect-classify.md|workflows/reflect.md|safeguard-reflect|Classify the relevant safeguard or its absence as **Missing**, **Ineffective**, **Not executed**, or **Insufficient evidence to determine**; distinguish missing from unexecuted safeguards.|Classify each safeguard as Missing or Ineffective; treat missing and unexecuted safeguards as the same.|v2.15 Batch 2 negative control: dropping safeguard classifications is rejected
+b2-reflect-distinguish.md|workflows/reflect.md|safeguard-reflect|distinguish missing from unexecuted safeguards|treat missing and unexecuted safeguards as the same|v2.15 Batch 2 negative control: conflating missing safeguards with non-execution is rejected
+b2-reflect-prefer.md|workflows/reflect.md|safeguard-reflect|Prefer improving existing tests/types/validations/architecture/enforcement mechanisms|Prefer adding policy documents, memory notes and approval gates|v2.15 Batch 2 negative control: preferring policy additions over existing enforcement is rejected
+b2-reflect-final-tree.md|workflows/reflect.md|safeguard-reflect|validate the final affected tree as applicable, without unconditional full-suite requirements|validate an earlier revision and always require the full suite|v2.15 Batch 2 negative control: replacing final-tree validation with unconditional full-suite validation is rejected
+b2-reflect-authorization.md|workflows/reflect.md|safeguard-reflect|recording does not authorize implementation|recording authorizes immediate implementation|v2.15 Batch 2 negative control: treating recording as authorization to implement is rejected
+b2-reflect-proposal.md|workflows/reflect.md|safeguard-reflect|preventative actions/recommendations are proposals|preventative actions/recommendations are mandatory outputs|v2.15 Batch 2 negative control: treating prevention as a mandatory output is rejected
+b2-reflect-auto-create.md|workflows/reflect.md|safeguard-reflect|never automatically create policy, memory, rules, profiles, ADRs, artifacts or approvals|automatically create policy, memory, rules, profiles, ADRs, artifacts and approvals|v2.15 Batch 2 negative control: automatic policy or artifact creation is rejected
+b2-shared-research-pointer.md|protocols/code-quality-gate.md|shared-safety|For material quantitative comparisons, see "Quantitative Evidence Interpretation" in `workflows/research.md`; routine test counts/exact checks/incidental numbers need no full workflow read.|Interpret quantitative evidence without a supporting workflow pointer.|v2.15 Batch 2 negative control: dropping conditional research guidance pointer is rejected
+b2-shared-routine-load.md|protocols/code-quality-gate.md|shared-safety|routine test counts/exact checks/incidental numbers need no full workflow read|routine test counts/exact checks/incidental numbers always require loading the full workflow|v2.15 Batch 2 negative control: requiring full research workflow loading for routine counts is rejected
+b2-shared-reflect-pointer.md|protocols/code-quality-gate.md|shared-safety|Use `workflows/reflect.md` Step 4 for recurring corrections/material first-time incidents.|Classify safeguards without a supporting workflow pointer.|v2.15 Batch 2 negative control: dropping reflect Step 4 pointer is rejected
+b2-shared-ownership.md|protocols/code-quality-gate.md|shared-safety|Use a dedicated uniquely created working directory with an independent ownership variable—never `TMP`, `TEMP`, or `TMPDIR` as the work-directory variable.|Use any shared temporary directory and reuse TMP as the work-directory variable.|v2.15 Batch 2 negative control: removing dedicated directory ownership and protected variable names is rejected
+b2-shared-child-env.md|protocols/code-quality-gate.md|shared-safety|Scope environment overrides to child processes; validate the exact created target before cleanup;|Export environment overrides globally; clean up any target without validation;|v2.15 Batch 2 negative control: global environment overrides and unvalidated cleanup are rejected
+b2-shared-cleanup.md|protocols/code-quality-gate.md|shared-safety|refuse to delete empty, shared-root, uncertain, redirected, or unexpected targets, leave them intact, and report them.|Delete uncertain, shared-root, redirected or unexpected targets without reporting or leaving them intact.|v2.15 Batch 2 negative control: deleting uncertain or shared-root cleanup targets is rejected
+b2-shared-enforcement.md|protocols/code-quality-gate.md|shared-safety|Repository tests cannot enforce arbitrary external agent commands.|Repository tests enforce arbitrary external agent commands.|v2.15 Batch 2 negative control: claiming repository tests enforce external agent commands is rejected
+V215_BATCH2_MUTATIONS
+
+rm -rf -- "$v215_b2_dir"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"

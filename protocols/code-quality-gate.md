@@ -149,6 +149,11 @@ Single source for which actions an agent may take alone and which require explic
 
 ---
 
+## Evidence and Agent Shell Safety
+- **Quantitative evidence**: For material quantitative comparisons, see "Quantitative Evidence Interpretation" in `workflows/research.md`; routine test counts/exact checks/incidental numbers need no full workflow read.
+- **Safeguards**: Use `workflows/reflect.md` Step 4 for recurring corrections/material first-time incidents.
+- **Temporary directories (agent shell commands)**: Use a dedicated uniquely created working directory with an independent ownership variable—never `TMP`, `TEMP`, or `TMPDIR` as the work-directory variable. Scope environment overrides to child processes; validate the exact created target before cleanup; refuse to delete empty, shared-root, uncertain, redirected, or unexpected targets, leave them intact, and report them. Repository tests cannot enforce arbitrary external agent commands.
+
 ## Protocol Execution in Pair-Programming
 Before completing any coding task or finishing a PromptKit OS session:
 1a. Pull optional diagnostics evidence (read-only, when `./PROMPTKIT.md` Section 5a enables LSP): capture `tsc --noEmit --pretty false` / `biome check --json` / `eslint --format json` locations for the review report. Never auto-fix; record `not measured` when unavailable.
