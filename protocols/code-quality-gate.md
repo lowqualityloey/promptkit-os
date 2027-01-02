@@ -7,18 +7,6 @@ Define the non-negotiable definition-of-done (DoD) and engineering quality bar f
 
 ## The 8 Pillars of Senior Code Quality
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                  SENIOR CODE QUALITY GATE                   │
-├──────────────┬──────────────┬──────────────┬────────────────┤
-│ 1. Type      │ 2. Testing   │ 3. Security  │ 4. Performance │
-│    Safety    │    Pyramid   │    Hygiene   │    & Latency   │
-├──────────────┼──────────────┼──────────────┼────────────────┤
-│ 5. Clean     │ 6. Accessi-  │ 7. Resilience│ 8. Observabi-  │
-│    Arch & DX │    bility    │    & Errors  │    lity & Logs │
-└──────────────┴──────────────┴──────────────┴────────────────┘
-```
-
 ---
 
 ## Pre-Commit Verification Checklist

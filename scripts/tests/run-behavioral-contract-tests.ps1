@@ -4159,7 +4159,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,683 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 '@
@@ -4300,7 +4300,7 @@ function Get-Batch4ContractVerdict {
         ) }
         'faq' { @(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)',
-            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens',
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,683 tokens',
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) }
         default { return 'FAIL:unknown-contract' }
@@ -4422,7 +4422,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,837 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,683 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 '@
     foreach ($line in ($batch4MutationBlock -split "`n")) {
         $trimmed = $line.TrimEnd("`r")
@@ -5142,6 +5142,395 @@ b3-docs-research-exception.md|workflows/tasks.md|vertical-slicing|exception veri
     }
 } finally {
     Remove-Item -LiteralPath $v215B3Dir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ==============================================================================
+# v2.15 Batch 4A: Context Economy and Quality-Gate Deduplication
+# ==============================================================================
+
+Write-Host "`nv2.15 Batch 4A: Context Economy and Quality-Gate Deduplication" -ForegroundColor Yellow
+
+function Test-V215Batch4aContains {
+    param([string]$Text, [string]$Needle)
+    return ($Text.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+
+function Get-V215Batch4aNormalizedText {
+    param([string]$Text)
+    $lines = @($Text -split "`n")
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].EndsWith("`r")) {
+            $lines[$i] = $lines[$i].Substring(0, $lines[$i].Length - 1)
+        }
+    }
+    return ($lines -join "`n")
+}
+
+function Get-V215Batch4aFileText {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    return (Get-V215Batch4aNormalizedText -Text ([System.IO.File]::ReadAllText($Path)))
+}
+
+function New-V215Batch4aLineEndingFixture {
+    param([string]$SourcePath, [string]$DestinationPath, [string]$Newline)
+    $normalized = Get-V215Batch4aNormalizedText -Text ([System.IO.File]::ReadAllText($SourcePath))
+    $content = if ($Newline -eq "`r`n") { $normalized.Replace("`n", "`r`n") } else { $normalized }
+    [System.IO.File]::WriteAllText($DestinationPath, $content, [System.Text.UTF8Encoding]::new($false))
+}
+
+function New-V215Batch4aMovedOutsideFixture {
+    param([string]$SourcePath, [string]$DestinationPath)
+    $raw = [System.IO.File]::ReadAllText($SourcePath)
+    $lines = $raw -split "`n"
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
+        $normalized = $line
+        $eol = ''
+        if ($normalized.EndsWith("`r")) {
+            $normalized = $normalized.Substring(0, $normalized.Length - 1)
+            $eol = "`r"
+        }
+        $out.Add($line)
+        if ($normalized -match '^## Completion Criteria[ \t]*$') {
+            $out.Add($eol)
+            $out.Add("## Other Section$eol")
+        }
+    }
+    [System.IO.File]::WriteAllText($DestinationPath, ($out -join "`n"), [System.Text.UTF8Encoding]::new($false))
+}
+
+function Get-V215Batch4aCompletionSectionResult {
+    param([string]$Path)
+    $text = Get-V215Batch4aFileText -Path $Path
+    if ($null -eq $text) { return @{ Ok = $false; Reason = 'missing-file'; Text = $null } }
+    $lines = $text -split "`n"
+    $headings = @($lines | Where-Object { $_ -match '^## Completion Criteria[ \t]*$' })
+    if ($headings.Count -eq 0) { return @{ Ok = $false; Reason = 'missing-completion-section'; Text = $null } }
+    if ($headings.Count -gt 1) { return @{ Ok = $false; Reason = 'duplicate-completion-section'; Text = $null } }
+    $started = $false
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
+        if (-not $started) {
+            if ($line -match '^## Completion Criteria[ \t]*$') { $started = $true }
+            continue
+        }
+        if ($line -match '^## ') { break }
+        $out.Add($line)
+    }
+    return @{ Ok = $true; Reason = ''; Text = ($out -join "`n") }
+}
+
+function Get-V215Batch4aVerdict {
+    param([string]$Contract, [string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 'FAIL:missing-file' }
+    $text = Get-V215Batch4aFileText -Path $Path
+    if ($null -eq $text) { return 'FAIL:missing-file' }
+    $required = @()
+    $forbidden = @()
+    if ($Contract -eq 'quality-gate') {
+        $required = @(
+            '## The 8 Pillars of Senior Code Quality',
+            '### 1. Type Safety & Contract Integrity',
+            '### 2. Testing Pyramid & Test Quality',
+            '### 3. Security Hygiene & Defense-in-Depth',
+            '### 4. Performance & Efficiency',
+            '### 5. Clean Architecture & Maintainability',
+            '### 6. Accessibility (a11y) & UX Standards',
+            '### 7. Resilience & Error Handling',
+            '### 8. Observability & Telemetry',
+            '## Action Authority Model',
+            '**Bounded Repair Rule**',
+            'maximum of **2 automated self-repair attempts**',
+            '**Aggregate Round Budget (whole-task bound, composes with the Bounded Repair Rule)**',
+            '**Budget default: 6 rounds per task**',
+            '**Structured Verification Evidence Contract (`evidence:verification`)**',
+            '**Milestone Git Boundary & Working Tree Verification**',
+            'A sign-off closes only the milestone it records',
+            '## Evidence and Agent Shell Safety'
+        )
+        $forbidden = @('│                  SENIOR CODE QUALITY GATE', '│ 1. Type')
+    } else {
+        $sectionResult = Get-V215Batch4aCompletionSectionResult -Path $Path
+        if (-not $sectionResult.Ok) { return "FAIL:$($sectionResult.Reason)" }
+        $bullets = @($sectionResult.Text -split "`n" | Where-Object { $_ -match '^\s*-.*Dual-Compatible Telemetry Status Card' })
+        if ($bullets.Count -eq 0) { return 'FAIL:missing-status-bullet' }
+        if ($bullets.Count -gt 1) { return 'FAIL:duplicate-status-bullet' }
+        $text = $bullets[0]
+        $required = @(
+            'protocols/telemetry-cards.md',
+            'canonical compact status',
+            'explicit action hints',
+            'input modes',
+            'opt-in GFM/framed advisory styles',
+            'halt precedence',
+            'no higher-priority',
+            '[!IMPORTANT]',
+            '[!WARNING]',
+            'single-callout invariant',
+            '`status-cards: off`',
+            'quiet completion',
+            'measurement provenance',
+            'When applicable',
+            'supported `native_picker` mode',
+            'native selection tools',
+            'final tool call',
+            'closed-set operational choices',
+            '`terminal_markdown` mode',
+            'explicit reply hints',
+            'open intent',
+            'context window'
+        )
+        $forbidden = @('3-line', '> [!TIP]', '👉 Reply: Type')
+        switch ($Contract) {
+            'fix' {
+                $required += @(
+                    'pk:commit',
+                    '(user-only)',
+                    'downstream verification',
+                    'Picker routing rule',
+                    'workflows/plan.md',
+                    'Option 1 `(Recommended)`'
+                )
+            }
+            'plan' {
+                $required += @(
+                    'pk:grill',
+                    'pk:tasks',
+                    'Option 1 `(Recommended + why)`'
+                )
+            }
+            'tasks' {
+                $required += @(
+                    'pk:test',
+                    'authorized first-task handoff',
+                    'Option 1 `(Recommended + why)`'
+                )
+            }
+            'test' {
+                $required += @(
+                    'red-to-green',
+                    'Picker routing rule',
+                    'workflows/plan.md',
+                    'Option 1 `(Recommended)`'
+                )
+            }
+            'data' {
+                $required += @(
+                    'implementation or verification',
+                    'Picker routing rule',
+                    'workflows/plan.md',
+                    'Option 1 `(Recommended)`'
+                )
+            }
+            default { return 'FAIL:unknown-contract' }
+        }
+    }
+    foreach ($needle in $required) {
+        if (-not (Test-V215Batch4aContains -Text $text -Needle $needle)) { return 'FAIL:missing-clause' }
+    }
+    foreach ($needle in $forbidden) {
+        if (Test-V215Batch4aContains -Text $text -Needle $needle) { return 'FAIL:forbidden-clause' }
+    }
+    return 'PASS'
+}
+
+function Assert-V215Batch4aCrlfRejected {
+    param([string]$Contract, [string]$Path, [string]$Expected, [string]$Description, [string]$Failure)
+    $raw = [System.IO.File]::ReadAllText($Path)
+    if (-not [regex]::IsMatch($raw, '\A(?:[^\r\n]*\r\n)+\z')) {
+        Assert-V215Batch1Condition -Condition $false -Description $Description -Failure "$Failure (fixture line endings were not CRLF)"
+        return
+    }
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $Contract -Path $Path) -eq $Expected) -Description $Description -Failure $Failure
+}
+
+$v215B4aSpecs = @(
+    @{ Contract = 'fix'; Path = (Join-Path $RepoRoot 'workflows/fix.md') },
+    @{ Contract = 'plan'; Path = (Join-Path $RepoRoot 'workflows/plan.md') },
+    @{ Contract = 'tasks'; Path = (Join-Path $RepoRoot 'workflows/tasks.md') },
+    @{ Contract = 'test'; Path = (Join-Path $RepoRoot 'workflows/test.md') },
+    @{ Contract = 'data'; Path = (Join-Path $RepoRoot 'workflows/data.md') },
+    @{ Contract = 'quality-gate'; Path = (Join-Path $RepoRoot 'protocols/code-quality-gate.md') }
+)
+foreach ($spec in $v215B4aSpecs) {
+    $verdict = Get-V215Batch4aVerdict -Contract $spec.Contract -Path $spec.Path
+    Assert-V215Batch1Condition -Condition ($verdict -eq 'PASS') -Description "v2.15 Batch 4A contract fixture ($($spec.Contract)): repository file passes" -Failure "verdict=$verdict"
+}
+
+$v215B4aGateText = Get-V215Batch1FileText -Path (Join-Path $RepoRoot 'protocols/code-quality-gate.md')
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle '## The 8 Pillars of Senior Code Quality') -Description 'Batch 4A quality gate preserves its eight-pillars heading' -Failure 'heading missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Type Safety & Contract Integrity') -Description 'Batch 4A quality gate preserves category 1' -Failure 'category 1 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Testing Pyramid & Test Quality') -Description 'Batch 4A quality gate preserves category 2' -Failure 'category 2 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Security Hygiene & Defense-in-Depth') -Description 'Batch 4A quality gate preserves category 3' -Failure 'category 3 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Performance & Efficiency') -Description 'Batch 4A quality gate preserves category 4' -Failure 'category 4 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Clean Architecture & Maintainability') -Description 'Batch 4A quality gate preserves category 5' -Failure 'category 5 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Accessibility (a11y) & UX Standards') -Description 'Batch 4A quality gate preserves category 6' -Failure 'category 6 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Resilience & Error Handling') -Description 'Batch 4A quality gate preserves category 7' -Failure 'category 7 missing'
+Assert-V215Batch1Condition -Condition (Test-V215Batch4aContains -Text $v215B4aGateText -Needle 'Observability & Telemetry') -Description 'Batch 4A quality gate preserves category 8' -Failure 'category 8 missing'
+Assert-V215Batch1Condition -Condition (-not (Test-V215Batch4aContains -Text $v215B4aGateText -Needle '│                  SENIOR CODE QUALITY GATE') -and -not (Test-V215Batch4aContains -Text $v215B4aGateText -Needle '│ 1. Type')) -Description 'Batch 4A quality gate removes the duplicate ASCII diagram' -Failure 'duplicate diagram marker found'
+
+$v215B4aDir = Join-Path ([System.IO.Path]::GetTempPath()) ('promptkit-v215-batch4a-controls-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $v215B4aDir -Force | Out-Null
+$v215B4aUtf8 = [System.Text.UTF8Encoding]::new($false)
+try {
+    $v215B4aMutDir = Join-Path $v215B4aDir 'mutations'
+    New-Item -ItemType Directory -Path $v215B4aMutDir -Force | Out-Null
+
+    foreach ($spec in $v215B4aSpecs) {
+        if ($spec.Contract -eq 'quality-gate') { continue }
+        $lfFixture = Join-Path $v215B4aMutDir ("b4a-lf-$($spec.Contract).md")
+        $crlfFixture = Join-Path $v215B4aMutDir ("b4a-crlf-$($spec.Contract).md")
+        New-V215Batch4aLineEndingFixture -SourcePath $spec.Path -DestinationPath $lfFixture -Newline "`n"
+        New-V215Batch4aLineEndingFixture -SourcePath $spec.Path -DestinationPath $crlfFixture -Newline "`r`n"
+        Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $spec.Contract -Path $lfFixture) -eq 'PASS') -Description "v2.15 Batch 4A portability fixture ($($spec.Contract) LF): repository workflow completion section passes" -Failure 'LF fixture failed'
+        Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract $spec.Contract -Path $crlfFixture) -eq 'PASS') -Description "v2.15 Batch 4A portability fixture ($($spec.Contract) CRLF): equivalent completion section passes" -Failure 'CRLF fixture failed'
+        $crlfRaw = [System.IO.File]::ReadAllText($crlfFixture)
+        $lfRaw = [System.IO.File]::ReadAllText($lfFixture)
+        $shapeOk = [regex]::IsMatch($crlfRaw, '(?m)^## Completion Criteria[ \t]*\r\n') -and (-not [regex]::IsMatch($lfRaw, '\r'))
+        Assert-V215Batch1Condition -Condition $shapeOk -Description "v2.15 Batch 4A portability fixture ($($spec.Contract)): CRLF heading uses CRLF and LF fixture has no CR" -Failure 'fixture line endings were not as expected'
+    }
+
+    $v215B4aMutationBlock = @'
+b4a-format-fix.md|workflows/fix.md|fix|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: restoring duplicated completion formatting without canonical authority is rejected
+b4a-format-plan.md|workflows/plan.md|plan|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: plan without canonical telemetry authority is rejected
+b4a-format-tasks.md|workflows/tasks.md|tasks|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: tasks without canonical telemetry authority is rejected
+b4a-format-test.md|workflows/test.md|test|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: test without canonical telemetry authority is rejected
+b4a-format-data.md|workflows/data.md|data|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: data without canonical telemetry authority is rejected
+b4a-action-fix.md|workflows/fix.md|fix|human-invoked `pk:commit` (user-only) or downstream verification|downstream verification only|v2.15 Batch 4A negative control: fix loses its commit or downstream next action is rejected
+b4a-action-plan.md|workflows/plan.md|plan|recommend `pk:grill` or `pk:tasks`|recommend `pk:ship`|v2.15 Batch 4A negative control: plan loses grill or task-decomposition next action is rejected
+b4a-action-tasks.md|workflows/tasks.md|tasks|recommend `pk:test` or authorized first-task handoff|recommend `pk:ship` or deferring implementation|v2.15 Batch 4A negative control: tasks loses testing or first-task next action is rejected
+b4a-action-test.md|workflows/test.md|test|implementation of the red-to-green test suite|implementation of any test suite|v2.15 Batch 4A negative control: test loses its red-to-green next action is rejected
+b4a-action-data.md|workflows/data.md|data|downstream implementation or verification|deployment to production|v2.15 Batch 4A negative control: data loses its implementation or verification next action is rejected
+b4a-picker-fix.md|workflows/fix.md|fix|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: fix picker scope weakening is rejected
+b4a-picker-test.md|workflows/test.md|test|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: test picker scope weakening is rejected
+b4a-picker-data.md|workflows/data.md|data|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: data picker scope weakening is rejected
+b4a-openintent-fix.md|workflows/fix.md|fix|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: fix losing open-intent context-window handling is rejected
+b4a-openintent-test.md|workflows/test.md|test|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: test losing open-intent context-window handling is rejected
+b4a-openintent-data.md|workflows/data.md|data|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: data losing open-intent context-window handling is rejected
+b4a-authorization-tasks.md|workflows/tasks.md|tasks|authorized first-task handoff|unconditional first-task handoff|v2.15 Batch 4A negative control: tasks losing first-task authorization boundary is rejected
+b4a-optout-fix.md|workflows/fix.md|fix|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: fix losing status-cards opt-out is rejected
+b4a-optout-plan.md|workflows/plan.md|plan|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: plan losing status-cards opt-out is rejected
+b4a-optout-tasks.md|workflows/tasks.md|tasks|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: tasks losing status-cards opt-out is rejected
+b4a-optout-test.md|workflows/test.md|test|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: test losing status-cards opt-out is rejected
+b4a-optout-data.md|workflows/data.md|data|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: data losing status-cards opt-out is rejected
+b4a-halt-fix.md|workflows/fix.md|fix|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: fix reversing halt precedence is rejected
+b4a-halt-plan.md|workflows/plan.md|plan|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: plan reversing halt precedence is rejected
+b4a-halt-tasks.md|workflows/tasks.md|tasks|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: tasks reversing halt precedence is rejected
+b4a-halt-test.md|workflows/test.md|test|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: test reversing halt precedence is rejected
+b4a-halt-data.md|workflows/data.md|data|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: data reversing halt precedence is rejected
+b4a-order-fix.md|workflows/fix.md|fix|as the final tool call|before the final response|v2.15 Batch 4A negative control: fix losing final-tool-call ordering is rejected
+b4a-order-plan.md|workflows/plan.md|plan|as the final tool call|before the final response|v2.15 Batch 4A negative control: plan losing final-tool-call ordering is rejected
+b4a-order-tasks.md|workflows/tasks.md|tasks|as the final tool call|before the final response|v2.15 Batch 4A negative control: tasks losing final-tool-call ordering is rejected
+b4a-order-test.md|workflows/test.md|test|as the final tool call|before the final response|v2.15 Batch 4A negative control: test losing final-tool-call ordering is rejected
+b4a-order-data.md|workflows/data.md|data|as the final tool call|before the final response|v2.15 Batch 4A negative control: data losing final-tool-call ordering is rejected
+b4a-forced-tip-fix.md|workflows/fix.md|fix|opt-in GFM/framed advisory styles|always add > [!TIP] regardless of style|v2.15 Batch 4A negative control: fix forcing unconditional TIP advisory formatting is rejected
+b4a-forced-reply-plan.md|workflows/plan.md|plan|in `terminal_markdown` mode use explicit reply hints|always add 👉 Reply: Type '1' hint|v2.15 Batch 4A negative control: plan forcing unconditional typed reply hints is rejected
+b4a-forced-mode-test.md|workflows/test.md|test|When multiple next steps exist in supported `native_picker` mode|In every mode invoke native selection tools|v2.15 Batch 4A negative control: test forcing native picker outside supported input modes is rejected
+b4a-user-commit.md|workflows/fix.md|fix|human-invoked `pk:commit` (user-only) or downstream verification|automatic agent commit or downstream verification|v2.15 Batch 4A negative control: fix allowing agent-only commit authority is rejected
+b4a-gate-cat1.md|protocols/code-quality-gate.md|quality-gate|### 1. Type Safety & Contract Integrity|### 1. Type Safety|v2.15 Batch 4A negative control: quality gate losing category 1 is rejected
+b4a-gate-cat2.md|protocols/code-quality-gate.md|quality-gate|### 2. Testing Pyramid & Test Quality|### 2. Testing|v2.15 Batch 4A negative control: quality gate losing category 2 is rejected
+b4a-gate-cat3.md|protocols/code-quality-gate.md|quality-gate|### 3. Security Hygiene & Defense-in-Depth|### 3. Security|v2.15 Batch 4A negative control: quality gate losing category 3 is rejected
+b4a-gate-cat4.md|protocols/code-quality-gate.md|quality-gate|### 4. Performance & Efficiency|### 4. Performance|v2.15 Batch 4A negative control: quality gate losing category 4 is rejected
+b4a-gate-cat5.md|protocols/code-quality-gate.md|quality-gate|### 5. Clean Architecture & Maintainability|### 5. Architecture|v2.15 Batch 4A negative control: quality gate losing category 5 is rejected
+b4a-gate-cat6.md|protocols/code-quality-gate.md|quality-gate|### 6. Accessibility (a11y) & UX Standards|### 6. Accessibility|v2.15 Batch 4A negative control: quality gate losing category 6 is rejected
+b4a-gate-cat7.md|protocols/code-quality-gate.md|quality-gate|### 7. Resilience & Error Handling|### 7. Resilience|v2.15 Batch 4A negative control: quality gate losing category 7 is rejected
+b4a-gate-cat8.md|protocols/code-quality-gate.md|quality-gate|### 8. Observability & Telemetry|### 8. Observability|v2.15 Batch 4A negative control: quality gate losing category 8 is rejected
+b4a-gate-repair.md|protocols/code-quality-gate.md|quality-gate|maximum of **2 automated self-repair attempts**|maximum of **3 automated self-repair attempts**|v2.15 Batch 4A negative control: quality gate widening repair limits is rejected
+b4a-gate-budget.md|protocols/code-quality-gate.md|quality-gate|**Budget default: 6 rounds per task**|**Budget default: unlimited rounds per task**|v2.15 Batch 4A negative control: quality gate removing aggregate round budget is rejected
+b4a-gate-evidence.md|protocols/code-quality-gate.md|quality-gate|**Structured Verification Evidence Contract (`evidence:verification`)**|**Freeform Verification Notes**|v2.15 Batch 4A negative control: quality gate removing structured verification contract is rejected
+b4a-gate-authority.md|protocols/code-quality-gate.md|quality-gate|## Action Authority Model|## Action Permissions|v2.15 Batch 4A negative control: quality gate removing action authority boundary is rejected
+b4a-gate-banner.md|protocols/code-quality-gate.md|quality-gate|## The 8 Pillars of Senior Code Quality|## The 8 Pillars of Senior Code Quality │                  SENIOR CODE QUALITY GATE|v2.15 Batch 4A negative control: quality gate reintroducing the duplicate diagram banner is rejected
+'@
+    foreach ($line in ($v215B4aMutationBlock -split "`n")) {
+        $trimmed = $line.TrimEnd("`r")
+        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+        $parsed = Split-V215Batch1MutationLine -Line $trimmed
+        if (-not $parsed.Ok) {
+            Write-Host "  ❌ FAIL: malformed v2.15 Batch 4A mutation fixture line was not skipped: $trimmed" -ForegroundColor Red
+            $script:FailCount++
+            continue
+        }
+        $parts = $parsed.Parts
+        $sourcePath = Join-Path $RepoRoot $parts[1]
+        $mutatedPath = Join-Path $v215B4aMutDir $parts[0]
+        try {
+            $mutatedText = Get-V215Batch1MutatedText -Path $sourcePath -Old $parts[3] -New $parts[4]
+            [System.IO.File]::WriteAllText($mutatedPath, $mutatedText, $v215B4aUtf8)
+            Assert-V215Batch1Rejected -Verdict (Get-V215Batch4aVerdict -Contract $parts[2] -Path $mutatedPath) -Description $parts[5]
+        } catch {
+            Write-Host "  ❌ FAIL: v2.15 Batch 4A mutation fixture ($($parts[0])) did not change its source ($($_.Exception.Message))" -ForegroundColor Red
+            $script:FailCount++
+        }
+    }
+
+    $outsidePath = Join-Path $v215B4aMutDir 'b4a-moved-outside.md'
+    New-V215Batch4aMovedOutsideFixture -SourcePath (Join-Path $RepoRoot 'workflows/fix.md') -DestinationPath $outsidePath
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract 'fix' -Path $outsidePath) -eq 'FAIL:missing-status-bullet') -Description 'v2.15 Batch 4A section-aware negative control: valid telemetry moved outside Completion Criteria is rejected' -Failure 'moved-outside telemetry was not rejected'
+
+    $missingSource = Get-V215Batch1FileText -Path (Join-Path $RepoRoot 'workflows/tasks.md')
+    $missingPath = Join-Path $v215B4aMutDir 'b4a-missing-bullet.md'
+    $missingText = ((@($missingSource -split "`n") | Where-Object { -not $_.Contains('Dual-Compatible Telemetry Status Card') }) -join "`n")
+    [System.IO.File]::WriteAllText($missingPath, $missingText, $v215B4aUtf8)
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract 'tasks' -Path $missingPath) -eq 'FAIL:missing-status-bullet') -Description 'v2.15 Batch 4A section-aware negative control: missing telemetry completion bullet is rejected' -Failure 'missing completion bullet was not rejected'
+
+    $duplicateSource = Get-V215Batch1FileText -Path (Join-Path $RepoRoot 'workflows/plan.md')
+    $duplicatePath = Join-Path $v215B4aMutDir 'b4a-duplicate-bullet.md'
+    $duplicateOut = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($duplicateSource -split "`n")) {
+        $duplicateOut.Add($line)
+        if ($line.Contains('Dual-Compatible Telemetry Status Card')) { $duplicateOut.Add($line) }
+    }
+    [System.IO.File]::WriteAllText($duplicatePath, ($duplicateOut -join "`n"), $v215B4aUtf8)
+    Assert-V215Batch1Condition -Condition ((Get-V215Batch4aVerdict -Contract 'plan' -Path $duplicatePath) -eq 'FAIL:duplicate-status-bullet') -Description 'v2.15 Batch 4A section-aware negative control: duplicate telemetry completion bullets are rejected' -Failure 'duplicate completion bullets were not rejected'
+
+    $crlfFixPath = Join-Path $v215B4aMutDir 'b4a-crlf-fix.md'
+    $crlfFixRaw = [System.IO.File]::ReadAllText($crlfFixPath)
+    $crlfMissingSectionPath = Join-Path $v215B4aMutDir 'b4a-crlf-missing-section.md'
+    $crlfMissingSectionText = ((@($crlfFixRaw -split "`n") | Where-Object { $_ -notmatch '^## Completion Criteria[ \t]*\r?$' }) -join "`n")
+    [System.IO.File]::WriteAllText($crlfMissingSectionPath, $crlfMissingSectionText, $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'fix' -Path $crlfMissingSectionPath -Expected 'FAIL:missing-completion-section' -Description 'v2.15 Batch 4A CRLF negative control: missing Completion Criteria section is rejected' -Failure 'CRLF missing section was not rejected'
+
+    $crlfPlanPath = Join-Path $v215B4aMutDir 'b4a-crlf-plan.md'
+    $crlfPlanRaw = [System.IO.File]::ReadAllText($crlfPlanPath)
+    $crlfDuplicateSectionPath = Join-Path $v215B4aMutDir 'b4a-crlf-duplicate-section.md'
+    $crlfDuplicateSectionOut = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($crlfPlanRaw -split "`n")) {
+        $crlfDuplicateSectionOut.Add($line)
+        if ($line -match '^## Completion Criteria[ \t]*\r?$') { $crlfDuplicateSectionOut.Add($line) }
+    }
+    [System.IO.File]::WriteAllText($crlfDuplicateSectionPath, ($crlfDuplicateSectionOut -join "`n"), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'plan' -Path $crlfDuplicateSectionPath -Expected 'FAIL:duplicate-completion-section' -Description 'v2.15 Batch 4A CRLF negative control: duplicate Completion Criteria sections are rejected' -Failure 'CRLF duplicate sections were not rejected'
+
+    $crlfTasksPath = Join-Path $v215B4aMutDir 'b4a-crlf-tasks.md'
+    $crlfTasksRaw = [System.IO.File]::ReadAllText($crlfTasksPath)
+    $crlfMissingBulletPath = Join-Path $v215B4aMutDir 'b4a-crlf-missing-bullet.md'
+    $crlfMissingBulletText = ((@($crlfTasksRaw -split "`n") | Where-Object { -not $_.Contains('Dual-Compatible Telemetry Status Card') }) -join "`n")
+    [System.IO.File]::WriteAllText($crlfMissingBulletPath, $crlfMissingBulletText, $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'tasks' -Path $crlfMissingBulletPath -Expected 'FAIL:missing-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: missing telemetry completion bullet is rejected' -Failure 'CRLF missing completion bullet was not rejected'
+
+    $crlfDataPath = Join-Path $v215B4aMutDir 'b4a-crlf-data.md'
+    $crlfDataRaw = [System.IO.File]::ReadAllText($crlfDataPath)
+    $crlfDuplicateBulletPath = Join-Path $v215B4aMutDir 'b4a-crlf-duplicate-bullet.md'
+    $crlfDuplicateBulletOut = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($crlfDataRaw -split "`n")) {
+        $crlfDuplicateBulletOut.Add($line)
+        if ($line.Contains('Dual-Compatible Telemetry Status Card')) { $crlfDuplicateBulletOut.Add($line) }
+    }
+    [System.IO.File]::WriteAllText($crlfDuplicateBulletPath, ($crlfDuplicateBulletOut -join "`n"), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'data' -Path $crlfDuplicateBulletPath -Expected 'FAIL:duplicate-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: duplicate telemetry completion bullets are rejected' -Failure 'CRLF duplicate completion bullets were not rejected'
+
+    $crlfOutsidePath = Join-Path $v215B4aMutDir 'b4a-crlf-moved-outside.md'
+    New-V215Batch4aMovedOutsideFixture -SourcePath $crlfFixPath -DestinationPath $crlfOutsidePath
+    Assert-V215Batch4aCrlfRejected -Contract 'fix' -Path $crlfOutsidePath -Expected 'FAIL:missing-status-bullet' -Description 'v2.15 Batch 4A CRLF negative control: valid telemetry moved outside Completion Criteria is rejected' -Failure 'CRLF moved-outside telemetry was not rejected'
+
+    $crlfTestPath = Join-Path $v215B4aMutDir 'b4a-crlf-test.md'
+    $crlfTestRaw = [System.IO.File]::ReadAllText($crlfTestPath)
+    $crlfOrderPath = Join-Path $v215B4aMutDir 'b4a-crlf-order-removed.md'
+    [System.IO.File]::WriteAllText($crlfOrderPath, $crlfTestRaw.Replace('as the final tool call', 'before the final response'), $v215B4aUtf8)
+    Assert-V215Batch4aCrlfRejected -Contract 'test' -Path $crlfOrderPath -Expected 'FAIL:missing-clause' -Description 'v2.15 Batch 4A CRLF negative control: removed final-tool-call ordering is rejected' -Failure 'CRLF removed final-tool-call ordering was not rejected'
+} finally {
+    Remove-Item -LiteralPath $v215B4aDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "📊 Behavioral Contract Verification Summary" -ForegroundColor Cyan

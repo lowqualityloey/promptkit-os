@@ -4461,7 +4461,7 @@ workflows/ship.md|explicitly required outcome measurement is not waived or repla
 templates/lite-profile.md|6 utility workflows, 1,447 tok static (measured)|Batch 4 profile: Lite current footprint is accurate
 templates/lite-profile.md|full 26 workflows, 2,405 tok static|Batch 4 profile: Balanced current footprint is accurate
 FAQ.md|~1,447 tokens (Lite) and ~2,405 tokens (Balanced)|Batch 4 figures: FAQ current directive figures are accurate
-FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
+FAQ.md|current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,683 tokens|Batch 4 figures: FAQ current core-six and full-set figures are accurate
 FAQ.md|Lite profile (6 utility workflows, 1,447 tokens static overhead)|Batch 4 figures: FAQ Lite install comment is accurate
 CHANGELOG.md|Integration, Discoverability, Adoption and Release Readiness (v2.14 Goal-Driven Engineering, Batch 4)|Batch 4 changelog: unreleased Batch 4 entry exists
 BATCH4_ASSERTIONS
@@ -4588,7 +4588,7 @@ batch4_contract_verdict() {
         ) ;;
         faq) required=(
             '~1,447 tokens (Lite) and ~2,405 tokens (Balanced)'
-            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,837 tokens'
+            'current core-six baseline is 33,336 tokens / ~33.3k, full 26-workflow set is 141,683 tokens'
             'Lite profile (6 utility workflows, 1,447 tokens static overhead)'
         ) ;;
         *) printf 'FAIL:unknown-contract'; return 0 ;;
@@ -4720,7 +4720,7 @@ readme-availability.md|README.md|readme|Lite advertises only its six utility tri
 quickstart-adoption.md|QUICKSTART.md|quickstart|Adoption needs no reinstall, no mandatory interview, and no unconditional migration|Adoption requires reinstall, a mandatory interview, and unconditional migration|Batch 4 negative control: mandatory adoption steps in QUICKSTART are rejected
 profile-stale-lite.md|templates/lite-profile.md|profile|1,447 tok static (measured)|1,445 tok static (measured)|Batch 4 negative control: stale Lite footprint in profile guide is rejected
 profile-stale-balanced.md|templates/lite-profile.md|profile|2,405 tok static|2,403 tok static|Batch 4 negative control: stale Balanced footprint in profile guide is rejected
-faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,837 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
+faq-stale-fullset.md|FAQ.md|faq|full 26-workflow set is 141,683 tokens|full 26-workflow set is 139,247 tokens|Batch 4 negative control: stale full-set figure in FAQ is rejected
 BATCH4_MUTATIONS
 
 rm -rf -- "$batch4_dir"
@@ -5430,6 +5430,331 @@ b3-docs-research-exception.md|workflows/tasks.md|vertical-slicing|exception veri
 V215_BATCH3_MUTATIONS
 
 rm -rf -- "$v215_b3_dir"
+
+# ==============================================================================
+# v2.15 Batch 4A: Context Economy and Quality-Gate Deduplication
+# ==============================================================================
+
+echo ""
+echo "🧪 v2.15 Batch 4A: Context Economy and Quality-Gate Deduplication"
+
+v215_batch4a_contains() {
+    printf '%s' "$1" | grep -Fiq -- "$2"
+}
+
+v215_batch4a_completion_section() {
+    local count
+    count="$(awk '{ sub(/\r$/, "") } /^## Completion Criteria[ \t]*$/ { count++ } END { print count + 0 }' "$1")"
+    if [ "$count" -eq 0 ]; then return 2; fi
+    if [ "$count" -gt 1 ]; then return 3; fi
+    awk '
+        { sub(/\r$/, "") }
+        /^## Completion Criteria[ \t]*$/ { started = 1; next }
+        started && /^## / { exit 0 }
+        started { print }
+    ' "$1"
+}
+
+v215_batch4a_to_lf() {
+    awk '{ sub(/\r$/, ""); print }' "$1" > "$2"
+}
+
+v215_batch4a_to_crlf() {
+    awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$1" > "$2"
+}
+
+v215_batch4a_move_outside() {
+    awk '
+        {
+            line = $0
+            normalized = line
+            eol = ""
+            if (sub(/\r$/, "", normalized)) { eol = "\r" }
+            if (normalized ~ /^## Completion Criteria[ \t]*$/) {
+                print line
+                print eol
+                print "## Other Section" eol
+                next
+            }
+            print line
+        }
+    ' "$1" > "$2"
+}
+
+v215_batch4a_verdict() {
+    local contract="$1" file="$2" text="" needle
+    local required=() forbidden=()
+    local section="" extraction_rc=0 bullet_count=0
+    [ -f "$file" ] || { printf 'FAIL:missing-file\n'; return 0; }
+    if [ "$contract" = "quality-gate" ]; then
+        text="$(cat "$file")"
+        required=(
+            '## The 8 Pillars of Senior Code Quality'
+            '### 1. Type Safety & Contract Integrity'
+            '### 2. Testing Pyramid & Test Quality'
+            '### 3. Security Hygiene & Defense-in-Depth'
+            '### 4. Performance & Efficiency'
+            '### 5. Clean Architecture & Maintainability'
+            '### 6. Accessibility (a11y) & UX Standards'
+            '### 7. Resilience & Error Handling'
+            '### 8. Observability & Telemetry'
+            '## Action Authority Model'
+            '**Bounded Repair Rule**'
+            'maximum of **2 automated self-repair attempts**'
+            '**Aggregate Round Budget (whole-task bound, composes with the Bounded Repair Rule)**'
+            '**Budget default: 6 rounds per task**'
+            '**Structured Verification Evidence Contract (`evidence:verification`)**'
+            '**Milestone Git Boundary & Working Tree Verification**'
+            'A sign-off closes only the milestone it records'
+            '## Evidence and Agent Shell Safety'
+        )
+        forbidden=( '│                  SENIOR CODE QUALITY GATE' '│ 1. Type' )
+    else
+        section="$(v215_batch4a_completion_section "$file")" || extraction_rc=$?
+        if [ "$extraction_rc" -ne 0 ]; then
+            case "$extraction_rc" in
+                2) printf 'FAIL:missing-completion-section\n' ;;
+                3) printf 'FAIL:duplicate-completion-section\n' ;;
+                *) printf 'FAIL:section-extraction-error\n' ;;
+            esac
+            return 0
+        fi
+        bullet_count="$(printf '%s\n' "$section" | grep -Ec '^[[:space:]]*-.*Dual-Compatible Telemetry Status Card' || true)"
+        if [ "$bullet_count" -eq 0 ]; then printf 'FAIL:missing-status-bullet\n'; return 0; fi
+        if [ "$bullet_count" -gt 1 ]; then printf 'FAIL:duplicate-status-bullet\n'; return 0; fi
+        text="$(printf '%s\n' "$section" | grep -E '^[[:space:]]*-.*Dual-Compatible Telemetry Status Card' | head -n 1)"
+        [ -n "$text" ] || { printf 'FAIL:missing-status-bullet\n'; return 0; }
+        required=(
+            'protocols/telemetry-cards.md'
+            'canonical compact status'
+            'explicit action hints'
+            'input modes'
+            'opt-in GFM/framed advisory styles'
+            'halt precedence'
+            'no higher-priority'
+            '[!IMPORTANT]'
+            '[!WARNING]'
+            'single-callout invariant'
+            '`status-cards: off`'
+            'quiet completion'
+            'measurement provenance'
+            'When applicable'
+            'supported `native_picker` mode'
+            'native selection tools'
+            'final tool call'
+            'closed-set operational choices'
+            '`terminal_markdown` mode'
+            'explicit reply hints'
+            'open intent'
+            'context window'
+        )
+        forbidden=( '3-line' '> [!TIP]' '👉 Reply: Type' )
+        case "$contract" in
+            fix)
+                required+=(
+                    'pk:commit'
+                    '(user-only)'
+                    'downstream verification'
+                    'Picker routing rule'
+                    'workflows/plan.md'
+                    'Option 1 `(Recommended)`'
+                )
+                ;;
+            plan)
+                required+=(
+                    'pk:grill'
+                    'pk:tasks'
+                    'Option 1 `(Recommended + why)`'
+                )
+                ;;
+            tasks)
+                required+=(
+                    'pk:test'
+                    'authorized first-task handoff'
+                    'Option 1 `(Recommended + why)`'
+                )
+                ;;
+            test)
+                required+=(
+                    'red-to-green'
+                    'Picker routing rule'
+                    'workflows/plan.md'
+                    'Option 1 `(Recommended)`'
+                )
+                ;;
+            data)
+                required+=(
+                    'implementation or verification'
+                    'Picker routing rule'
+                    'workflows/plan.md'
+                    'Option 1 `(Recommended)`'
+                )
+                ;;
+            *) printf 'FAIL:unknown-contract\n'; return 0 ;;
+        esac
+    fi
+    for needle in "${required[@]}"; do
+        v215_batch4a_contains "$text" "$needle" || { printf 'FAIL:missing-clause\n'; return 0; }
+    done
+    for needle in "${forbidden[@]}"; do
+        if v215_batch4a_contains "$text" "$needle"; then printf 'FAIL:forbidden-clause\n'; return 0; fi
+    done
+    printf 'PASS\n'
+}
+
+v215_batch4a_assert_crlf_verdict() {
+    local fixture="$1" contract="$2" expected="$3" description="$4"
+    if ! awk '{ lines++; if ($0 !~ /\r$/) bad = 1 } END { exit ((lines > 0 && !bad) ? 0 : 1) }' "$fixture"; then
+        v215_batch1_assert_verdict "FAIL:fixture-not-crlf" "$expected" "$description"
+        return
+    fi
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$contract" "$fixture")" "$expected" "$description"
+}
+
+for v215_b4a_spec in fix:workflows/fix.md plan:workflows/plan.md tasks:workflows/tasks.md test:workflows/test.md data:workflows/data.md quality-gate:protocols/code-quality-gate.md; do
+    v215_b4a_contract="${v215_b4a_spec%%:*}"
+    v215_b4a_path="${v215_b4a_spec#*:}"
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$v215_b4a_contract" "$REPO_ROOT/$v215_b4a_path")" "PASS" "v2.15 Batch 4A contract fixture ($v215_b4a_contract): repository file passes"
+done
+
+assert_contains "protocols/code-quality-gate.md" "^## The 8 Pillars of Senior Code Quality$" "Batch 4A quality gate preserves its eight-pillars heading"
+assert_contains "protocols/code-quality-gate.md" "Type Safety & Contract Integrity" "Batch 4A quality gate preserves category 1"
+assert_contains "protocols/code-quality-gate.md" "Testing Pyramid & Test Quality" "Batch 4A quality gate preserves category 2"
+assert_contains "protocols/code-quality-gate.md" "Security Hygiene & Defense-in-Depth" "Batch 4A quality gate preserves category 3"
+assert_contains "protocols/code-quality-gate.md" "Performance & Efficiency" "Batch 4A quality gate preserves category 4"
+assert_contains "protocols/code-quality-gate.md" "Clean Architecture & Maintainability" "Batch 4A quality gate preserves category 5"
+assert_contains "protocols/code-quality-gate.md" "Accessibility .a11y. & UX Standards" "Batch 4A quality gate preserves category 6"
+assert_contains "protocols/code-quality-gate.md" "Resilience & Error Handling" "Batch 4A quality gate preserves category 7"
+assert_contains "protocols/code-quality-gate.md" "Observability & Telemetry" "Batch 4A quality gate preserves category 8"
+assert_not_contains "protocols/code-quality-gate.md" "│                  SENIOR CODE QUALITY GATE|│ 1\. Type" "Batch 4A quality gate removes the duplicate ASCII diagram"
+
+v215_b4a_dir="$BEHAVIORAL_TMP/v215-batch4a-controls"
+v215_b4a_mut_dir="$v215_b4a_dir/mutations"
+mkdir -p "$v215_b4a_mut_dir"
+
+for v215_b4a_spec in fix:workflows/fix.md plan:workflows/plan.md tasks:workflows/tasks.md test:workflows/test.md data:workflows/data.md; do
+    v215_b4a_contract="${v215_b4a_spec%%:*}"
+    v215_b4a_path="${v215_b4a_spec#*:}"
+    v215_b4a_lf_fixture="$v215_b4a_dir/b4a-lf-$v215_b4a_contract.md"
+    v215_b4a_crlf_fixture="$v215_b4a_dir/b4a-crlf-$v215_b4a_contract.md"
+    v215_batch4a_to_lf "$REPO_ROOT/$v215_b4a_path" "$v215_b4a_lf_fixture"
+    v215_batch4a_to_crlf "$REPO_ROOT/$v215_b4a_path" "$v215_b4a_crlf_fixture"
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$v215_b4a_contract" "$v215_b4a_lf_fixture")" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract LF): repository workflow completion section passes"
+    v215_batch1_assert_verdict "$(v215_batch4a_verdict "$v215_b4a_contract" "$v215_b4a_crlf_fixture")" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract CRLF): equivalent completion section passes"
+    if awk '{ raw = $0; line = raw; sub(/\r$/, "", line); if (line ~ /^## Completion Criteria[ \t]*$/ && raw != line) crlf_headings++ } END { exit (crlf_headings == 1 ? 0 : 1) }' "$v215_b4a_crlf_fixture" && awk '{ if ($0 ~ /\r$/) crlf_lines++ } END { exit (crlf_lines == 0 ? 0 : 1) }' "$v215_b4a_lf_fixture"; then
+        v215_b4a_shape="PASS"
+    else
+        v215_b4a_shape="FAIL"
+    fi
+    v215_batch1_assert_verdict "$v215_b4a_shape" "PASS" "v2.15 Batch 4A portability fixture ($v215_b4a_contract): CRLF heading uses CRLF and LF fixture has no trailing CR"
+done
+
+while IFS= read -r v215_b4a_line || [ -n "$v215_b4a_line" ]; do
+    v215_b4a_line="${v215_b4a_line%$'\r'}"
+    case "$v215_b4a_line" in *[![:space:]]*) ;; *) continue ;; esac
+    if ! v215_batch1_mutation_fields_ok "$v215_b4a_line"; then
+        echo "  ❌ FAIL: malformed v2.15 Batch 4A mutation fixture line was not skipped: $v215_b4a_line"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    IFS='|' read -r v215_b4a_name v215_b4a_source v215_b4a_contract v215_b4a_old v215_b4a_new v215_b4a_desc <<< "$v215_b4a_line"
+    v215_b4a_src_path="$REPO_ROOT/$v215_b4a_source"
+    v215_b4a_mut_path="$v215_b4a_mut_dir/$v215_b4a_name"
+    if ! v215_batch1_mutate_replace "$v215_b4a_src_path" "$v215_b4a_mut_path" "$v215_b4a_old" "$v215_b4a_new"; then
+        echo "  ❌ FAIL: v2.15 Batch 4A mutation fixture ($v215_b4a_name) did not change its source"
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+        continue
+    fi
+    v215_batch1_assert_rejected "$(v215_batch4a_verdict "$v215_b4a_contract" "$v215_b4a_mut_path")" "$v215_b4a_desc"
+done <<'V215_BATCH4A_MUTATIONS'
+b4a-format-fix.md|workflows/fix.md|fix|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: restoring duplicated completion formatting without canonical authority is rejected
+b4a-format-plan.md|workflows/plan.md|plan|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: plan without canonical telemetry authority is rejected
+b4a-format-tasks.md|workflows/tasks.md|tasks|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: tasks without canonical telemetry authority is rejected
+b4a-format-test.md|workflows/test.md|test|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: test without canonical telemetry authority is rejected
+b4a-format-data.md|workflows/data.md|data|Follow `protocols/telemetry-cards.md` for canonical compact status|Conclude with a 3-line telemetry status card|v2.15 Batch 4A negative control: data without canonical telemetry authority is rejected
+b4a-action-fix.md|workflows/fix.md|fix|human-invoked `pk:commit` (user-only) or downstream verification|downstream verification only|v2.15 Batch 4A negative control: fix loses its commit or downstream next action is rejected
+b4a-action-plan.md|workflows/plan.md|plan|recommend `pk:grill` or `pk:tasks`|recommend `pk:ship`|v2.15 Batch 4A negative control: plan loses grill or task-decomposition next action is rejected
+b4a-action-tasks.md|workflows/tasks.md|tasks|recommend `pk:test` or authorized first-task handoff|recommend `pk:ship` or deferring implementation|v2.15 Batch 4A negative control: tasks loses testing or first-task next action is rejected
+b4a-action-test.md|workflows/test.md|test|implementation of the red-to-green test suite|implementation of any test suite|v2.15 Batch 4A negative control: test loses its red-to-green next action is rejected
+b4a-action-data.md|workflows/data.md|data|downstream implementation or verification|deployment to production|v2.15 Batch 4A negative control: data loses its implementation or verification next action is rejected
+b4a-picker-fix.md|workflows/fix.md|fix|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: fix picker scope weakening is rejected
+b4a-picker-test.md|workflows/test.md|test|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: test picker scope weakening is rejected
+b4a-picker-data.md|workflows/data.md|data|only for applicable closed-set operational choices|for all choices including open intent questions in a picker menu|v2.15 Batch 4A negative control: data picker scope weakening is rejected
+b4a-openintent-fix.md|workflows/fix.md|fix|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: fix losing open-intent context-window handling is rejected
+b4a-openintent-test.md|workflows/test.md|test|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: test losing open-intent context-window handling is rejected
+b4a-openintent-data.md|workflows/data.md|data|ask open intent questions in the context window|send open intent questions to the picker menu|v2.15 Batch 4A negative control: data losing open-intent context-window handling is rejected
+b4a-authorization-tasks.md|workflows/tasks.md|tasks|authorized first-task handoff|unconditional first-task handoff|v2.15 Batch 4A negative control: tasks losing first-task authorization boundary is rejected
+b4a-optout-fix.md|workflows/fix.md|fix|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: fix losing status-cards opt-out is rejected
+b4a-optout-plan.md|workflows/plan.md|plan|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: plan losing status-cards opt-out is rejected
+b4a-optout-tasks.md|workflows/tasks.md|tasks|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: tasks losing status-cards opt-out is rejected
+b4a-optout-test.md|workflows/test.md|test|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: test losing status-cards opt-out is rejected
+b4a-optout-data.md|workflows/data.md|data|`status-cards: off`|`status-cards: always on`|v2.15 Batch 4A negative control: data losing status-cards opt-out is rejected
+b4a-halt-fix.md|workflows/fix.md|fix|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: fix reversing halt precedence is rejected
+b4a-halt-plan.md|workflows/plan.md|plan|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: plan reversing halt precedence is rejected
+b4a-halt-tasks.md|workflows/tasks.md|tasks|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: tasks reversing halt precedence is rejected
+b4a-halt-test.md|workflows/test.md|test|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: test reversing halt precedence is rejected
+b4a-halt-data.md|workflows/data.md|data|no higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|even when a higher-priority `[!IMPORTANT]` or `[!WARNING]` halt is active|v2.15 Batch 4A negative control: data reversing halt precedence is rejected
+b4a-order-fix.md|workflows/fix.md|fix|as the final tool call|before the final response|v2.15 Batch 4A negative control: fix losing final-tool-call ordering is rejected
+b4a-order-plan.md|workflows/plan.md|plan|as the final tool call|before the final response|v2.15 Batch 4A negative control: plan losing final-tool-call ordering is rejected
+b4a-order-tasks.md|workflows/tasks.md|tasks|as the final tool call|before the final response|v2.15 Batch 4A negative control: tasks losing final-tool-call ordering is rejected
+b4a-order-test.md|workflows/test.md|test|as the final tool call|before the final response|v2.15 Batch 4A negative control: test losing final-tool-call ordering is rejected
+b4a-order-data.md|workflows/data.md|data|as the final tool call|before the final response|v2.15 Batch 4A negative control: data losing final-tool-call ordering is rejected
+b4a-forced-tip-fix.md|workflows/fix.md|fix|opt-in GFM/framed advisory styles|always add > [!TIP] regardless of style|v2.15 Batch 4A negative control: fix forcing unconditional TIP advisory formatting is rejected
+b4a-forced-reply-plan.md|workflows/plan.md|plan|in `terminal_markdown` mode use explicit reply hints|always add 👉 Reply: Type '1' hint|v2.15 Batch 4A negative control: plan forcing unconditional typed reply hints is rejected
+b4a-forced-mode-test.md|workflows/test.md|test|When multiple next steps exist in supported `native_picker` mode|In every mode invoke native selection tools|v2.15 Batch 4A negative control: test forcing native picker outside supported input modes is rejected
+b4a-user-commit.md|workflows/fix.md|fix|human-invoked `pk:commit` (user-only) or downstream verification|automatic agent commit or downstream verification|v2.15 Batch 4A negative control: fix allowing agent-only commit authority is rejected
+b4a-gate-cat1.md|protocols/code-quality-gate.md|quality-gate|### 1. Type Safety & Contract Integrity|### 1. Type Safety|v2.15 Batch 4A negative control: quality gate losing category 1 is rejected
+b4a-gate-cat2.md|protocols/code-quality-gate.md|quality-gate|### 2. Testing Pyramid & Test Quality|### 2. Testing|v2.15 Batch 4A negative control: quality gate losing category 2 is rejected
+b4a-gate-cat3.md|protocols/code-quality-gate.md|quality-gate|### 3. Security Hygiene & Defense-in-Depth|### 3. Security|v2.15 Batch 4A negative control: quality gate losing category 3 is rejected
+b4a-gate-cat4.md|protocols/code-quality-gate.md|quality-gate|### 4. Performance & Efficiency|### 4. Performance|v2.15 Batch 4A negative control: quality gate losing category 4 is rejected
+b4a-gate-cat5.md|protocols/code-quality-gate.md|quality-gate|### 5. Clean Architecture & Maintainability|### 5. Architecture|v2.15 Batch 4A negative control: quality gate losing category 5 is rejected
+b4a-gate-cat6.md|protocols/code-quality-gate.md|quality-gate|### 6. Accessibility (a11y) & UX Standards|### 6. Accessibility|v2.15 Batch 4A negative control: quality gate losing category 6 is rejected
+b4a-gate-cat7.md|protocols/code-quality-gate.md|quality-gate|### 7. Resilience & Error Handling|### 7. Resilience|v2.15 Batch 4A negative control: quality gate losing category 7 is rejected
+b4a-gate-cat8.md|protocols/code-quality-gate.md|quality-gate|### 8. Observability & Telemetry|### 8. Observability|v2.15 Batch 4A negative control: quality gate losing category 8 is rejected
+b4a-gate-repair.md|protocols/code-quality-gate.md|quality-gate|maximum of **2 automated self-repair attempts**|maximum of **3 automated self-repair attempts**|v2.15 Batch 4A negative control: quality gate widening repair limits is rejected
+b4a-gate-budget.md|protocols/code-quality-gate.md|quality-gate|**Budget default: 6 rounds per task**|**Budget default: unlimited rounds per task**|v2.15 Batch 4A negative control: quality gate removing aggregate round budget is rejected
+b4a-gate-evidence.md|protocols/code-quality-gate.md|quality-gate|**Structured Verification Evidence Contract (`evidence:verification`)**|**Freeform Verification Notes**|v2.15 Batch 4A negative control: quality gate removing structured verification contract is rejected
+b4a-gate-authority.md|protocols/code-quality-gate.md|quality-gate|## Action Authority Model|## Action Permissions|v2.15 Batch 4A negative control: quality gate removing action authority boundary is rejected
+b4a-gate-banner.md|protocols/code-quality-gate.md|quality-gate|## The 8 Pillars of Senior Code Quality|## The 8 Pillars of Senior Code Quality │                  SENIOR CODE QUALITY GATE|v2.15 Batch 4A negative control: quality gate reintroducing the duplicate diagram banner is rejected
+V215_BATCH4A_MUTATIONS
+
+v215_b4a_outside_file="$v215_b4a_dir/b4a-moved-outside.md"
+v215_batch4a_move_outside "$REPO_ROOT/workflows/fix.md" "$v215_b4a_outside_file"
+v215_batch1_assert_verdict "$(v215_batch4a_verdict "fix" "$v215_b4a_outside_file")" "FAIL:missing-status-bullet" "v2.15 Batch 4A section-aware negative control: valid telemetry moved outside Completion Criteria is rejected"
+
+v215_b4a_missing_file="$v215_b4a_dir/b4a-missing-bullet.md"
+awk '!/Dual-Compatible Telemetry Status Card/' "$REPO_ROOT/workflows/tasks.md" > "$v215_b4a_missing_file"
+v215_batch1_assert_verdict "$(v215_batch4a_verdict "tasks" "$v215_b4a_missing_file")" "FAIL:missing-status-bullet" "v2.15 Batch 4A section-aware negative control: missing telemetry completion bullet is rejected"
+
+v215_b4a_duplicate_file="$v215_b4a_dir/b4a-duplicate-bullet.md"
+awk '{ print; if ($0 ~ /Dual-Compatible Telemetry Status Card/) print }' "$REPO_ROOT/workflows/plan.md" > "$v215_b4a_duplicate_file"
+v215_batch1_assert_verdict "$(v215_batch4a_verdict "plan" "$v215_b4a_duplicate_file")" "FAIL:duplicate-status-bullet" "v2.15 Batch 4A section-aware negative control: duplicate telemetry completion bullets are rejected"
+
+v215_b4a_crlf_missing_section="$v215_b4a_dir/b4a-crlf-missing-section.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); if (normalized !~ /^## Completion Criteria[ \t]*$/) print line }' "$v215_b4a_dir/b4a-crlf-fix.md" > "$v215_b4a_crlf_missing_section"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_missing_section" "fix" "FAIL:missing-completion-section" "v2.15 Batch 4A CRLF negative control: missing Completion Criteria section is rejected"
+
+v215_b4a_crlf_duplicate_section="$v215_b4a_dir/b4a-crlf-duplicate-section.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); print line; if (normalized ~ /^## Completion Criteria[ \t]*$/) print line }' "$v215_b4a_dir/b4a-crlf-plan.md" > "$v215_b4a_crlf_duplicate_section"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_duplicate_section" "plan" "FAIL:duplicate-completion-section" "v2.15 Batch 4A CRLF negative control: duplicate Completion Criteria sections are rejected"
+
+v215_b4a_crlf_missing_bullet="$v215_b4a_dir/b4a-crlf-missing-bullet.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); if (normalized !~ /Dual-Compatible Telemetry Status Card/) print line }' "$v215_b4a_dir/b4a-crlf-tasks.md" > "$v215_b4a_crlf_missing_bullet"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_missing_bullet" "tasks" "FAIL:missing-status-bullet" "v2.15 Batch 4A CRLF negative control: missing telemetry completion bullet is rejected"
+
+v215_b4a_crlf_duplicate_bullet="$v215_b4a_dir/b4a-crlf-duplicate-bullet.md"
+awk '{ line = $0; normalized = line; sub(/\r$/, "", normalized); print line; if (normalized ~ /Dual-Compatible Telemetry Status Card/) print line }' "$v215_b4a_dir/b4a-crlf-data.md" > "$v215_b4a_crlf_duplicate_bullet"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_duplicate_bullet" "data" "FAIL:duplicate-status-bullet" "v2.15 Batch 4A CRLF negative control: duplicate telemetry completion bullets are rejected"
+
+v215_b4a_crlf_outside_file="$v215_b4a_dir/b4a-crlf-moved-outside.md"
+v215_batch4a_move_outside "$v215_b4a_dir/b4a-crlf-fix.md" "$v215_b4a_crlf_outside_file"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_outside_file" "fix" "FAIL:missing-status-bullet" "v2.15 Batch 4A CRLF negative control: valid telemetry moved outside Completion Criteria is rejected"
+
+v215_b4a_crlf_order_file="$v215_b4a_dir/b4a-crlf-order-removed.md"
+awk '{ line = $0; eol = ""; if (line ~ /\r$/) { sub(/\r$/, "", line); eol = "\r" }; gsub(/as the final tool call/, "before the final response", line); printf "%s%s\n", line, eol }' "$v215_b4a_dir/b4a-crlf-test.md" > "$v215_b4a_crlf_order_file"
+v215_batch4a_assert_crlf_verdict "$v215_b4a_crlf_order_file" "test" "FAIL:missing-clause" "v2.15 Batch 4A CRLF negative control: removed final-tool-call ordering is rejected"
+
+rm -rf -- "$v215_b4a_dir"
 
 echo "📊 Behavioral Contract Verification Summary"
 echo "Passed: $PASS_COUNT | Failed: $FAIL_COUNT"
